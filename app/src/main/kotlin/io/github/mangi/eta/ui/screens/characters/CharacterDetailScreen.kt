@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.roleplay.CharacterCardFormat
 import io.github.mangi.eta.agent.roleplay.CharacterMacros
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
@@ -60,7 +61,6 @@ import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -227,7 +227,7 @@ internal fun CharacterDetailScreen(
             }
         }
         item(key = "persona") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -256,7 +256,7 @@ internal fun CharacterDetailScreen(
         }
         item(key = "management") {
             SmallTitle(manageSectionTitle)
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -285,7 +285,7 @@ internal fun CharacterDetailScreen(
         }
         if (store.compatibilityWarnings.isNotEmpty()) {
             item(key = "compatibility") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -309,7 +309,7 @@ internal fun CharacterDetailScreen(
             }
         }
         item(key = "danger") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),

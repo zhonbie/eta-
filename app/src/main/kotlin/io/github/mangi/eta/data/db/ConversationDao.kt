@@ -199,11 +199,13 @@ internal interface ConversationDao : ChunkedTextDao {
     ): List<ConversationStatsRow>
 
     /**
-     * Token 用量监控：JOIN 会话表取 updated_at / model_id 近似归日与归模型
-     * （消息本身无时间戳与模型字段），只返回带 token 数据的助手消息。
+     * Token 用量监控：JOIN 会话表取 updated_at 近似归日；归模型优先用消息自身
+     * 落盘时记录的实际模型，旧消息（model_id 为 null）才回退会话 model_id。
+     * 只返回带 token 数据的助手消息。
      */
     @Query(
-        "SELECT c.updated_at, c.model_id, m.input_tokens, m.output_tokens, m.cached_tokens, " +
+        "SELECT c.updated_at, COALESCE(m.model_id, c.model_id) AS model_id, " +
+            "m.input_tokens, m.output_tokens, m.cached_tokens, " +
             "m.cache_write_tokens, m.step_count, m.decode_ms, m.decode_tokens, m.ttft_ms " +
             "FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id " +
             "WHERE m.type = 'assistant' AND (" +

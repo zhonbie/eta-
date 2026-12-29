@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskHealthChecker
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskHealthSnapshot
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunner
@@ -50,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -133,7 +133,7 @@ internal fun ScheduledTasksScreen(
                 SmallTitle(text = stringResource(R.string.scheduled_section_quick_start))
             }
             item(key = "presets_card") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -184,7 +184,7 @@ private fun HealthBannerCard(
     onFix: () -> Unit,
 ) {
     val (title, summary, actionText) = healthGuidance(health)
-    Card(
+    GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
@@ -234,7 +234,7 @@ private fun ScheduledTaskCard(
         autoDisabled = !task.autoDisabledReason.isNullOrBlank(),
     )
 
-    Card(
+    GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 5.dp),

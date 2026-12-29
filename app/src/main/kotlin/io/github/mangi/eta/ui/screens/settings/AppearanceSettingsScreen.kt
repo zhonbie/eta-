@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.data.model.AppearanceAccentColor
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
@@ -283,7 +284,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
 
         item(key = "appearance_color") {
             val backdrop = currentGlassOverlayBackdrop()
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -350,10 +351,12 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
 
         item(key = "appearance_interface") {
             SmallTitle(text = stringResource(R.string.appearance_group_interface))
-            Card(
+            // 本卡透明度跟随滑杆草稿实时预览，松手后才持久化（commitCardAlpha）。
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
+                cardAlphaOverride = cardAlphaDraft / 100f,
             ) {
                 SwitchPreference(
                     title = stringResource(R.string.appearance_blur),
@@ -412,7 +415,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         )
                     },
                     bottomAction = {
-                        // 与界面缩放一致：拖动中只更新页内草稿，松手后再提交持久化。
+                        // 拖动中更新草稿并实时预览本卡透明度，松手后再提交持久化。
                         Slider(
                             value = cardAlphaDraft.coerceIn(
                                 MIN_CARD_ALPHA_PERCENT,
@@ -463,7 +466,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
 
         item(key = "appearance_navigation") {
             SmallTitle(text = stringResource(R.string.appearance_group_navigation))
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),

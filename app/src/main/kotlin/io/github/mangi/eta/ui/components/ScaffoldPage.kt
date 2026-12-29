@@ -19,9 +19,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.layout.WidePageContent
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
@@ -53,7 +55,12 @@ fun ScaffoldPage(
     content: LazyListScope.() -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
+    // 有全局背景图时本页透明，根层背景透出；页面 backdrop 不垫实色，
+    // 顶栏渐进模糊之下背景图直接透出（卡片玻璃采样背景专用 backdrop）。
+    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    val pageBackdrop = rememberGlassBackdrop(
+        if (hasBackgroundImage) Color.Transparent else surfaceColor,
+    )
     val demandPageBackdrop = remember(pageBackdrop) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
@@ -91,6 +98,7 @@ fun ScaffoldPage(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = if (hasBackgroundImage) Color.Transparent else surfaceColor,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
@@ -156,7 +164,12 @@ fun PageScaffold(
     ) -> Unit,
 ) {
     val surfaceColor = MiuixTheme.colorScheme.surface
-    val pageBackdrop = rememberGlassBackdrop(surfaceColor)
+    // 有全局背景图时本页透明，根层背景透出；页面 backdrop 不垫实色，
+    // 顶栏渐进模糊之下背景图直接透出（卡片玻璃采样背景专用 backdrop）。
+    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    val pageBackdrop = rememberGlassBackdrop(
+        if (hasBackgroundImage) Color.Transparent else surfaceColor,
+    )
     val demandPageBackdrop = remember(pageBackdrop) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
     }
@@ -187,6 +200,7 @@ fun PageScaffold(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = if (hasBackgroundImage) Color.Transparent else surfaceColor,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,

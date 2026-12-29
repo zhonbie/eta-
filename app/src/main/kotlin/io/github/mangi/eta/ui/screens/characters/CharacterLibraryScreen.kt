@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.roleplay.CharacterProfile
 import io.github.mangi.eta.ui.app.LocalHorizontalCutoutSides
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -39,7 +40,6 @@ import io.github.mangi.eta.ui.layout.adaptiveGridColumnCount
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
@@ -228,7 +228,7 @@ internal fun CharacterLibraryScreen(
             }
             item(key = "persona") {
                 SmallTitle(mineSectionTitle)
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),

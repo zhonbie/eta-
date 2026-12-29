@@ -60,7 +60,7 @@ internal suspend fun importChatBackgroundImage(context: Context, uri: Uri): Stri
         if (imported) target.absolutePath else null
     }
 
-/** 删除已保存的聊天背景图文件；设置中的路径由调用方一并置 null。 */
+/** 删除已保存的全局背景图文件；设置中的路径由调用方一并置 null。 */
 internal suspend fun clearChatBackgroundImage(context: Context) {
     withContext(Dispatchers.IO) {
         runCatching { chatBackgroundFile(context).delete() }
@@ -145,9 +145,10 @@ private fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {
 }
 
 /**
- * 聊天背景层：全屏 Crop 垫图 + 一层轻微遮罩（深色黑 25%、浅色白 25%）保证文字可读。
+ * 全局背景层：全屏 Crop 垫图 + 一层轻微遮罩（深色黑 25%、浅色白 25%）保证文字可读。
  * 无图、文件不存在或解码失败时不绘制任何内容，保持原有界面。
- * 调用方应把它放在 captureGlassBackdrop 录制层内，玻璃组件才能采样到背景图。
+ * 由根层 AgentAppTheme 统一铺设在所有主要页面之下，并录制为背景专用
+ * backdrop 供气泡/卡片/胶囊采样做真实模糊。
  */
 @Composable
 internal fun ChatBackgroundLayer(

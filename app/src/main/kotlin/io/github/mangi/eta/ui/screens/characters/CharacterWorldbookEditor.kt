@@ -25,13 +25,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.roleplay.CharacterBookEntryDraft
 import io.github.mangi.eta.agent.roleplay.CharacterWorldbook
 import io.github.mangi.eta.ui.components.DecimalDigits
 import io.github.mangi.eta.ui.state.CharacterLibraryStore
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -245,7 +245,7 @@ internal fun CharacterWorldbookSection(
                 inputTransformation = DecimalDigits,
                 keyboardOptions = NumberKeyboardOptions,
             )
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = CharacterCardPadding)
                     .padding(bottom = 12.dp),
@@ -290,7 +290,7 @@ internal fun CharacterWorldbookSection(
                             )
                         }
                     }
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .padding(horizontal = CharacterCardPadding)
                             .padding(bottom = 12.dp),

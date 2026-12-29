@@ -234,11 +234,9 @@ internal fun AgentTopBarChatHeader(
                             anchor = popupAnchor,
                             cornerRadius = 16.dp,
                         )
-                        .clip(capsuleShape)
-                        .background(ink.copy(alpha = if (isDark) 0.08f else 0.05f), capsuleShape)
-                        .border(
-                            width = 0.5.dp,
-                            color = ink.copy(alpha = if (isDark) 0.12f else 0.08f),
+                        // 与新会话模型胶囊同一液态玻璃语言：采样背景模糊 + 高光描边。
+                        .glassSurface(
+                            cornerRadius = 16.dp,
                             shape = capsuleShape,
                         )
                         .glassPress(interactionSource, enabled = enabled)
@@ -355,11 +353,8 @@ internal fun AgentTopBarChatHeader(
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
-                                    .clip(capsuleShape)
-                                    .background(ink.copy(alpha = if (isDark) 0.08f else 0.05f), capsuleShape)
-                                    .border(
-                                        width = 0.5.dp,
-                                        color = ink.copy(alpha = if (isDark) 0.12f else 0.08f),
+                                    .glassSurface(
+                                        cornerRadius = 16.dp,
                                         shape = capsuleShape,
                                     )
                                     .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -594,7 +589,7 @@ private fun ModelSubtitleRow(
             modelId = selected?.modelId,
             displayName = selected?.displayName ?: modelName,
             sourceType = selected?.providerSourceType,
-            size = 11.dp,
+            size = 14.dp,
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(

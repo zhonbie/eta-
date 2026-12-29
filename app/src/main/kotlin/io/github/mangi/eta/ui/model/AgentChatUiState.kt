@@ -89,6 +89,8 @@ data class AgentMessageUi(
     val candidateCount: Int = 1,
     val selectedCandidate: Int = 0,
     val sources: List<MessageSourceUi> = emptyList(),
+    /** 本条消息实际使用的本地 Model.id；旧消息为 null，统计时回退会话 modelId。 */
+    val modelId: String? = null,
 ) : AgentChatMessageUi
 
 enum class SystemNoticeCode(val wireValue: String) {

@@ -565,14 +565,16 @@ private fun UserMessageBubble(
                     Column(
                         modifier = Modifier
                             .widthIn(max = maxBubbleWidth)
-                            // 玻璃化界面：消息气泡在 LazyColumn 内，用轻量档（半透明+高光描边），
-                            // 不传 backdrop 做逐条实时模糊，避免滚动性能开销与 backdrop 自采样；
+                            // 玻璃化界面：用户气泡是非对称收角，glassPanel 只支持统一圆角，
+                            // 故走轻量档（半透明渐变+顶部高光+高光描边，背景图透出）；
+                            // AI 气泡为统一圆角，走实时背景模糊档。
                             // 悬浮助手 overlay 保持原实色，保证小窗可读性。
                             .glassSurface(
                                 enabled = LocalAppearanceSettings.current.glassUiEnabled &&
                                     !assistantOverlay,
                                 cornerRadius = 22.dp,
                                 shape = bubbleShape,
+                                backdrop = null,
                                 containerColor = if (assistantOverlay) {
                                     overlayBubbleColor
                                 } else {
@@ -948,7 +950,8 @@ private fun AgentMessageBlock(
                 bottom = 6.dp,
             ),
     ) {
-        // AI 正文玻璃气泡：列表内用 glassSurface 轻量档（不传 backdrop 做实时模糊），
+        // AI 正文液态玻璃气泡：glassSurface 默认采样根层背景专用 backdrop
+        // 做真实模糊（背景层不含前景，不自引用、不激活场景录制）；
         // 圆角 22 与用户气泡一致；玻璃开关关闭时自动回退实色卡片。
         // 悬浮助手 overlay 保持原无容器排版，保证小窗可读性。
         // 代码块/表格的横向滚动在气泡内边距之内进行，不受容器裁剪影响。
@@ -1523,7 +1526,7 @@ private fun RunTraceRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            // 玻璃化界面轻量档（同消息气泡，列表内不做实时模糊）；圆角保持 ChatCardCorner
+            // 液态玻璃（同 AI 气泡，采样背景做真实模糊）；圆角保持 ChatCardCorner
             // 与相邻思考卡片轮廓一致，开关关闭时退化为实色卡片。
             .glassSurface(
                 cornerRadius = ChatCardCorner,

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.state.WorkspaceEntry
 import io.github.mangi.eta.ui.state.WorkspaceFileStore
 import io.github.mangi.eta.ui.components.ListEmptyState
@@ -37,7 +38,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -137,7 +137,7 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
         onBack = onBack,
     ) {
         item(key = "workspace-info") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(top = 8.dp, bottom = 12.dp),
@@ -154,7 +154,7 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
             } else {
                 stringResource(R.string.capability_workspace_public_summary)
             }
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -178,7 +178,7 @@ internal fun WorkspaceScreen(onBack: () -> Unit) {
         }
         message?.let { current ->
             item(key = "message") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .animateItem()
                         .padding(horizontal = 12.dp)

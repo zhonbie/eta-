@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -163,10 +164,20 @@ internal fun AgentAppShell(
     val pageContent: @Composable () -> Unit = {
         // 首页顶栏高度固定，不参与折叠；未绑定顶栏的滚动行为会吞掉聊天列表的单向滑动。
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
-        val pageBackdrop = rememberGlassBackdrop()
+        // 有全局背景图时页面底色透明，让根层背景透出；页面 backdrop 也不再垫实色，
+        // 顶栏渐进模糊采样到的是透明底 + 内容，背景图在其下直接透出。
+        val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+        val pageBackdrop = rememberGlassBackdrop(
+            if (hasBackgroundImage) Color.Transparent else MiuixTheme.colorScheme.surface,
+        )
         val horizontalCutoutSides = LocalHorizontalCutoutSides.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            containerColor = if (hasBackgroundImage) {
+                Color.Transparent
+            } else {
+                MiuixTheme.colorScheme.surface
+            },
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + horizontalCutoutSides,
             ),

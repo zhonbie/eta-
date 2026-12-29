@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.magpie.MagpieGatewayHost
 import io.github.mangi.eta.agent.magpie.MagpieRunState
 import io.github.mangi.eta.agent.terminal.linux.AlpineEnvironmentInstaller
@@ -51,7 +52,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -317,7 +317,7 @@ internal fun LinuxEnvironmentScreen(
             SmallTitle(stringResource(R.string.linux_environment_files))
         }
         item(key = "files-card") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -347,7 +347,7 @@ internal fun LinuxEnvironmentScreen(
                 SmallTitle(stringResource(R.string.ui_optional_tools_3097d6), modifier = Modifier.animateItem())
             }
             item(key = "optional-tools-card") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .animateItem()
                         .padding(horizontal = 12.dp)

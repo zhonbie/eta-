@@ -379,7 +379,7 @@ internal object AgentPromptBuilder {
             }
             // 快照在会话内保持不变，以免记忆写入后系统提示变化导致历史缓存失效。
             appendLine("以下为本会话开始时的记忆快照；本会话已写入过记忆时，以最近一次 memory_write 或 memory_get 返回的 revision 与内容为准。")
-            appendLine("revision=${context.revision} | bytes=${context.byteSize} | core_budget_chars=${context.coreBudgetChars}")
+            appendLine("revision=${context.revision}")
             if (context.coreContent.isNotBlank()) {
                 appendLine()
                 appendLine("<memory_core>")
@@ -401,7 +401,8 @@ internal object AgentPromptBuilder {
     }
 
     private fun buildSkillSystemMessage(skillContext: SkillContext): AgentMessage.System? {
-        val installed = skillContext.installedSkills
+        // 按 id 排序保证技能索引字节序稳定，文件系统枚举顺序抖动不击穿前缀缓存。
+        val installed = skillContext.installedSkills.sortedBy { it.id }
         if (installed.isEmpty()) return null
         val body = buildString {
             appendLine("<available_skills>")
@@ -412,15 +413,23 @@ internal object AgentPromptBuilder {
                     if (skill.hasReferences) add("references")
                     if (skill.hasAssets) add("assets")
                     if (skill.hasEvals) add("evals")
-                }.joinToString(", ").ifBlank { "metadata-only" }
+                }.joinToString(",")
+                // 描述截到 120 字足够判断是否匹配；path 与 capabilities 在无附属资源时
+                // 不注入（skills_read 按 id 即可读取），技能多时每轮省下可观的索引体积。
                 val description = skill.description
                     .replace(Regex("\\s+"), " ")
                     .trim()
-                    .let { if (it.length <= 180) it else it.take(180) + "..." }
+                    .let { if (it.length <= 120) it else it.take(120) + "..." }
                     .ifBlank { "无描述" }
                 appendLine(
-                    "- id=${skill.id} | name=${skill.name} | path=${skill.skillFilePath} | " +
-                        "capabilities=$capabilities | description=$description",
+                    buildString {
+                        append("- id=").append(skill.id)
+                        append(" | name=").append(skill.name)
+                        if (capabilities.isNotBlank()) {
+                            append(" | capabilities=").append(capabilities)
+                        }
+                        append(" | description=").append(description)
+                    },
                 )
             }
             appendLine("</available_skills>")

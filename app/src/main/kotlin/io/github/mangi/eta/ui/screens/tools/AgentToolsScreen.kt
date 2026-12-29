@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.R
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
@@ -55,7 +56,6 @@ import io.github.mangi.eta.ui.model.AgentToolsUiState
 import io.github.mangi.eta.ui.model.ToolGroupUi
 import io.github.mangi.eta.ui.model.projectToolGroups
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -222,7 +222,7 @@ fun AgentToolsScreen(
                 }
                 if (pageFilterId == ALL_GROUP_FILTER) {
                     item(key = "capability-discovery") {
-                        Card(
+                        GlassCard(
                             modifier = Modifier
                                 .padding(horizontal = 12.dp)
                                 .padding(top = 4.dp, bottom = 8.dp),

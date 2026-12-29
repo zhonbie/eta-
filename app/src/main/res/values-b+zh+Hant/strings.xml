@@ -203,7 +203,7 @@
   <string name="appearance_blur_summary">啟用頂部列與底部列表面模糊</string>
   <string name="appearance_glass_ui">玻璃化介面</string>
   <string name="appearance_glass_ui_summary">卡片使用半透明玻璃質感與邊緣高光</string>
-  <string name="appearance_chat_background">聊天背景圖</string>
+  <string name="appearance_chat_background">全局背景圖</string>
   <string name="appearance_chat_background_not_set">未設定，點按選擇圖片</string>
   <string name="appearance_chat_background_set">已設定，點按更換圖片</string>
   <string name="appearance_chat_background_clear">清除</string>

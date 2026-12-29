@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.TokenUsageRow
+import io.github.mangi.eta.data.provider.BuiltinProviders
+import io.github.mangi.eta.data.repository.BalanceCredentialStore
+import io.github.mangi.eta.data.repository.BalanceResult
+import io.github.mangi.eta.data.repository.ProviderBalanceFetcher
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.FooterHint
@@ -56,9 +61,10 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
+import io.github.mangi.eta.ui.components.GlassCard
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import org.json.JSONObject
@@ -85,6 +91,35 @@ private val ColorUncachedInput = Color(0xFF4C8DFF)
 private val ColorCachedInput = Color(0xFF2FB8A6)
 private val ColorOutput = Color(0xFFFF9500)
 
+/** 柱状图按模型分色的调色板；用量前 7 个模型各占一色，其余合并为灰色「其他模型」。 */
+private val ModelPalette = listOf(
+    Color(0xFF4C8DFF),
+    Color(0xFFFF9500),
+    Color(0xFF2FB8A6),
+    Color(0xFFAF52DE),
+    Color(0xFFFF3B30),
+    Color(0xFF34C759),
+    Color(0xFFFFCC00),
+)
+private val ColorOtherModels = Color(0xFF8E8E93)
+private const val MAX_COLORED_MODELS = 7
+private const val UNKNOWN_MODEL_KEY = "__unknown_model__"
+private const val OTHER_MODELS_KEY = "__other_models__"
+
+/** 柱子的一段：某个模型当天的 token 总量与颜色。 */
+private data class DaySegment(
+    val label: String,
+    val color: Color,
+    val tokens: Long,
+)
+
+/** 图例一行：模型名、颜色与该范围内总量。 */
+private data class ModelLegendEntry(
+    val label: String,
+    val color: Color,
+    val tokens: Long,
+)
+
 /** 时间范围；[days] 为 null 表示全部。 */
 private enum class TokenRange(val label: String, val days: Int?) {
     TODAY("今天", 1),
@@ -98,6 +133,8 @@ private data class DayUsage(
     val uncachedInput: Long,
     val cached: Long,
     val output: Long,
+    /** 按实际模型分色的堆叠段（顺序与图例一致），总量与三段口径一致。 */
+    val segments: List<DaySegment> = emptyList(),
 ) {
     val total: Long get() = uncachedInput + cached + output
 }
@@ -150,6 +187,7 @@ private data class DistributionEntry(
     val name: String,
     val tokens: Long,
     val estimatedCost: Double?,
+    val color: Color? = null,
 )
 
 /** 本地模型配置的归属信息（供应商名、展示名、单价键）。 */
@@ -170,10 +208,10 @@ private data class PricingModel(
 /**
  * Token 与性能监控页。
  *
- * 数据近似说明：conversation_messages 没有时间戳与模型字段，归日用所属会话的
- * updated_at、归模型用会话最近使用的 model_id（见 TokenUsageRow）。老会话隔天
- * 续聊时，其历史用量会整体记到最新一天、最新模型名下；这是当前数据结构下的
- * 已知近似，页面底部也向用户明示。
+ * 数据近似说明：conversation_messages 没有时间戳，归日用所属会话的 updated_at，
+ * 老会话隔天续聊时历史用量会整体记到最新一天（已知近似，页面底部明示）。
+ * 归模型用消息落盘时记录的实际模型，旧消息才回退会话 model_id（见 TokenUsageRow），
+ * 切换模型不再把历史用量串到新模型名下。柱状图按实际模型分色堆叠。
  *
  * 口径：见 [RowUsage]——经 resolvePromptBreakdown 归一后 prompt 为总输入，
  * 缓存命中率 = cached / prompt；总量、柱高、分布、费用共用同一口径。
@@ -281,33 +319,7 @@ internal fun TokenUsageScreen(
         null
     }
 
-    // 每日趋势：按日聚合三色堆叠，缺失日期补零柱（零柱也占位渲染，见图表组件）。
-    val chartDays = remember(filtered, rangeStart, today) {
-        val byDay = filtered.mapNotNull { (row, day, _) -> day?.let { it to row.usage() } }
-            .groupBy({ it.first }, { it.second })
-        val start = when {
-            rangeStart != null -> rangeStart
-            byDay.isEmpty() -> today.minusDays((TokenRange.WEEK.days!! - 1).toLong())
-            else -> maxOf(byDay.keys.minOrNull() ?: today, today.minusDays((MAX_CHART_DAYS - 1).toLong()))
-        }
-        generateSequence(start) { it.plusDays(1) }
-            .takeWhile { !it.isAfter(today) }
-            .map { date ->
-                val dayUsages = byDay[date].orEmpty()
-                DayUsage(
-                    date = date,
-                    uncachedInput = dayUsages.sumOf { it.uncachedInput.coerceAtLeast(0L) },
-                    cached = dayUsages.sumOf { it.cached.coerceAtLeast(0L) },
-                    output = dayUsages.sumOf { it.output.coerceAtLeast(0L) },
-                )
-            }
-            .toList()
-    }
-    val chartSelectedDay = chartDays.firstOrNull { it.date == selectedDay }
-        ?: chartDays.lastOrNull { it.total > 0L }
-        ?: chartDays.lastOrNull()
-
-    // 模型 / 供应商分布：按会话 model_id 匹配本地模型配置（含已停用的，历史用量照常归属）。
+    // 模型归属：按消息实际模型 id 匹配本地模型配置（含已停用的，历史用量照常归属）。
     // pricingKey 优先接口模型名，配置已删除时退回原始 model_id；无 model_id 的记录无法计价。
     val modelOwnerById = remember(providers) {
         providers.flatMap { provider ->
@@ -322,8 +334,96 @@ internal fun TokenUsageScreen(
     }
     fun pricingKeyOf(row: TokenUsageRow): String? =
         row.modelId?.let { modelOwnerById[it]?.pricingKey ?: it }
+    fun modelKeyOf(row: TokenUsageRow): String = row.modelId ?: UNKNOWN_MODEL_KEY
+    fun modelLabelOf(key: String): String = when (key) {
+        UNKNOWN_MODEL_KEY -> "未知模型"
+        OTHER_MODELS_KEY -> "其他模型"
+        else -> modelOwnerById[key]?.displayName ?: key
+    }
 
-    val distribution = remember(filteredUsages, modelOwnerById, byProvider, pricing) {
+    // 按模型分色：该范围内用量前 7 个模型各占一色，其余合并灰色「其他模型」。
+    val modelLegend = remember(filteredUsages, modelOwnerById) {
+        val totals = filteredUsages
+            .groupBy { (row, _) -> modelKeyOf(row) }
+            .mapValues { (_, group) -> group.sumOf { it.second.total } }
+            .filterValues { it > 0L }
+            .entries.sortedByDescending { it.value }
+        val colored = totals.take(MAX_COLORED_MODELS)
+        val otherTokens = totals.drop(MAX_COLORED_MODELS).sumOf { it.value }
+        buildList {
+            colored.forEachIndexed { index, (key, tokens) ->
+                add(ModelLegendEntry(modelLabelOf(key), ModelPalette[index], tokens))
+            }
+            if (otherTokens > 0L) {
+                add(ModelLegendEntry(modelLabelOf(OTHER_MODELS_KEY), ColorOtherModels, otherTokens))
+            }
+        }
+    }
+    val colorKeyByModelKey = remember(filteredUsages) {
+        val ranked = filteredUsages
+            .groupBy { (row, _) -> modelKeyOf(row) }
+            .mapValues { (_, group) -> group.sumOf { it.second.total } }
+            .filterValues { it > 0L }
+            .entries.sortedByDescending { it.value }
+            .map { it.key }
+        ranked.mapIndexed { index, key ->
+            key to if (index < MAX_COLORED_MODELS) key else OTHER_MODELS_KEY
+        }.toMap()
+    }
+    val colorByModelKey = remember(modelLegend, colorKeyByModelKey, modelOwnerById) {
+        // 图例顺序即排名顺序；用标签反查颜色时同名模型会撞，故按排名重建 key->颜色。
+        val rankedKeys = colorKeyByModelKey.entries
+            .filter { it.value != OTHER_MODELS_KEY }
+            .map { it.key }
+        buildMap {
+            rankedKeys.forEachIndexed { index, key ->
+                put(key, ModelPalette.getOrElse(index) { ColorOtherModels })
+            }
+            put(OTHER_MODELS_KEY, ColorOtherModels)
+        }
+    }
+
+    // 每日趋势：按日聚合，柱内按实际模型分色堆叠，缺失日期补零柱（零柱也占位渲染）。
+    val chartDays = remember(filtered, rangeStart, today, colorKeyByModelKey, colorByModelKey, modelOwnerById) {
+        val byDay = filtered.mapNotNull { (row, day, _) -> day?.let { Triple(it, row, row.usage()) } }
+            .groupBy { it.first }
+        val start = when {
+            rangeStart != null -> rangeStart
+            byDay.isEmpty() -> today.minusDays((TokenRange.WEEK.days!! - 1).toLong())
+            else -> maxOf(byDay.keys.minOrNull() ?: today, today.minusDays((MAX_CHART_DAYS - 1).toLong()))
+        }
+        generateSequence(start) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(today) }
+            .map { date ->
+                val dayRows = byDay[date].orEmpty()
+                val dayUsages = dayRows.map { it.third }
+                val segmentTotals = dayRows
+                    .groupBy { (_, row, _) -> colorKeyByModelKey[modelKeyOf(row)] ?: OTHER_MODELS_KEY }
+                    .mapValues { (_, group) -> group.sumOf { it.third.total } }
+                    .filterValues { it > 0L }
+                DayUsage(
+                    date = date,
+                    uncachedInput = dayUsages.sumOf { it.uncachedInput.coerceAtLeast(0L) },
+                    cached = dayUsages.sumOf { it.cached.coerceAtLeast(0L) },
+                    output = dayUsages.sumOf { it.output.coerceAtLeast(0L) },
+                    segments = segmentTotals.entries
+                        .sortedByDescending { it.value }
+                        .map { (key, tokens) ->
+                            DaySegment(
+                                label = modelLabelOf(key),
+                                color = colorByModelKey[key] ?: ColorOtherModels,
+                                tokens = tokens,
+                            )
+                        },
+                )
+            }
+            .toList()
+    }
+    val chartSelectedDay = chartDays.firstOrNull { it.date == selectedDay }
+        ?: chartDays.lastOrNull { it.total > 0L }
+        ?: chartDays.lastOrNull()
+
+    val distribution = remember(filteredUsages, modelOwnerById, byProvider, pricing, colorByModelKey, colorKeyByModelKey) {
         filteredUsages
             .groupBy { (row, _) ->
                 val owner = row.modelId?.let { modelOwnerById[it] }
@@ -337,6 +437,13 @@ internal fun TokenUsageScreen(
                 DistributionEntry(
                     name = name,
                     tokens = group.sumOf { it.second.total },
+                    color = if (byProvider) {
+                        null
+                    } else {
+                        group.firstOrNull()?.first?.let { row ->
+                            colorByModelKey[colorKeyByModelKey[modelKeyOf(row)] ?: OTHER_MODELS_KEY]
+                        }
+                    },
                     // 组内任一有量记录查不到单价就不显示金额，避免拿部分费用冒充总价。
                     estimatedCost = estimateCost(group, pricing) { pricingKeyOf(it) },
                 )
@@ -364,6 +471,53 @@ internal fun TokenUsageScreen(
             .sortedByDescending { it.tokens }
     }
     val noModelCount = allRows.count { it.modelId == null }
+    val cumulativeTotal = remember(allRows) { allRows.sumOf { it.usage().total } }
+
+    // 应用内余额卡片：复用悬浮窗同一套凭据存储与查询器，进入页面自动查已启用
+    // 供应商，逐个更新结果；失败明示原因。悬浮窗保留不变。
+    var balanceRefreshTick by remember { mutableIntStateOf(0) }
+    var balanceStates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // 只展示能查的供应商：已保存中转站凭据，或本身填了 API Key（内置供应商默认
+    // 全部启用，不能全列出来逐个失败）。凭据要异步读，先按 API Key 占位再补齐。
+    var balanceProviderIds by remember { mutableStateOf<List<String>?>(null) }
+    val balanceProviders = providers.filter { provider ->
+        provider.isEnabled && (balanceProviderIds?.contains(provider.id)
+            ?: provider.apiKey.isNotBlank())
+    }
+    LaunchedEffect(providers.map { it.id to it.isEnabled }, balanceRefreshTick) {
+        val store = BalanceCredentialStore(context.applicationContext)
+        val candidates = providers.filter { it.isEnabled }
+        val credentials = withContext(Dispatchers.IO) {
+            candidates.associate { it.id to store.read(it.id) }
+        }
+        val targets = candidates.filter {
+            credentials[it.id] != null || it.apiKey.isNotBlank()
+        }
+        balanceProviderIds = targets.map { it.id }
+        if (targets.isEmpty()) {
+            balanceStates = emptyMap()
+            return@LaunchedEffect
+        }
+        balanceStates = targets.associate { it.id to "查询中…" }
+        for (provider in targets) {
+            val text = try {
+                val credential = credentials[provider.id]
+                when (val result = ProviderBalanceFetcher.fetch(
+                    credential = credential,
+                    fallbackBaseUrl = provider.baseUrl,
+                    fallbackApiKey = provider.apiKey,
+                )) {
+                    is BalanceResult.Success -> result.detailText
+                    is BalanceResult.Failure -> result.reason
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (throwable: Throwable) {
+                "查询失败：${throwable.message ?: "未知错误"}"
+            }
+            balanceStates = balanceStates + (provider.id to text)
+        }
+    }
 
     ScaffoldPage(
         title = "Token 与性能监控",
@@ -412,9 +566,69 @@ internal fun TokenUsageScreen(
             )
         }
 
+        item(key = "token_balance") {
+            SmallTitle("中转站余额")
+            GlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (rows == null && !loadFailed) {
+                                    "今日 / 累计 token 统计中…"
+                                } else {
+                                    "今日 ${formatTokens(todayTotal)} tok · " +
+                                        "累计 ${formatTokens(cumulativeTotal)} tok"
+                                },
+                                style = MiuixTheme.textStyles.body1,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "余额按「悬浮窗与余额」里保存的中转站配置查询，未配置时用供应商 API Key",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        TextButton(
+                            text = "刷新余额",
+                            onClick = { balanceRefreshTick++ },
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (balanceProviders.isEmpty()) {
+                        Text(
+                            text = "暂无已启用且填了 API Key 的供应商，无法查询余额。" +
+                                "请先在「模型供应商」添加并启用，或到「悬浮窗与余额」配置中转站账号。",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    } else {
+                        balanceProviders.forEachIndexed { index, provider ->
+                            if (index > 0) StatDivider()
+                            val providerName = BuiltinProviders
+                                .defaultNameRes(provider.id, provider.name)
+                                ?.let { stringResource(it) } ?: provider.name
+                            StatRow(
+                                label = providerName,
+                                value = balanceStates[provider.id]
+                                    ?.takeIf { it.startsWith("余额") || it.startsWith("该 Key") }
+                                    ?.substringBefore("（")
+                                    ?: if (balanceStates[provider.id] == "查询中…") "查询中…" else "未知",
+                                summary = balanceStates[provider.id] ?: "查询中…",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (loadFailed) {
             item(key = "token_load_failed") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -467,7 +681,7 @@ internal fun TokenUsageScreen(
 
         item(key = "token_budget") {
             SmallTitle("今日消耗与日预算")
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -518,7 +732,7 @@ internal fun TokenUsageScreen(
         // 空库也继续往下渲染：趋势卡骨架（图例+空柱+提示）照常显示，不提前返回。
         if (allRows.isEmpty()) {
             item(key = "token_empty") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -542,7 +756,7 @@ internal fun TokenUsageScreen(
 
         item(key = "token_totals") {
             SmallTitle("累计消耗（${range.label}）")
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -578,16 +792,33 @@ internal fun TokenUsageScreen(
 
         item(key = "token_chart") {
             SmallTitle("每日用量趋势")
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        LegendDot(color = ColorUncachedInput, label = "未缓存输入")
-                        LegendDot(color = ColorCachedInput, label = "缓存读取")
-                        LegendDot(color = ColorOutput, label = "模型输出")
+                    if (modelLegend.isEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            LegendDot(color = ColorUncachedInput, label = "未缓存输入")
+                            LegendDot(color = ColorCachedInput, label = "缓存读取")
+                            LegendDot(color = ColorOutput, label = "模型输出")
+                        }
+                    } else {
+                        // 按模型分色图例：颜色与柱内堆叠段一一对应。
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            modelLegend.forEach { entry ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LegendDot(color = entry.color, label = entry.label)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${formatTokens(entry.tokens)} tok",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     DailyUsageChart(
@@ -602,7 +833,14 @@ internal fun TokenUsageScreen(
                                 " · 共 ${formatExact(chartSelectedDay.total)} tok" +
                                 "（未缓存输入 ${formatExact(chartSelectedDay.uncachedInput)}" +
                                 " · 缓存读取 ${formatExact(chartSelectedDay.cached)}" +
-                                " · 输出 ${formatExact(chartSelectedDay.output)}）",
+                                " · 输出 ${formatExact(chartSelectedDay.output)}）" +
+                                if (chartSelectedDay.segments.isEmpty()) {
+                                    ""
+                                } else {
+                                    "\n" + chartSelectedDay.segments.joinToString(" · ") { segment ->
+                                        "${segment.label} ${formatExact(segment.tokens)}"
+                                    }
+                                },
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -629,7 +867,7 @@ internal fun TokenUsageScreen(
 
         item(key = "token_distribution") {
             SmallTitle("模型与供应商分布")
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -653,6 +891,15 @@ internal fun TokenUsageScreen(
                             val tokens = entry.tokens
                             if (index > 0) Spacer(modifier = Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (entry.color != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(entry.color),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = name,
@@ -693,7 +940,7 @@ internal fun TokenUsageScreen(
 
         item(key = "token_pricing") {
             SmallTitle("模型单价")
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -744,9 +991,9 @@ internal fun TokenUsageScreen(
                 }
             }
             FooterHint(
-                text = "统计口径：消息本身不带时间与模型，按所属会话的最后更新时间归日、" +
-                    "会话最近使用的模型归模型；老会话隔天续聊时，历史用量会整体记到最新一天。" +
-                    "估算费用按上方单价计算，仅供参考。",
+                text = "统计口径：消息不带时间，按所属会话的最后更新时间归日，老会话隔天续聊时" +
+                    "历史用量会整体记到最新一天；归模型按每条消息实际使用的模型，旧消息才回退" +
+                    "会话最近使用的模型。估算费用按上方单价计算，仅供参考。",
             )
         }
     }
@@ -1116,7 +1363,8 @@ private fun DailyUsageChart(
                                 // 零日 3dp 底柱，与轨道一起标出基线位置。
                                 3.dp
                             }
-                            // 三色堆叠：自下而上未缓存输入 / 缓存读取 / 模型输出，Column 中逆序排布。
+                            // 按模型分色堆叠：每段一个模型（Column 中逆序排布，最大段在底部）；
+                            // 无分段数据时回退未缓存/缓存/输出三色。
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1133,30 +1381,40 @@ private fun DailyUsageChart(
                                                     .copy(alpha = 0.25f),
                                             ),
                                     )
-                                }
-                                if (day.output > 0L) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(day.output.toFloat())
-                                            .background(ColorOutput),
-                                    )
-                                }
-                                if (day.cached > 0L) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(day.cached.toFloat())
-                                            .background(ColorCachedInput),
-                                    )
-                                }
-                                if (day.uncachedInput > 0L) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(day.uncachedInput.toFloat())
-                                            .background(ColorUncachedInput),
-                                    )
+                                } else if (day.segments.isNotEmpty()) {
+                                    day.segments.asReversed().forEach { segment ->
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(segment.tokens.toFloat())
+                                                .background(segment.color),
+                                        )
+                                    }
+                                } else {
+                                    if (day.output > 0L) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(day.output.toFloat())
+                                                .background(ColorOutput),
+                                        )
+                                    }
+                                    if (day.cached > 0L) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(day.cached.toFloat())
+                                                .background(ColorCachedInput),
+                                        )
+                                    }
+                                    if (day.uncachedInput > 0L) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(day.uncachedInput.toFloat())
+                                                .background(ColorUncachedInput),
+                                        )
+                                    }
                                 }
                             }
                         }

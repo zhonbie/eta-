@@ -31,6 +31,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.mcp.McpHttpStatusException
 import io.github.mangi.eta.agent.mcp.McpOAuthClient
 import io.github.mangi.eta.agent.mcp.McpOAuthClientOverrides
@@ -59,7 +60,6 @@ import io.github.mangi.eta.ui.screens.tools.GroupBatchTogglePill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -389,7 +389,7 @@ internal fun McpServersScreen(
         item(key = "host") {
             val hostStatus by EtaMcpServerHost.status.collectAsStateWithLifecycle()
             SmallTitle(stringResource(R.string.mcp_group_local_service))
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -439,7 +439,7 @@ internal fun McpServersScreen(
                     )
                 }
             }
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),

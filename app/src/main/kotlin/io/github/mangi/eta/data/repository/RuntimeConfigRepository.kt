@@ -376,10 +376,26 @@ internal object RuntimeConfigRepository {
         val sourceType = resolveSourceType(provider, effectiveProtocol, effectiveBaseUrl)
         val inferOpenAiCatalog = sourceType == ProviderSourceTypes.CUSTOM &&
             effectiveProtocol == ApiProtocol.OPENAI_RESPONSES
-        return ReasoningCapabilityResolver.resolve(
+        val resolved = ReasoningCapabilityResolver.resolve(
             sourceType = if (inferOpenAiCatalog) ProviderSourceTypes.OPENAI else sourceType,
             model = model,
             inferExactCatalogModel = inferOpenAiCatalog,
+        )
+        if (resolved != null) return resolved
+        // 目录里查不到的模型（常见于自定义中转）此前返回 null，聊天页思考强度入口随之消失、
+        // 档位还被强制改成 Off。明确声明不支持思考的模型仍返回 null 保持隐藏；未知模型给
+        // 通用档位兜底恢复入口。默认档不向请求写思考参数，只有用户主动拖到具体档位才发送，
+        // 中转不支持时切回「默认」即可恢复原行为。
+        if (model.effectiveReasoning == false) return null
+        return ModelReasoningCapabilities(
+            supportedEfforts = listOf(
+                ReasoningEffort.LOW,
+                ReasoningEffort.MEDIUM,
+                ReasoningEffort.HIGH,
+                ReasoningEffort.XHIGH,
+                ReasoningEffort.MAX,
+            ),
+            canDisable = true,
         )
     }
 

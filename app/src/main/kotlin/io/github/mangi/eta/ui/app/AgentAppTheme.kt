@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,6 +26,7 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_DENSITY_SCALE
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
+import io.github.mangi.eta.ui.components.ChatBackgroundLayer
 import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.LocalSteppedAnimationClock
 import io.github.mangi.eta.ui.components.TopLayerHost
@@ -106,6 +108,12 @@ fun AgentAppTheme(
             ) {
                 if (provideGlassHost) {
                     val surfaceColor = themedColors.surface
+                    // 全局背景图：铺在根层所有主要页面之下（聊天/设置/二级页统一透出），
+                    // 并单独录制成背景专用 backdrop，供气泡/卡片/胶囊采样做真实模糊；
+                    // 背景层不含前景，采样不会自引用。无图时只录制主题底色，
+                    // 玻璃件采样到的即纯色底，效果退化为半透明色调 + 高光描边。
+                    val hasBackgroundImage = !appearance.chatBackgroundImagePath.isNullOrBlank()
+                    val backgroundBackdrop = rememberGlassBackdrop(surfaceColor)
                     val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(surfaceColor) else null
                     val sceneBackdrop = remember(delegateBackdrop) {
                         delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
@@ -130,7 +138,7 @@ fun AgentAppTheme(
                     }
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
-                        containerColor = surfaceColor,
+                        containerColor = if (hasBackgroundImage) Color.Transparent else surfaceColor,
                         contentWindowInsets = WindowInsets(0),
                         popupHost = {
                             Box(
@@ -146,6 +154,7 @@ fun AgentAppTheme(
                     ) {
                         CompositionLocalProvider(
                             LocalGlassSceneBackdrop provides sceneBackdrop,
+                            LocalGlassBackgroundBackdrop provides backgroundBackdrop,
                             LocalTopLayer provides topLayer,
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
@@ -156,6 +165,21 @@ fun AgentAppTheme(
                                             if (captureActive) delegateBackdrop else null,
                                         ),
                                 ) {
+                                    // 背景层位于场景录制层内，弹窗玻璃采样到的也是带背景图的画面；
+                                    // 同时被 backgroundBackdrop 单独录制，供前景玻璃件采样。
+                                    // 图片未解码完成前先垫主题底色，避免首帧透明闪烁。
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(surfaceColor)
+                                            .captureGlassBackdrop(backgroundBackdrop),
+                                    ) {
+                                        ChatBackgroundLayer(
+                                            path = appearance.chatBackgroundImagePath,
+                                            isDark = isDark,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                     content()
                                 }
                                 TopLayerHost(

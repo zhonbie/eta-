@@ -14,5 +14,11 @@ internal val LocalPlatformDensity = compositionLocalOf<Density?> { null }
 internal val LocalHorizontalCutoutSides = compositionLocalOf { WindowInsetsSides.Horizontal }
 internal val LocalShowTopBarBackButton = compositionLocalOf { true }
 internal val LocalGlassSceneBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+/**
+ * 背景专用 backdrop：只录制根层全屏背景（主题底色 + 用户背景图），不含任何前景。
+ * 气泡/卡片/胶囊采样它做真实背景模糊，不会自引用、也不会激活场景录制。
+ */
+internal val LocalGlassBackgroundBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 internal val LocalGlassPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 internal val LocalTopLayer = staticCompositionLocalOf<TopLayerState?> { null }

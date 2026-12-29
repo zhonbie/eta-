@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -21,17 +22,23 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +75,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -147,6 +155,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
+import kotlin.math.roundToInt
 import androidx.compose.runtime.setValue
 
 private val SendButtonVisualSize = ChatInputActionIconSize
@@ -168,6 +177,7 @@ internal fun AgentChatInputBar(
     isStreaming: Boolean,
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
+    modelDisplayName: String? = null,
     pendingImages: List<PendingImageUi>,
     pendingFileReferences: List<PendingFileReferenceUi>,
     queuedMessages: List<QueuedMessageUi> = emptyList(),
@@ -610,6 +620,7 @@ internal fun AgentChatInputBar(
                                 ThinkingEffortChip(
                                     effort = reasoningEffort,
                                     options = availableReasoningEfforts,
+                                    modelDisplayName = modelDisplayName,
                                     enabled = !isStreaming,
                                     glassBackdrop = glassBackdrop,
                                     inputContainerTopPx = inputContainerTopPx,
@@ -853,7 +864,7 @@ private fun ChatPermissionModeChip(
         animationSpec = tween(durationMillis = 160),
         label = "permission_content",
     )
-    // 玻璃胶囊底色：glassSurface 轻量档会再乘渐变 alpha，故给足 alpha 保持状态色可辨；
+    // 玻璃胶囊底色：glassSurface 色调层按底色 alpha 叠加，故给足 alpha 保持状态色可辨；
     // 玻璃开关关闭时 glassSurface 自动回退为该色实底 + 细描边。
     val bgColor by animateColorAsState(
         targetValue = if (restricted) {
@@ -992,13 +1003,36 @@ private fun ChatPermissionModeChip(
     }
 }
 
+private fun ReasoningEffort.chineseLabel(): String = when (this) {
+    ReasoningEffort.OFF -> "关闭"
+    ReasoningEffort.DEFAULT -> "默认"
+    ReasoningEffort.MINIMAL -> "极低"
+    ReasoningEffort.LOW -> "低"
+    ReasoningEffort.MEDIUM -> "中"
+    ReasoningEffort.HIGH -> "高"
+    ReasoningEffort.XHIGH -> "极高"
+    ReasoningEffort.MAX -> "Max"
+}
+
+private fun ReasoningEffort.chineseDescription(): String = when (this) {
+    ReasoningEffort.OFF -> "不进行深度思考，回复更快"
+    ReasoningEffort.DEFAULT -> "使用模型默认的思考强度"
+    ReasoningEffort.MINIMAL, ReasoningEffort.LOW -> "轻度思考，兼顾速度与质量"
+    ReasoningEffort.MEDIUM -> "适度思考，平衡速度与深度"
+    ReasoningEffort.HIGH, ReasoningEffort.XHIGH, ReasoningEffort.MAX ->
+        "思考更深入，可能需要更长时间"
+}
+
 /**
- * 思考强度胶囊：仅含开关两态时单击直接切换，支持多档强度时展开菜单并在胶囊上直接标明英文档位。
+ * 思考强度胶囊：点击弹出深度思考卡片，拖动蓝紫渐变滑动条切换档位，
+ * 右侧紫色 ∞ 圆钮一键切到最高档。切换走 [onEffortChange] 原有通道，
+ * 由上层归一化后写入当前会话并持久化，发送时按该档位组装请求。
  */
 @Composable
 private fun ThinkingEffortChip(
     effort: ReasoningEffort,
     options: List<ReasoningEffort>,
+    modelDisplayName: String?,
     enabled: Boolean,
     glassBackdrop: Backdrop?,
     inputContainerTopPx: Float,
@@ -1010,14 +1044,7 @@ private fun ThinkingEffortChip(
     var chipBottomPx by remember { mutableFloatStateOf(0f) }
     var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
     val active = effort != ReasoningEffort.OFF
-    val interactive = enabled && options.size > 1
-    val binaryToggleTarget = remember(options, effort) {
-        if (options.size == 2 && ReasoningEffort.OFF in options) {
-            options.firstOrNull { it != effort }
-        } else {
-            null
-        }
-    }
+    val interactive = enabled && options.isNotEmpty()
     val popupAnchor = rememberGlassPopupAnchor()
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(interactive) {
@@ -1036,7 +1063,7 @@ private fun ThinkingEffortChip(
         animationSpec = tween(durationMillis = 160),
         label = "thinking_content",
     )
-    // 玻璃胶囊底色：glassSurface 轻量档会再乘渐变 alpha，故给足 alpha 保持状态色可辨；
+    // 玻璃胶囊底色：glassSurface 色调层按底色 alpha 叠加，故给足 alpha 保持状态色可辨；
     // 玻璃开关关闭时 glassSurface 自动回退为该色实底 + 细描边。
     val bgColor by animateColorAsState(
         targetValue = if (active) {
@@ -1051,11 +1078,10 @@ private fun ThinkingEffortChip(
     val chipLabel = when (effort) {
         ReasoningEffort.OFF -> stringResource(R.string.reasoning_chip_off)
         ReasoningEffort.DEFAULT -> stringResource(R.string.reasoning_chip_default)
-        else -> effort.displayName
+        else -> effort.chineseLabel()
     }
-    val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, effort.displayName)
+    val accessibilityLabel = stringResource(R.string.chat_reasoning_effort, effort.chineseLabel())
     val interactionSource = remember { MutableInteractionSource() }
-    val useTransformPopup = binaryToggleTarget == null
     val popupLayout = rememberInputBarPopupLayout(
         inputContainerTopPx = inputContainerTopPx,
         anchorTopPx = chipTopPx,
@@ -1089,22 +1115,15 @@ private fun ThinkingEffortChip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .then(
-                    if (useTransformPopup) {
-                        Modifier
-                            .glassPopupAnchor(
-                                anchor = popupAnchor,
-                                cornerRadius = 15.dp,
-                            )
-                            .onGloballyPositioned {
-                                val bounds = it.boundsInWindow()
-                                chipTopPx = bounds.top
-                                chipBottomPx = bounds.bottom
-                            }
-                    } else {
-                        Modifier
-                    },
+                .glassPopupAnchor(
+                    anchor = popupAnchor,
+                    cornerRadius = 15.dp,
                 )
+                .onGloballyPositioned {
+                    val bounds = it.boundsInWindow()
+                    chipTopPx = bounds.top
+                    chipBottomPx = bounds.bottom
+                }
                 .heightIn(min = 30.dp)
                 .glassSurface(
                     cornerRadius = 15.dp,
@@ -1117,14 +1136,7 @@ private fun ThinkingEffortChip(
                     indication = null,
                     enabled = interactive,
                     role = Role.Button,
-                    onClick = {
-                        if (binaryToggleTarget != null) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onEffortChange(binaryToggleTarget)
-                        } else {
-                            showPopup = true
-                        }
-                    },
+                    onClick = { showPopup = true },
                 )
                 .semantics {
                     contentDescription = accessibilityLabel
@@ -1133,48 +1145,259 @@ private fun ThinkingEffortChip(
         ) {
             chipContent()
         }
-        if (binaryToggleTarget == null) {
-            val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
-            TopLayer {
-                GlassTransformPopup(
-                    show = showPopup && interactive,
-                    onDismissRequest = { showPopup = false },
-                    anchor = popupAnchor,
-                    backdrop = overlayBackdrop,
-                    gap = popupLayout.gap,
-                    sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
-                    onMeasured = { measuredPopupHeightPx = it.height },
-                    anchorContent = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .heightIn(min = 30.dp)
-                                .glassSurface(
-                                    cornerRadius = 15.dp,
-                                    shape = CircleShape,
-                                    containerColor = bgColor,
-                                )
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            chipContent()
+        val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+        TopLayer {
+            GlassTransformPopup(
+                show = showPopup && interactive,
+                onDismissRequest = { showPopup = false },
+                anchor = popupAnchor,
+                backdrop = overlayBackdrop,
+                gap = popupLayout.gap,
+                sizing = GlassPopupSizing(
+                    minWidth = 280.dp,
+                    maxWidth = 340.dp,
+                    maxHeight = popupLayout.maxHeight,
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                onMeasured = { measuredPopupHeightPx = it.height },
+                anchorContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .heightIn(min = 30.dp)
+                            .glassSurface(
+                                cornerRadius = 15.dp,
+                                shape = CircleShape,
+                                containerColor = bgColor,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        chipContent()
+                    }
+                },
+            ) {
+                ThinkingEffortSliderCard(
+                    effort = effort,
+                    options = options,
+                    modelDisplayName = modelDisplayName,
+                    onEffortChange = { selected ->
+                        if (selected != effort) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onEffortChange(selected)
                         }
                     },
-                ) {
-                    options.forEach { option ->
-                        GlassPopupItem(
-                            text = option.displayName,
-                            selected = option == effort,
-                            onClick = {
-                                showPopup = false
-                                onEffortChange(option)
-                            },
-                        )
-                    }
-                }
+                )
             }
         }
     }
 }
+
+/** 深度思考卡片：档位名 + 模型名 + 说明 + 渐变滑动条 + ∞ 最高档圆钮。 */
+@Composable
+private fun ThinkingEffortSliderCard(
+    effort: ReasoningEffort,
+    options: List<ReasoningEffort>,
+    modelDisplayName: String?,
+    onEffortChange: (ReasoningEffort) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val selectedIndex = options.indexOf(effort).takeIf { it >= 0 } ?: 0
+    val fraction = if (options.size <= 1) {
+        0f
+    } else {
+        selectedIndex.toFloat() / (options.size - 1)
+    }
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(durationMillis = 160),
+        label = "thinking_slider_fraction",
+    )
+    val gradient = remember {
+        Brush.horizontalGradient(
+            colors = listOf(Color(0xFF4F7CFF), Color(0xFF8B5CF6), Color(0xFFC026D3)),
+        )
+    }
+    val highest = options.lastOrNull()
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = effort.chineseLabel(),
+            style = MiuixTheme.textStyles.title3.copy(
+                fontSize = 22.sp,
+                lineHeight = 28.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            color = colors.onSurface,
+            maxLines = 1,
+        )
+        if (!modelDisplayName.isNullOrBlank()) {
+            Text(
+                text = modelDisplayName,
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                ),
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = effort.chineseDescription(),
+            style = MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            ),
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .semantics {
+                        contentDescription =
+                            "思考强度滑动条，当前${effort.chineseLabel()}，拖动切换档位"
+                    }
+                    .pointerInput(options) {
+                        if (options.size <= 1) return@pointerInput
+                        fun selectAt(x: Float) {
+                            val ratio = (x / size.width.toFloat()).coerceIn(0f, 1f)
+                            val index = (ratio * (options.size - 1)).roundToInt()
+                                .coerceIn(0, options.lastIndex)
+                            onEffortChange(options[index])
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            selectAt(down.position.x)
+                            down.consume()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: break
+                                if (!change.pressed) break
+                                selectAt(change.position.x)
+                                change.consume()
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val trackWidth = maxWidth
+                val thumbSize = 28.dp
+                // 未走满的轨道用弱化色打底，渐变只铺到圆钮位置。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(colors.onSurface.copy(alpha = 0.14f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(thumbSize / 2 + (trackWidth - thumbSize) * animatedFraction)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(gradient),
+                )
+                // 各档位刻度点，帮助对齐停靠位置。
+                if (options.size > 1) {
+                    options.indices.forEach { index ->
+                        val tickFraction = index.toFloat() / (options.size - 1)
+                        Box(
+                            modifier = Modifier
+                                .offset(
+                                    x = thumbSize / 2 +
+                                        (trackWidth - thumbSize) * tickFraction - 2.dp,
+                                )
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.65f)),
+                        )
+                    }
+                }
+                // 白色圆钮。
+                Box(
+                    modifier = Modifier
+                        .offset(x = (trackWidth - thumbSize) * animatedFraction)
+                        .size(thumbSize)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .border(
+                            width = 0.5.dp,
+                            color = Color.Black.copy(alpha = 0.12f),
+                            shape = CircleShape,
+                        ),
+                )
+            }
+
+            if (highest != null) {
+                Spacer(modifier = Modifier.width(12.dp))
+                val isHighest = effort == highest
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFFA855F7), Color(0xFF7C3AED)),
+                            ),
+                        )
+                        .then(
+                            if (isHighest) {
+                                Modifier.border(2.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(role = Role.Button) { onEffortChange(highest) }
+                        .semantics {
+                            contentDescription = "最高档${highest.chineseLabel()}"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "∞",
+                        style = MiuixTheme.textStyles.title3.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+
+        if (options.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, end = 54.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = options.first().chineseLabel(),
+                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
+                    color = colors.onSurfaceVariantSummary,
+                )
+                Text(
+                    text = options.last().chineseLabel(),
+                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
+                    color = colors.onSurfaceVariantSummary,
+                )
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun PendingImageStrip(

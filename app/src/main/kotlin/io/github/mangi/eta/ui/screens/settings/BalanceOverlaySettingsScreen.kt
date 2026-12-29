@@ -34,6 +34,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.agent.overlay.BalanceOverlayPrefs
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.overlay.BalanceOverlayService
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.BuiltinProviders
@@ -47,12 +48,12 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SecretVisibilityToggleButton
 import io.github.mangi.eta.ui.components.SecureTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -174,7 +175,7 @@ internal fun BalanceOverlaySettingsScreen(
             SmallTitle("胶囊悬浮窗")
         }
         item(key = "balance_overlay") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -248,7 +249,8 @@ internal fun BalanceOverlaySettingsScreen(
         item(key = "balance_hint") {
             FooterHint(
                 "账号与密码/Token 用系统 Keystore 加密保存在本机，只会发往你填写的中转站地址。" +
-                    "查询依次尝试 /api/user/self、/user/balance、/api/v1/auth/key、" +
+                    "查询依次尝试 /api/usage/token/（API Key 即可）、/api/user/self、/user/balance、" +
+                    "/api/v1/auth/key、" +
                     "/v1/dashboard/billing 等常见接口；全部失败时显示未知，不会编造余额。" +
                     "未填密码/Token 时会用该供应商的 API Key 尝试查询。",
             )
@@ -289,7 +291,7 @@ private fun ProviderBalanceCard(
         else -> "未配置"
     }
 
-    Card(
+    GlassCard(
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = 12.dp),
@@ -356,6 +358,7 @@ private fun ProviderBalanceCard(
                         enabled = savedCredential != null,
                         onClick = {
                             coroutineScope.launch {
+                              try {
                                 val deleted = withContext(Dispatchers.IO) {
                                     BalanceCredentialStore(appContext).delete(provider.id)
                                 }
@@ -369,6 +372,11 @@ private fun ProviderBalanceCard(
                                 } else {
                                     status = "清除失败，请重试"
                                 }
+                              } catch (cancelled: CancellationException) {
+                                throw cancelled
+                              } catch (throwable: Throwable) {
+                                status = "清除失败：${throwable.message ?: "未知错误"}"
+                              }
                             }
                         },
                     )
@@ -385,15 +393,22 @@ private fun ProviderBalanceCard(
                                 secret = secretState.text.toString().trim(),
                             )
                             coroutineScope.launch {
-                                val result = ProviderBalanceFetcher.fetch(
-                                    credential = credential,
-                                    fallbackBaseUrl = provider.baseUrl,
-                                    fallbackApiKey = provider.apiKey,
-                                )
-                                querying = false
-                                status = when (result) {
-                                    is BalanceResult.Success -> result.detailText
-                                    is BalanceResult.Failure -> result.reason
+                                try {
+                                    val result = ProviderBalanceFetcher.fetch(
+                                        credential = credential,
+                                        fallbackBaseUrl = provider.baseUrl,
+                                        fallbackApiKey = provider.apiKey,
+                                    )
+                                    status = when (result) {
+                                        is BalanceResult.Success -> result.detailText
+                                        is BalanceResult.Failure -> result.reason
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (throwable: Throwable) {
+                                    status = "查询失败：${throwable.message ?: "未知错误"}"
+                                } finally {
+                                    querying = false
                                 }
                             }
                         },
@@ -414,6 +429,7 @@ private fun ProviderBalanceCard(
                                 secret = secretState.text.toString().trim(),
                             )
                             coroutineScope.launch {
+                              try {
                                 val saved = withContext(Dispatchers.IO) {
                                     BalanceCredentialStore(appContext).write(credential)
                                 }
@@ -429,6 +445,11 @@ private fun ProviderBalanceCard(
                                 } else {
                                     status = "保存失败：加密存储不可用，请重试"
                                 }
+                              } catch (cancelled: CancellationException) {
+                                throw cancelled
+                              } catch (throwable: Throwable) {
+                                status = "保存失败：${throwable.message ?: "未知错误"}"
+                              }
                             }
                         },
                     )

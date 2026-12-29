@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.magpie.MagpieActionResult
 import io.github.mangi.eta.agent.magpie.MagpieGatewayHost
 import io.github.mangi.eta.agent.magpie.MagpieInstallProgress
@@ -61,7 +62,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -533,7 +533,7 @@ internal fun LocalMagpieScreen(
                 SmallTitle(stringResource(R.string.magpie_group_manage))
             }
             item(key = "manage-card") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -591,7 +591,7 @@ internal fun LocalMagpieScreen(
                 SmallTitle(stringResource(R.string.magpie_group_maintenance))
             }
             item(key = "maintenance-card") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -672,7 +672,7 @@ private fun MagpieStatusCard(
     actionEnabled: Boolean,
     onAction: () -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier
             .padding(horizontal = 12.dp)
             .padding(top = 8.dp, bottom = 12.dp),

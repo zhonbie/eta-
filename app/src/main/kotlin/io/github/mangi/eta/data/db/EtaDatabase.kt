@@ -33,7 +33,7 @@ import androidx.room.migration.Migration
         MindSuppressionTombstoneEntity::class,
         MindProactiveDispatchEntity::class,
     ],
-    version = 38,
+    version = 39,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -92,6 +92,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_35_36,
                         MIGRATION_36_37,
                         MIGRATION_37_38,
+                        MIGRATION_38_39,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -322,6 +323,11 @@ internal abstract class EtaDatabase : RoomDatabase() {
             )
             createTextChunkCleanup(database)
             createSubagentCleanup(database)
+        }
+
+        internal val MIGRATION_38_39 = Migration(38, 39) { database ->
+            // 助手消息记录实际使用的模型；旧消息为 null，统计时回退会话 model_id。
+            database.execSQL("ALTER TABLE conversation_messages ADD COLUMN model_id TEXT")
         }
 
         internal val MIGRATION_36_37 = Migration(36, 37) { database ->

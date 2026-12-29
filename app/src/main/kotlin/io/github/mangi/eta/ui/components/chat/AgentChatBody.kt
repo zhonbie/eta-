@@ -155,7 +155,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AiWriting
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
@@ -168,9 +167,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import java.util.Calendar
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
-import io.github.mangi.eta.ui.app.LocalResolvedDarkMode
 import io.github.mangi.eta.ui.components.CharacterAvatar
-import io.github.mangi.eta.ui.components.ChatBackgroundLayer
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.EtaMascotLogo
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
@@ -385,6 +383,9 @@ internal fun AgentChatBody(
                 isStreaming = isStreaming,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
+                modelDisplayName = modelPickerState.selectedModel?.displayName
+                    ?.takeIf { it.isNotBlank() }
+                    ?: modelPickerState.selectedModel?.modelId,
                 pendingImages = pendingImages,
                 pendingFileReferences = pendingFileReferences,
                 queuedMessages = queuedMessages,
@@ -509,6 +510,7 @@ private fun AgentChatScaffold(
     isStreaming: Boolean,
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
+    modelDisplayName: String? = null,
     pendingImages: List<PendingImageUi>,
     pendingFileReferences: List<PendingFileReferenceUi>,
     queuedMessages: List<QueuedMessageUi>,
@@ -564,9 +566,12 @@ private fun AgentChatScaffold(
     composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
-    val appearance = LocalAppearanceSettings.current
-    val isDark = LocalResolvedDarkMode.current
-    val chatBackdrop = rememberGlassBackdrop()
+    // 背景图已由根层全局铺设（AgentAppTheme），此处不再重复绘制；
+    // 有背景图时聊天 backdrop 不垫实色，输入栏玻璃采样之下背景图直接透出。
+    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    val chatBackdrop = rememberGlassBackdrop(
+        if (hasBackgroundImage) Color.Transparent else MiuixTheme.colorScheme.surface,
+    )
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         fixedBottomPadding = 10.dp,
@@ -606,6 +611,7 @@ private fun AgentChatScaffold(
                         isStreamingReplyText = isStreamingReplyText,
                         reasoningEffort = reasoningEffort,
                         availableReasoningEfforts = availableReasoningEfforts,
+                        modelDisplayName = modelDisplayName,
                         pendingImages = pendingImages,
                         pendingFileReferences = pendingFileReferences,
                         queuedMessages = queuedMessages,
@@ -654,13 +660,6 @@ private fun AgentChatScaffold(
                         .fillMaxSize()
                         .captureGlassBackdrop(chatBackdrop),
                 ) {
-                    // 背景图垫在消息区最底层且位于 captureGlassBackdrop 录制层内，
-                    // 输入栏等玻璃组件采样到的也是带背景图的画面；无图时不绘制。
-                    ChatBackgroundLayer(
-                        path = appearance.chatBackgroundImagePath,
-                        isDark = isDark,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                     AnimatedContent(
                         targetState = hasMessages,
                         transitionSpec = {
@@ -1577,6 +1576,7 @@ internal fun AgentChatBottomBar(
     isStreamingReplyText: Boolean = false,
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
+    modelDisplayName: String? = null,
     pendingImages: List<PendingImageUi>,
     pendingFileReferences: List<PendingFileReferenceUi>,
     queuedMessages: List<QueuedMessageUi>,
@@ -1689,6 +1689,7 @@ internal fun AgentChatBottomBar(
                         isStreaming = isStreaming,
                         reasoningEffort = reasoningEffort,
                         availableReasoningEfforts = availableReasoningEfforts,
+                        modelDisplayName = modelDisplayName,
                         pendingImages = pendingImages,
                         pendingFileReferences = pendingFileReferences,
                         queuedMessages = queuedMessages,
@@ -2048,7 +2049,8 @@ private fun EmptyChatState(
 }
 
 /**
- * 空状态快捷卡片：点击把提示词填入输入框（不直接发送），用户补全后再发送。
+ * 空状态快捷卡片：三卡横排（图标上、文字下）的液态玻璃卡，
+ * 点击把提示词填入输入框（不直接发送），用户补全后再发送。
  * 与消息流里的 SuggestionChips（点击即发送）刻意区分。
  */
 @Composable
@@ -2057,9 +2059,9 @@ private fun EmptyChatQuickPromptCards(
     onQuickPromptClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
     ) {
         EmptyChatQuickPromptCard(
             title = "制定计划",
@@ -2069,12 +2071,13 @@ private fun EmptyChatQuickPromptCards(
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.BookCourseSchedule),
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = tint,
                 )
             },
             compact = compact,
             onClick = onQuickPromptClick,
+            modifier = Modifier.weight(1f),
         )
         EmptyChatQuickPromptCard(
             title = "润色文字",
@@ -2084,12 +2087,13 @@ private fun EmptyChatQuickPromptCards(
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.AiWriting),
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = tint,
                 )
             },
             compact = compact,
             onClick = onQuickPromptClick,
+            modifier = Modifier.weight(1f),
         )
         EmptyChatQuickPromptCard(
             title = "对比方案",
@@ -2099,12 +2103,13 @@ private fun EmptyChatQuickPromptCards(
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = tint,
                 )
             },
             compact = compact,
             onClick = onQuickPromptClick,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -2121,57 +2126,46 @@ private fun EmptyChatQuickPromptCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f
-    val cardShape = RoundedCornerShape(16.dp)
-    Row(
+    Column(
         modifier = modifier
-            .fillMaxWidth()
-            .background(colors.surfaceContainer, cardShape)
-            .border(
-                width = 0.5.dp,
-                color = colors.outline.copy(alpha = if (isDark) 0.35f else 0.45f),
-                shape = cardShape,
-            )
-            .clip(cardShape)
+            .height(if (compact) 96.dp else 108.dp)
+            // 液态玻璃：采样根层背景做真实模糊 + 高光描边；
+            // 玻璃开关关闭时自动回退实色卡片。
+            .glassSurface(cornerRadius = 20.dp)
             .clickable { onClick(prompt) }
-            .padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = if (compact) 10.dp else 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
                 .size(if (compact) 34.dp else 38.dp)
-                .background(colors.primary.copy(alpha = if (isDark) 0.20f else 0.12f), CircleShape),
+                .background(colors.primary.copy(alpha = if (isDark) 0.22f else 0.13f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             icon(colors.primary)
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.body1.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = colors.onSurface,
-                maxLines = 1,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 16.sp,
-                ),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-        Icon(
-            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = colors.onSurfaceVariantSummary.copy(alpha = 0.7f),
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.body1.copy(
+                fontSize = 14.5.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = colors.onSurface,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+            ),
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 2,
+            textAlign = TextAlign.Center,
         )
     }
 }

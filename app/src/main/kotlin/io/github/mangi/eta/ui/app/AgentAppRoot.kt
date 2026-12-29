@@ -1187,7 +1187,14 @@ fun AgentAppRoot(
             } else {
                 NavDisplayEffects(
                     cornerClipRadius = systemCornerRadius,
-                    backdropColor = MiuixTheme.colorScheme.surface,
+                    // 有全局背景图时转场底色透明，避免滑入页边缘露出实色带盖住背景。
+                    backdropColor = if (
+                        LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+                    ) {
+                        MiuixTheme.colorScheme.surface
+                    } else {
+                        androidx.compose.ui.graphics.Color.Transparent
+                    },
                 )
             }
             val settingsEntrySwipeDismiss = if (isSettingsDualPane && settingsDetailStack.size > 1) {
@@ -1353,7 +1360,16 @@ fun AgentAppRoot(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(MiuixTheme.colorScheme.surface),
+                                        .background(
+                                            if (
+                                                LocalAppearanceSettings.current
+                                                    .chatBackgroundImagePath.isNullOrBlank()
+                                            ) {
+                                                MiuixTheme.colorScheme.surface
+                                            } else {
+                                                androidx.compose.ui.graphics.Color.Transparent
+                                            },
+                                        ),
                                 ) {
                                     Box(
                                         modifier = Modifier

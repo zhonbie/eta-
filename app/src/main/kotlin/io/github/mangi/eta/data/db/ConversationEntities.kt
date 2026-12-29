@@ -77,9 +77,10 @@ internal data class ConversationMessageContent(val id: String, val content: Stri
 
 /**
  * Token 用量监控页的轻量行投影：一条带 token 数据的助手消息一行。
- * 消息本身没有时间戳与模型字段，[updatedAt] 取所属会话的 updated_at 近似归日，
- * [modelId] 取会话最近使用的模型近似归模型；老会话在新一天继续聊时，历史用量会整体
- * 挪到最新一天，这是已知近似（见 TokenUsageScreen 注释）。
+ * 消息没有时间戳，[updatedAt] 取所属会话的 updated_at 近似归日；老会话在新一天
+ * 继续聊时，历史用量会整体挪到最新一天，这是已知近似（见 TokenUsageScreen 注释）。
+ * [modelId] 优先取消息自身落盘时记录的实际模型（conversation_messages.model_id），
+ * 旧消息该列为 null 时才回退会话最近使用的 model_id，切换模型不再串历史记录。
  */
 internal data class TokenUsageRow(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -199,4 +200,6 @@ internal data class ConversationMessageEntity(
     @ColumnInfo(name = "image_count") val imageCount: Int = 0,
     @ColumnInfo(name = "tools_json") val toolsJson: String = "[]",
     @ColumnInfo(name = "sources_json", defaultValue = "'[]'") val sourcesJson: String = "[]",
+    /** 本条助手消息实际使用的本地 Model.id；旧数据为 null，统计时回退会话 model_id。 */
+    @ColumnInfo(name = "model_id") val modelId: String? = null,
 )

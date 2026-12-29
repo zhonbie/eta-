@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.imagegen.ImageGenModelCapability
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.ImageGenAspectRatio
@@ -53,7 +54,6 @@ import io.github.mangi.eta.ui.components.chat.rememberChatImageBitmap
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -272,7 +272,7 @@ internal fun ImageGenSettingsScreen(
 
         item(key = "enable_card") {
             Column {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -298,7 +298,7 @@ internal fun ImageGenSettingsScreen(
         if (settings.enabled) {
             item(key = "backend_section") {
                 SmallTitle(text = stringResource(R.string.imagegen_section_service))
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -365,7 +365,7 @@ internal fun ImageGenSettingsScreen(
             if (showConnectionCard) {
                 item(key = "connection_section") {
                     SmallTitle(text = stringResource(R.string.imagegen_section_connection))
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
@@ -527,7 +527,7 @@ internal fun ImageGenSettingsScreen(
 
             item(key = "defaults_section") {
                 SmallTitle(text = stringResource(R.string.imagegen_section_defaults))
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -590,7 +590,7 @@ internal fun ImageGenSettingsScreen(
             }
 
             item(key = "test_section") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -618,7 +618,7 @@ internal fun ImageGenSettingsScreen(
 
         item(key = "gallery_section") {
             SmallTitle(text = stringResource(R.string.imagegen_section_local_images))
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)

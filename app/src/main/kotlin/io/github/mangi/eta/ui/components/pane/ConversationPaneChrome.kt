@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -141,7 +142,15 @@ internal object ConversationPanelMetrics {
  * 在首页 [io.github.mangi.eta.ui.app.HomeChatTheme] 中与聊天主舞台 `surface` 及卡片 `surfaceContainer` 拉开层级。
  */
 @Composable
-internal fun conversationPaneContainerColor(): Color = MiuixTheme.colorScheme.surfaceVariant
+internal fun conversationPaneContainerColor(): Color {
+    val base = MiuixTheme.colorScheme.surfaceVariant
+    // 有全局背景图时侧栏半透明，背景透出且与聊天区玻璃语言一致；无图保持实色。
+    return if (LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()) {
+        base
+    } else {
+        base.copy(alpha = 0.82f)
+    }
+}
 
 /**
  * 侧栏内分组卡片与浅色选中态共用的抬升块底色：

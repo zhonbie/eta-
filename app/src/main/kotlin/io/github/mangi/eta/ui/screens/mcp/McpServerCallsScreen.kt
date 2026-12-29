@@ -8,12 +8,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.agent.mcp.server.EtaMcpServerHost
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskUiFormatting
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 
 /** 调用记录只在内存中保留，页面只展示最近 24 小时。 */
 internal const val MCP_CALLS_WINDOW_MS = 24L * 60 * 60 * 1000
@@ -30,7 +30,7 @@ internal fun McpServerCallsScreen(onBack: () -> Unit) {
         onBack = onBack,
     ) {
         item(key = "calls") {
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(top = 8.dp, bottom = 12.dp),

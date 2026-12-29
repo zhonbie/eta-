@@ -37,11 +37,14 @@ internal sealed interface BalanceResult {
 /**
  * 按中转站地址依次尝试常见余额接口并解析：
  *
- * 1. new-api 风格 `GET /api/user/self`（data.quota）；Bearer 失败且填了账号时，
+ * 1. new-api/one-api 令牌用量 `GET /api/usage/token/`（data.total_available）：
+ *    只需供应商的 sk- API Key 即可查询，是中转站最常见的可用接口；此前缺了它，
+ *    只填 API Key 时其余接口（需账号访问令牌）必然全部失败，表现为「查询没效果」。
+ * 2. new-api 风格 `GET /api/user/self`（data.quota）；Bearer 失败且填了账号时，
  *    再尝试 `POST /api/user/login` 用账号+密码换会话 Cookie 后重试。
- * 2. DeepSeek 风格 `GET /user/balance`（balance_infos[].total_balance）。
- * 3. OpenRouter 风格 `GET /api/v1/auth/key`（data.limit_remaining）。
- * 4. OpenAI 风格 `GET /v1/dashboard/billing/subscription` + `usage`（总额度减已用）。
+ * 3. DeepSeek 风格 `GET /user/balance`（balance_infos[].total_balance）。
+ * 4. OpenRouter 风格 `GET /api/v1/auth/key`（data.limit_remaining）。
+ * 5. OpenAI 风格 `GET /v1/dashboard/billing/subscription` + `usage`（总额度减已用）。
  *
  * 认证统一带 `Authorization: Bearer <token>`：优先用用户填写的密码/Token，
  * 未填时回退到供应商本身的 API Key（只发往用户配置的同一地址）。
@@ -88,6 +91,7 @@ internal object ProviderBalanceFetcher {
 
         val attempts = Attempts()
         try {
+            fetchTokenUsage(base, token, attempts)?.let { return@withContext it }
             fetchNewApi(base, account, token, credential?.secret?.trim(), attempts)?.let { return@withContext it }
             fetchDeepSeek(base, token, attempts)?.let { return@withContext it }
             fetchOpenRouter(base, token, attempts)?.let { return@withContext it }
@@ -110,7 +114,8 @@ internal object ProviderBalanceFetcher {
             sawUnauthorized ->
                 "查询失败：凭据被拒绝（HTTP 401/403），请检查账号、密码/Token 是否正确"
             lastHttpCode != null ->
-                "查询失败：该地址的常见余额接口均未返回余额（最后响应 HTTP $lastHttpCode）"
+                "查询失败：该地址的常见余额接口均未返回余额（最后响应 HTTP $lastHttpCode）。" +
+                    "中转站请确认地址填站点根地址、密码/Token 填访问令牌或账号密码"
             sawNetworkError ->
                 "查询失败：网络错误或超时，请检查地址与网络后重试"
             else ->
@@ -119,6 +124,40 @@ internal object ProviderBalanceFetcher {
     }
 
     // ---- 各接口实现 ----
+
+    /**
+     * new-api/one-api 令牌用量接口：Bearer sk- Key 即可，返回额度单位的
+     * total_granted / total_used / total_available（500000 额度 = 1 美元）。
+     * unlimited_quota 为 true 时如实显示不限额，不编造数字。
+     */
+    private fun fetchTokenUsage(
+        base: String,
+        token: String?,
+        attempts: Attempts,
+    ): BalanceResult.Success? {
+        if (token.isNullOrBlank()) return null
+        val root = getJson("${rootOf(base)}/api/usage/token/", token, emptyMap(), attempts)
+            ?: return null
+        if (root.boolean("success") == false || root.boolean("code") == false) return null
+        val data = root.obj("data") ?: return null
+        val used = data.double("total_used")
+        if (data.boolean("unlimited_quota") == true) {
+            val detail = buildString {
+                append("该 Key 不限额")
+                if (used != null) append("，已用 \$${formatMoney(used / NEW_API_QUOTA_PER_UNIT)}")
+                append("，来源 /api/usage/token/")
+            }
+            return BalanceResult.Success(displayText = "不限额", detailText = detail)
+        }
+        val available = data.double("total_available") ?: return null
+        val dollars = available / NEW_API_QUOTA_PER_UNIT
+        val detail = buildString {
+            append("余额 \$${formatMoney(dollars)}（可用额度 ${formatQuota(available)}")
+            if (used != null) append("，已用额度 ${formatQuota(used)}")
+            append("，来源 /api/usage/token/）")
+        }
+        return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
+    }
 
     private fun fetchNewApi(
         base: String,
@@ -139,9 +178,14 @@ internal object ProviderBalanceFetcher {
         }
         // Bearer 没查到且填了账号+密码：尝试登录换会话再查（典型中转站只有账号密码）。
         if (account.isNotBlank() && !password.isNullOrBlank()) {
-            val cookie = loginNewApi(base, account, password, attempts)
-            if (cookie != null) {
-                getJson(url, token = null, extraHeaders = mapOf("Cookie" to cookie), attempts = attempts)
+            val session = loginNewApi(base, account, password, attempts)
+            if (session != null) {
+                val headers = buildMap {
+                    put("Cookie", session.cookie)
+                    // new-api 部分版本会话查询也要求 New-Api-User 带用户 ID。
+                    session.userId?.let { put("New-Api-User", it) }
+                }
+                getJson(url, token = null, extraHeaders = headers, attempts = attempts)
                     ?.let { root -> parseNewApiSelf(root)?.let { return it } }
             }
         }
@@ -162,13 +206,15 @@ internal object ProviderBalanceFetcher {
         return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
     }
 
-    /** new-api 登录：成功返回可直接放进 Cookie 头的会话串，失败返回 null。 */
+    private data class NewApiSession(val cookie: String, val userId: String?)
+
+    /** new-api 登录：成功返回会话 Cookie 与响应里的用户 ID，失败返回 null。 */
     private fun loginNewApi(
         base: String,
         account: String,
         password: String,
         attempts: Attempts,
-    ): String? {
+    ): NewApiSession? {
         val body = buildString {
             append("{\"username\":")
             append(JsonPrimitive(account).toString())
@@ -193,7 +239,10 @@ internal object ProviderBalanceFetcher {
                 val cookies = response.headers("Set-Cookie")
                     .map { it.substringBefore(';').trim() }
                     .filter { it.contains('=') }
-                cookies.takeIf { it.isNotEmpty() }?.joinToString("; ")
+                val cookie = cookies.takeIf { it.isNotEmpty() }?.joinToString("; ")
+                    ?: return null
+                val userId = root.obj("data")?.double("id")?.toLong()?.toString()
+                NewApiSession(cookie = cookie, userId = userId)
             }
         } catch (_: IOException) {
             attempts.sawNetworkError = true
@@ -353,11 +402,18 @@ internal object ProviderBalanceFetcher {
     }
 
     /** 去掉常见的 API 路径后缀，得到站点根地址（中转站接口多挂在根下）。 */
-    private fun rootOf(base: String): String = when {
-        base.endsWith("/api/v1") -> base.removeSuffix("/api/v1")
-        base.endsWith("/v1") -> base.removeSuffix("/v1")
-        base.endsWith("/api") -> base.removeSuffix("/api")
-        else -> base
+    private fun rootOf(base: String): String {
+        var root = base
+        // 用户可能把完整接口地址粘进来，先剥掉接口段再剥版本段。
+        for (suffix in listOf("/chat/completions", "/completions", "/messages", "/responses", "/models")) {
+            if (root.endsWith(suffix)) root = root.removeSuffix(suffix)
+        }
+        return when {
+            root.endsWith("/api/v1") -> root.removeSuffix("/api/v1")
+            root.endsWith("/v1") -> root.removeSuffix("/v1")
+            root.endsWith("/api") -> root.removeSuffix("/api")
+            else -> root
+        }
     }
 
     private fun formatMoney(value: Double): String =

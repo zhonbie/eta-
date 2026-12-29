@@ -20,8 +20,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 可选中的胶囊标签：用于筛选与少量互斥/多选项。
  * 对齐 Miuix `GlassTabRowDefaults.primaryColors()` 的视觉语义：
- * 未选中为玻璃胶囊（[glassSurface] 轻量档：半透明底 + 高光描边，列表/页面内
- * 不传 backdrop 做实时模糊；玻璃开关关闭时自动回退实色），
+ * 未选中为玻璃胶囊（[glassSurface]：采样根层背景做真实模糊 + 高光描边；
+ * 玻璃开关关闭时自动回退实色），
  * 选中为实心 `primary` 胶囊 + `onPrimary` 文字，
  * 在页面底、卡片与玻璃弹层上都能清晰辨识选中态并自动跟随 Monet 强调色。
  */
@@ -61,7 +61,7 @@ internal fun ChoiceChip(
                 if (selected) {
                     Modifier.squircleSurface(color = selectedContainer, cornerRadius = 16.dp)
                 } else {
-                    // 未选中：玻璃胶囊。底色带 alpha，glassSurface 再乘其渐变 alpha，
+                    // 未选中：玻璃胶囊。底色带 alpha，glassSurface 色调层按其叠加，
                     // 保持轻透；深色模式下 surfaceContainer 本身偏亮，文字仍可读。
                     Modifier.glassSurface(
                         cornerRadius = 16.dp,

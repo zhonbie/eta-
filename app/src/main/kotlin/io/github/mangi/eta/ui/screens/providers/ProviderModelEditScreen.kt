@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.mangi.eta.EtaApp
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.CustomBodyFilter
 import io.github.mangi.eta.agent.model.provider.ProviderUrls
@@ -59,7 +60,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -459,7 +459,7 @@ private fun ProviderModelEditContent(
     ) {
         item(key = "basic") {
             SmallTitle(text = stringResource(R.string.provider_i18n_model_section_basic))
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -566,7 +566,7 @@ private fun ProviderModelEditContent(
 
         item(key = "thinking") {
             SmallTitle(text = stringResource(R.string.provider_i18n_model_section_thinking))
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
@@ -624,7 +624,7 @@ private fun ProviderModelEditContent(
         if (allowProtocolOverride) {
             item(key = "protocol") {
                 SmallTitle(text = stringResource(R.string.provider_i18n_model_protocol_title))
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
@@ -715,7 +715,7 @@ private fun ProviderModelEditContent(
 
         if (!isNew) {
             item(key = "delete") {
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)

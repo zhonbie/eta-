@@ -37,12 +37,14 @@ internal fun PreferenceGroupItem(
                 bottomEnd = if (isLast) radius else 0.dp,
             ),
             containerColor = colors.surfaceContainer,
+            // 首尾项是非对称圆角，glassPanel 只支持统一圆角，走轻量档。
+            backdrop = null,
         )
     } else if (glassEnabled) {
         // 中间项与首尾玻璃渐变中段同色半透明，避免描边接缝。
         Modifier.background(
             colors.surfaceContainer.copy(
-                alpha = (if (isDark) 0.75f else 0.72f) *
+                alpha = (if (isDark) 0.67f else 0.64f) *
                     LocalAppearanceSettings.current.cardAlpha,
             ),
         )

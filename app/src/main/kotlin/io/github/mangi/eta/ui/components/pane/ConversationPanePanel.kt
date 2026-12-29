@@ -794,9 +794,8 @@ private fun PaneShortcutsSection(
             .graphicsLayer {
                 alpha = 1f - 0.58f * selectionProgress()
             }
-            // 玻璃化界面：顶部固定快捷入口卡用轻量档（半透明+高光描边）。
-            // 本卡位于根场景 backdrop 录制层之内，传 backdrop 采样会自引用并让
-            // DemandSceneBackdrop 常态激活，故不做实时模糊；开关关闭时退化为实色卡片。
+            // 玻璃化界面：顶部固定快捷入口卡采样根层背景专用 backdrop 做真实模糊
+            // （背景层不含前景，不自引用、不激活场景录制）；开关关闭时退化为实色卡片。
             .glassSurface(
                 cornerRadius = ConversationPanelMetrics.ShortcutCardCornerRadius,
                 containerColor = cardColor,

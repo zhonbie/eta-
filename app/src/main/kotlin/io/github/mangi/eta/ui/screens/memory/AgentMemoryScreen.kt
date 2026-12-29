@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.data.mind.MindMarkdownStructuredCodec
 import io.github.mangi.eta.data.mind.MindVolume
 import io.github.mangi.eta.ui.components.DialogActions
@@ -948,7 +949,7 @@ private fun MemoryMarkdownEmptyCard(
     onStartEditing: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Card(
+    GlassCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)

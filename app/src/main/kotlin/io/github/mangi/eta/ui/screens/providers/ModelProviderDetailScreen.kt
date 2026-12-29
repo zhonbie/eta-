@@ -153,8 +153,11 @@ internal fun ModelProviderDetailScreen(
     val isNew = provider == null
     val providerDisplayName = BuiltinProviders.defaultNameRes(initial.id, initial.name)?.let { stringResource(it) } ?: initial.name
     var currentTab by remember { mutableIntStateOf(0) }
+    // key 用路由参数而非 initial.id：新建保存后 id 从空变为真实 id，若以 id 为 key
+    // 会在创建成功瞬间重置并恢复草稿状态，容易闪退/丢输入；路由参数全程稳定。
     var configDraft by rememberSaveable(
-        initial.id,
+        providerId,
+        newType,
         stateSaver = ProviderConfigDraftSaver,
     ) {
         mutableStateOf(
@@ -317,7 +320,9 @@ private fun ProviderConfigTab(
         if (prompt != null && prompt.userCode == null) openBrowser()
     }
     val onTestConnection: () -> Unit = {
-        val validationError = validateProviderDraft(context, draft)
+        // 校验与构建都在 try 内：任一异常只显示失败原因，绝不闪退。
+        val validationError = runCatching { validateProviderDraft(context, draft) }
+            .getOrElse { it.message ?: context.getString(R.string.provider_save_failed) }
         if (validationError != null) {
             testStatus = context.getString(R.string.provider_error, validationError)
         } else {
@@ -329,6 +334,13 @@ private fun ProviderConfigTab(
                         context,
                         draft.toProvider(provider),
                     )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (throwable: Throwable) {
+                    testStatus = context.getString(
+                        R.string.provider_error,
+                        throwable.message ?: context.getString(R.string.provider_save_failed),
+                    )
                 } finally {
                     isWorking = false
                 }
@@ -336,14 +348,17 @@ private fun ProviderConfigTab(
         }
     }
     val onSaveOrCreate: () -> Unit = {
-        val validationError = validateProviderDraft(context, draft)
+        // 校验与构建都在异常兜底内：此前 draft.toProvider 在 try 外执行，
+        // 一旦抛异常就是协程未捕获异常直接闪退；现在只显示失败原因。
+        val validationError = runCatching { validateProviderDraft(context, draft) }
+            .getOrElse { it.message ?: context.getString(R.string.provider_save_failed) }
         if (validationError != null) {
             status = context.getString(R.string.provider_error, validationError)
         } else {
             scope.launch {
                 isWorking = true
-                val built = draft.toProvider(provider)
                 try {
+                    val built = draft.toProvider(provider)
                     if (isNew) {
                         val seeded = if (built is GeminiProviderSetting && built.isVertexAi && built.models.isEmpty()) {
                             val presets = OfficialModelCatalog.modelsForProvider(built).map { model ->
@@ -425,11 +440,19 @@ private fun ProviderConfigTab(
                     onOpenBrowser = openBrowser,
                     onManageUsage = { browserError = openProviderAccountLink(context, "https://chatgpt.com/codex/settings/usage") },
                     onLogin = {
-                        val validationError = validateProviderDraft(context, draft)
+                        val validationError = runCatching { validateProviderDraft(context, draft) }
+                            .getOrElse { it.message ?: context.getString(R.string.provider_save_failed) }
                         if (validationError != null) {
                             status = context.getString(R.string.provider_error, validationError)
                         } else {
-                            loginStore.login(draft.toProvider(provider))
+                            runCatching { loginStore.login(draft.toProvider(provider)) }
+                                .onFailure { throwable ->
+                                    status = context.getString(
+                                        R.string.provider_error,
+                                        throwable.message
+                                            ?: context.getString(R.string.provider_save_failed),
+                                    )
+                                }
                         }
                     },
                     onDisconnect = loginStore::disconnect,

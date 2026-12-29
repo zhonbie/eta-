@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -25,7 +26,6 @@ import io.github.mangi.eta.ui.model.AgentSkillsUiState
 import io.github.mangi.eta.ui.model.SkillItemUi
 import io.github.mangi.eta.ui.model.canDeleteUserSkill
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -149,7 +149,7 @@ fun AgentSkillsScreen(
     ) {
         item(key = "zip-import") {
             SmallTitle(stringResource(R.string.ui_install_087db6))
-            Card(
+            GlassCard(
                 modifier = Modifier
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
@@ -175,7 +175,7 @@ fun AgentSkillsScreen(
         if (builtinInstalled.isNotEmpty()) {
             item(key = "builtin") {
                 SmallTitle(stringResource(R.string.ui_built_in_skills_1ceedf))
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -198,7 +198,7 @@ fun AgentSkillsScreen(
         if (userInstalled.isNotEmpty()) {
             item(key = "user") {
                 SmallTitle(stringResource(R.string.ui_user_skills_748e7f))
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),
@@ -222,7 +222,7 @@ fun AgentSkillsScreen(
         if (removed.isNotEmpty()) {
             item(key = "removed") {
                 SmallTitle(stringResource(R.string.ui_removed_4e5c49))
-                Card(
+                GlassCard(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp),

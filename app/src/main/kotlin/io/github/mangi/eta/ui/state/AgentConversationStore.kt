@@ -183,9 +183,27 @@ internal object AgentConversationStore {
                             if (old == null || old.messages != state.messages || old.messageStartIndex != state.messageStartIndex) {
                                 phase = "delete_message_suffix"
                                 dao.deleteMessagesFrom(id, state.messageStartIndex + prefix)
+                                val oldById = oldMessages.associateBy { it.id }
                                 for (index in prefix until state.messages.size) {
                                     phase = "encode_message"
-                                    val row = state.messages[index].toEntityOrNull(id, state.messageStartIndex + index) ?: continue
+                                    val message = state.messages[index]
+                                    val encoded = message.toEntityOrNull(id, state.messageStartIndex + index) ?: continue
+                                    // 用量刚结算的新助手消息盖上本轮实际模型（发送时会话 modelId
+                                    // 已绑定本轮模型且流式中禁止切换）。旧消息（基线里已有用量）
+                                    // 不盖章，保持 null 由统计回退会话 model_id，避免串记录；
+                                    // 整段重写已存在的会话（old==null 且库中已有）同样不盖章。
+                                    val previous = oldById[message.id] as? AgentMessageUi
+                                    val stampModel = message is AgentMessageUi &&
+                                        message.modelId == null &&
+                                        message.usage != null &&
+                                        state.modelId != null &&
+                                        (old == null && id !in stored ||
+                                            old != null && (previous == null || previous.usage == null))
+                                    val row = if (stampModel) {
+                                        encoded.copy(modelId = state.modelId)
+                                    } else {
+                                        encoded
+                                    }
                                     phase = "write_message"
                                     dao.insertMessages(listOf(row))
                                 }
@@ -659,6 +677,7 @@ internal object AgentConversationStore {
                         decodeMs = usage?.decodeMs,
                         decodeTokens = usage?.decodeTokens,
                         sourcesJson = sources.toSourcesJsonString(),
+                        modelId = modelId,
                     )
                 }
             }
@@ -774,6 +793,7 @@ internal object AgentConversationStore {
                     decodeTokens = decodeTokens,
                 ).takeUnless { it.isEmpty },
                 sources = sourcesJson.toSourceList(),
+                modelId = modelId,
             )
 
             TYPE_SYSTEM_NOTICE -> SystemNoticeCode.fromWireValue(content)?.let { code ->
