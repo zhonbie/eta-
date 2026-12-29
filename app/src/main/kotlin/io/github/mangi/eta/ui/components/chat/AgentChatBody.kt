@@ -21,6 +21,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +52,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -71,6 +74,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -148,7 +152,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.AiWriting
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
+import top.yukonga.miuix.kmp.icon.symbol.BookCourseSchedule
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -559,6 +567,9 @@ private fun AgentChatScaffold(
         fixedBottomPadding = 10.dp,
     )
     var inputBarHeightPx by remember { mutableIntStateOf(0) }
+    // 空状态快捷卡片填入通道：点击只填入输入框不发送；按会话重置，避免切会话后回填旧提示词。
+    var fillInputText by remember(conversationKey) { mutableStateOf<String?>(null) }
+    var fillInputVersion by remember(conversationKey) { mutableIntStateOf(0) }
 
     ComposerOverflowDockLayout(
         imeAvoidanceEnabled = !isDrawerOpen,
@@ -595,6 +606,8 @@ private fun AgentChatScaffold(
                         queuedMessages = queuedMessages,
                         inputSyncVersion = inputSyncVersion,
                         focusInputOnSync = focusInputOnSync,
+                        fillInputText = fillInputText,
+                        fillInputVersion = fillInputVersion,
                         messageEdit = messageEdit,
                         glassBackdrop = chatBackdrop,
                         composerState = composerState,
@@ -721,6 +734,10 @@ private fun AgentChatScaffold(
                                     quietDeskDispatches = quietDeskDispatches,
                                     focusOverview = focusOverview,
                                     proactiveCallbacks = proactiveCallbacks,
+                                    onQuickPromptClick = { prompt ->
+                                        fillInputText = prompt
+                                        fillInputVersion += 1
+                                    },
                                     modifier = emptyModifier,
                                 )
                             }
@@ -1545,6 +1562,8 @@ internal fun AgentChatBottomBar(
     queuedMessages: List<QueuedMessageUi>,
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
+    fillInputText: String? = null,
+    fillInputVersion: Int = 0,
     messageEdit: MessageEditUiState?,
     glassBackdrop: Backdrop?,
     composerState: ComposerUiState = ComposerUiState(),
@@ -1655,6 +1674,8 @@ internal fun AgentChatBottomBar(
                         queuedMessages = queuedMessages,
                         inputSyncVersion = inputSyncVersion,
                         focusInputOnSync = focusInputOnSync,
+                        fillInputText = fillInputText,
+                        fillInputVersion = fillInputVersion,
                         isEditingMessage = messageEdit != null,
                         editHasLaterTurns = messageEdit?.hasLaterTurns == true,
                         preserveFollowingMessages = messageEdit?.preserveFollowingMessages == true,
@@ -1815,6 +1836,7 @@ private fun EmptyChatState(
     quietDeskDispatches: List<ProactiveDispatchUi> = emptyList(),
     focusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi(),
     proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
+    onQuickPromptClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val character = LocalRoleplayChat.current
@@ -1892,7 +1914,7 @@ private fun EmptyChatState(
                         }
                     } else {
                         Column(
-                            modifier = Modifier.padding(horizontal = 28.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             EtaMascotLogo(compact = isCompactHeight)
@@ -1907,6 +1929,18 @@ private fun EmptyChatState(
                                 ),
                                 color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                                 textAlign = TextAlign.Center,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "想聊点什么，或者从下面选一个开始",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
+                            EmptyChatQuickPromptCards(
+                                compact = isCompactHeight,
+                                onQuickPromptClick = onQuickPromptClick,
                             )
                             AnimatedVisibility(
                                 visible = quietDeskDispatches.isEmpty() && focusOverview.activeCount > 0,
@@ -1990,5 +2024,134 @@ private fun EmptyChatState(
                 onDismiss = { showBriefSheet = false },
             )
         }
+    }
+}
+
+/**
+ * 空状态快捷卡片：点击把提示词填入输入框（不直接发送），用户补全后再发送。
+ * 与消息流里的 SuggestionChips（点击即发送）刻意区分。
+ */
+@Composable
+private fun EmptyChatQuickPromptCards(
+    compact: Boolean,
+    onQuickPromptClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+    ) {
+        EmptyChatQuickPromptCard(
+            title = "制定计划",
+            subtitle = "把目标拆成可执行的步骤",
+            prompt = "帮我制定一个计划：目标是……，请拆成可执行的步骤，并标出优先级和时间安排。",
+            icon = { tint ->
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.BookCourseSchedule),
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = tint,
+                )
+            },
+            compact = compact,
+            onClick = onQuickPromptClick,
+        )
+        EmptyChatQuickPromptCard(
+            title = "润色文字",
+            subtitle = "让表达更清晰自然",
+            prompt = "帮我润色下面这段文字，让表达更清晰自然，保留原意：\n",
+            icon = { tint ->
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.AiWriting),
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = tint,
+                )
+            },
+            compact = compact,
+            onClick = onQuickPromptClick,
+        )
+        EmptyChatQuickPromptCard(
+            title = "对比方案",
+            subtitle = "列出优缺点，帮我做决策",
+            prompt = "帮我对比下面几个方案，列出各自的优缺点和适用场景，最后给出你的建议：\n",
+            icon = { tint ->
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = tint,
+                )
+            },
+            compact = compact,
+            onClick = onQuickPromptClick,
+        )
+    }
+}
+
+@Composable
+private fun EmptyChatQuickPromptCard(
+    title: String,
+    subtitle: String,
+    prompt: String,
+    icon: @Composable (Color) -> Unit,
+    compact: Boolean,
+    onClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+    val cardShape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainer, cardShape)
+            .border(
+                width = 0.5.dp,
+                color = colors.outline.copy(alpha = if (isDark) 0.35f else 0.45f),
+                shape = cardShape,
+            )
+            .clip(cardShape)
+            .clickable { onClick(prompt) }
+            .padding(horizontal = 14.dp, vertical = if (compact) 10.dp else 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 34.dp else 38.dp)
+                .background(colors.primary.copy(alpha = if (isDark) 0.20f else 0.12f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon(colors.primary)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.body1.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = colors.onSurface,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.sp,
+                ),
+                color = colors.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = colors.onSurfaceVariantSummary.copy(alpha = 0.7f),
+        )
     }
 }

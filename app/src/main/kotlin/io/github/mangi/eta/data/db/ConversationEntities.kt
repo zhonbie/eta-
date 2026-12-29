@@ -76,6 +76,24 @@ internal data class ConversationIdentity(
 internal data class ConversationMessageContent(val id: String, val content: String)
 
 /**
+ * Token 用量监控页的轻量行投影：一条带 token 数据的助手消息一行。
+ * 消息本身没有时间戳与模型字段，[updatedAt] 取所属会话的 updated_at 近似归日，
+ * [modelId] 取会话最近使用的模型近似归模型；老会话在新一天继续聊时，历史用量会整体
+ * 挪到最新一天，这是已知近似（见 TokenUsageScreen 注释）。
+ */
+internal data class TokenUsageRow(
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "model_id") val modelId: String?,
+    @ColumnInfo(name = "input_tokens") val inputTokens: Int?,
+    @ColumnInfo(name = "output_tokens") val outputTokens: Int?,
+    @ColumnInfo(name = "cached_tokens") val cachedTokens: Int?,
+    @ColumnInfo(name = "step_count") val stepCount: Int?,
+    @ColumnInfo(name = "decode_ms") val decodeMs: Long?,
+    @ColumnInfo(name = "decode_tokens") val decodeTokens: Int?,
+    @ColumnInfo(name = "ttft_ms") val ttftMs: Long?,
+)
+
+/**
  * 窗口外全会话统计前缀查询的轻量行投影。
  * 仅投影统计数值列、系统通知码及老数据尚未回填数值列的 subagent 快照，不加载普通消息正文。
  */

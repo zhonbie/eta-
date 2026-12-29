@@ -286,6 +286,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         update { current -> current.copy(progressiveBlurEnabled = enabled) }
                     },
                 )
+                SwitchPreference(
+                    title = stringResource(R.string.appearance_glass_ui),
+                    summary = stringResource(R.string.appearance_glass_ui_summary),
+                    checked = appearance.glassUiEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(glassUiEnabled = enabled) }
+                    },
+                )
                 ArrowPreference(
                     title = stringResource(R.string.appearance_density_scale),
                     summary = stringResource(R.string.appearance_density_scale_summary),

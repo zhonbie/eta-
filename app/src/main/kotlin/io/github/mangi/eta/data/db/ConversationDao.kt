@@ -198,6 +198,20 @@ internal interface ConversationDao : ChunkedTextDao {
         limit: Int,
     ): List<ConversationStatsRow>
 
+    /**
+     * Token 用量监控：JOIN 会话表取 updated_at / model_id 近似归日与归模型
+     * （消息本身无时间戳与模型字段），只返回带 token 数据的助手消息。
+     */
+    @Query(
+        "SELECT c.updated_at, c.model_id, m.input_tokens, m.output_tokens, m.cached_tokens, " +
+            "m.step_count, m.decode_ms, m.decode_tokens, m.ttft_ms " +
+            "FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id " +
+            "WHERE m.type = 'assistant' AND (" +
+            "m.input_tokens IS NOT NULL OR m.output_tokens IS NOT NULL OR m.cached_tokens IS NOT NULL" +
+            ") ORDER BY c.updated_at ASC",
+    )
+    suspend fun tokenUsageRows(): List<TokenUsageRow>
+
     @Query("SELECT COALESCE(MAX(sort_index) + 1, 0) FROM conversation_messages WHERE conversation_id = :conversationId")
     suspend fun nextMessageIndex(conversationId: String): Int
 

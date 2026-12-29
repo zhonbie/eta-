@@ -7,6 +7,7 @@ import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
+import io.github.mangi.eta.config.ChatPermissionMode
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
@@ -154,10 +155,15 @@ internal object AgentModelClient {
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
-                disabledTools = Prefs.disabledTools(),
+                // 权限档位叠加在逐项工具开关之上：只查看时目录为空，
+                // 工作区内修改时剔除设备/系统动作类工具（见 Prefs.WORKSPACE_BLOCKED_TOOL_NAMES）。
+                disabledTools = Prefs.effectiveDisabledTools(),
             )
-            for (index in 0 until additionalTools.length()) {
-                tools.put(additionalTools.opt(index))
+            // 只查看时连同 MCP/子代理/定时任务等附加工具一并扣下，避免绕过目录过滤。
+            if (Prefs.chatPermissionMode() != ChatPermissionMode.READ_ONLY) {
+                for (index in 0 until additionalTools.length()) {
+                    tools.put(additionalTools.opt(index))
+                }
             }
             val filtered = toolFilter?.invoke(tools) ?: tools
             return AgentToolDefinition.fromJsonArray(filtered)
@@ -258,6 +264,27 @@ internal object AgentModelClient {
             // 目录在运行内只增不减，可见不再等于可用：执行前用同一规则复核，
             // 中途失去的能力返回与目录过滤一致的错误码，而不是让底层接口给出含糊的失败。
             toolExecutor = AgentModelClient.ToolExecutor { call ->
+                // 权限档位执行兜底：目录在运行内只增不减，且定时任务/子代理等附加工具
+                // 的执行分支不逐项查工具开关，故在此统一拦截（含运行中途切换档位）。
+                val permissionMode = Prefs.chatPermissionMode()
+                val permissionBlocked = when (permissionMode) {
+                    ChatPermissionMode.READ_ONLY ->
+                        "CHAT_PERMISSION_READ_ONLY" to "当前为「只查看」权限，不执行任何工具；如需操作请在输入栏切换权限档位"
+                    ChatPermissionMode.WORKSPACE ->
+                        if (Prefs.isWorkspaceBlockedTool(call.name)) {
+                            "CHAT_PERMISSION_WORKSPACE" to
+                                "当前为「工作区内修改」权限，工具 ${call.name} 属于设备/系统操作，本次未执行"
+                        } else {
+                            null
+                        }
+                    ChatPermissionMode.FULL -> null
+                }
+                if (permissionBlocked != null) {
+                    return@ToolExecutor ToolResult(
+                        JSONObject().put("ok", false).put("code", permissionBlocked.first)
+                            .put("message", permissionBlocked.second).toString(),
+                    )
+                }
                 val unavailable = AgentToolRequirements.find(call.name)?.let {
                     val args = runCatching { JSONObject(call.argumentsJson.ifBlank { "{}" }) }.getOrNull() ?: JSONObject()
                     capabilitiesProvider().unavailableCode(call.name, args)

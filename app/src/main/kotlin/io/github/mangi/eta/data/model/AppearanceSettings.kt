@@ -21,6 +21,8 @@ data class AppearanceSettings(
     val accentColor: AppearanceAccentColor = AppearanceAccentColor.SYSTEM,
     val pureBlackEnabled: Boolean = false,
     val progressiveBlurEnabled: Boolean = true,
+    // 玻璃化界面：卡片类组件使用半透明玻璃质感；默认开启，旧数据无此字段时按默认值兼容。
+    val glassUiEnabled: Boolean = true,
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
     val densityScale: Float = DEFAULT_APPEARANCE_DENSITY_SCALE,

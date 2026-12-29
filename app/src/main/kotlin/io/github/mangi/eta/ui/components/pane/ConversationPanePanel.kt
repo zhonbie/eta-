@@ -126,6 +126,7 @@ import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import androidx.compose.runtime.getValue
@@ -793,9 +794,12 @@ private fun PaneShortcutsSection(
             .graphicsLayer {
                 alpha = 1f - 0.58f * selectionProgress()
             }
-            .squircleSurface(
-                color = cardColor,
+            // 玻璃化界面：顶部固定快捷入口卡用轻量档（半透明+高光描边）。
+            // 本卡位于根场景 backdrop 录制层之内，传 backdrop 采样会自引用并让
+            // DemandSceneBackdrop 常态激活，故不做实时模糊；开关关闭时退化为实色卡片。
+            .glassSurface(
                 cornerRadius = ConversationPanelMetrics.ShortcutCardCornerRadius,
+                containerColor = cardColor,
             ),
     ) {
         entries.forEachIndexed { index, entry ->

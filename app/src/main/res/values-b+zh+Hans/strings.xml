@@ -202,6 +202,8 @@
   <string name="appearance_pure_black_summary">深色模式下使用纯黑背景</string>
   <string name="appearance_blur">模糊效果</string>
   <string name="appearance_blur_summary">启用顶栏与底栏表面模糊</string>
+  <string name="appearance_glass_ui">玻璃化界面</string>
+  <string name="appearance_glass_ui_summary">卡片使用半透明玻璃质感与边缘高光</string>
   <string name="appearance_blur_style">顶栏模糊样式</string>
   <string name="appearance_blur_style_gaussian">渐变遮罩</string>
   <string name="appearance_blur_style_progressive">渐进模糊</string>

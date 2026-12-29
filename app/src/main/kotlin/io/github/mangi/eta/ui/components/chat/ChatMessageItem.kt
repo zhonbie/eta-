@@ -134,6 +134,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.ChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
@@ -553,14 +554,19 @@ private fun UserMessageBubble(
                     Column(
                         modifier = Modifier
                             .widthIn(max = maxBubbleWidth)
-                            .clip(bubbleShape)
-                            .background(
-                                color = if (assistantOverlay) {
+                            // 玻璃化界面：消息气泡在 LazyColumn 内，用轻量档（半透明+高光描边），
+                            // 不传 backdrop 做逐条实时模糊，避免滚动性能开销与 backdrop 自采样；
+                            // 悬浮助手 overlay 保持原实色，保证小窗可读性。
+                            .glassSurface(
+                                enabled = LocalAppearanceSettings.current.glassUiEnabled &&
+                                    !assistantOverlay,
+                                cornerRadius = 22.dp,
+                                shape = bubbleShape,
+                                containerColor = if (assistantOverlay) {
                                     overlayBubbleColor
                                 } else {
                                     MiuixTheme.colorScheme.surfaceContainer
                                 },
-                                shape = bubbleShape,
                             )
                             .then(
                                 if (isEditing) {
@@ -1416,11 +1422,11 @@ private fun RunTraceRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .squircleSurface(color = MiuixTheme.colorScheme.surfaceVariant, cornerRadius = ChatCardCorner)
-            .squircleBorder(
-                width = 0.5.dp,
-                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
+            // 玻璃化界面轻量档（同消息气泡，列表内不做实时模糊）；圆角保持 ChatCardCorner
+            // 与相邻思考卡片轮廓一致，开关关闭时退化为实色卡片。
+            .glassSurface(
                 cornerRadius = ChatCardCorner,
+                containerColor = MiuixTheme.colorScheme.surfaceVariant,
             )
             .clickable(onClick = onClick)
             .padding(12.dp),

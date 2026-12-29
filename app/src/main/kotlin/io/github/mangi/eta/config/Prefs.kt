@@ -56,6 +56,7 @@ internal object Prefs {
         const val AGENT_MIND_EXCLUDED_PACKAGES_JSON = "agent_mind_excluded_packages_json"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
+        const val AGENT_CHAT_PERMISSION_MODE = "agent_chat_permission_mode"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -427,8 +428,71 @@ internal object Prefs {
         }.getOrDefault(emptySet())
     }
 
+    /** 聊天权限档位；未设置或值未知时回退 [ChatPermissionMode.FULL]，不静默收紧既有能力。 */
+    fun chatPermissionMode(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): ChatPermissionMode {
+        val raw = runCatching {
+            preferences?.getString(Keys.AGENT_CHAT_PERMISSION_MODE, null)
+        }.getOrNull()
+        return ChatPermissionMode.resolve(raw)
+    }
+
+    /** 写入聊天权限档位到本地 Agent 配置（与工具开关同一存储），立即对后续发送生效。 */
+    fun setChatPermissionMode(mode: ChatPermissionMode): Boolean {
+        val local = localAgent ?: return false
+        return runCatching {
+            local.edit().putString(Keys.AGENT_CHAT_PERMISSION_MODE, mode.persistedValue).commit()
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 「工作区内修改」档位禁用的工具：操作设备界面（GUI 手势/输入）、系统设置与设备状态、
+     * 启动/打开应用、手机硬件写操作、闹钟/音量/媒体等设备动作，以及从 GitHub 安装技能。
+     * 文件、终端、浏览、搜索与各类读取工具保留。终端本身仍可达工作区之外，此为近似映射。
+     */
+    val WORKSPACE_BLOCKED_TOOL_NAMES: Set<String> = buildSet {
+        addAll(AgentPhoneToolCatalog.entries.filter { it.write }.map { it.name })
+        addAll(
+            listOf(
+                // 系统设置与设备状态
+                "set_setting", "set_device_state", "app_state_control", "app_functions",
+                // 设备动作
+                "set_alarm", "set_timer", "media_control", "set_volume", "set_clipboard",
+                // 启动/打开应用与系统面板
+                "launch_app", "open_uri", "open_system_panel",
+                // GUI 界面操作（legacy 名，归并工具在执行时按 legacy 名复核）
+                "tap", "tap_area", "tap_element", "long_press", "long_press_element",
+                "swipe", "scroll", "scroll_element", "type_text", "input_text",
+                "replace_text", "clear_text", "paste_text", "press_key",
+                // 安装外部技能代码
+                "skills_install_from_github",
+            ),
+        )
+    }
+
+    fun isWorkspaceBlockedTool(toolName: String): Boolean =
+        toolName in WORKSPACE_BLOCKED_TOOL_NAMES ||
+            canonicalToolSwitchId(toolName) in WORKSPACE_BLOCKED_TOOL_NAMES
+
+    /**
+     * 工具目录过滤用的有效禁用集合：在用户逐项开关之上叠加权限档位，
+     * 不回写 [Keys.AGENT_DISABLED_TOOLS_JSON]，切回完全访问即恢复用户原有开关。
+     * 只查看用通配符 "*" 表示全部禁用（见 [isToolEnabledInSet]）。
+     */
+    fun effectiveDisabledTools(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): Set<String> = when (chatPermissionMode(preferences)) {
+        ChatPermissionMode.READ_ONLY -> disabledTools(preferences) + ALL_TOOLS_DISABLED
+        ChatPermissionMode.WORKSPACE -> disabledTools(preferences) + WORKSPACE_BLOCKED_TOOL_NAMES
+        ChatPermissionMode.FULL -> disabledTools(preferences)
+    }
+
+    const val ALL_TOOLS_DISABLED = "*"
+
     fun isToolEnabledInSet(toolName: String, disabled: Set<String>): Boolean {
         if (disabled.isEmpty()) return true
+        if (ALL_TOOLS_DISABLED in disabled) return false
         val canonical = canonicalToolSwitchId(toolName)
         if (toolName in disabled || canonical in disabled) return false
         val legacyChildren = AgentConsolidatedTools.legacyToolNamesFor(canonical)
@@ -439,7 +503,14 @@ internal object Prefs {
     fun isToolEnabled(
         toolName: String,
         preferences: SharedPreferences? = localAgent ?: remote,
-    ): Boolean = isToolEnabledInSet(toolName, disabledTools(preferences))
+    ): Boolean = when (chatPermissionMode(preferences)) {
+        ChatPermissionMode.READ_ONLY -> false
+        ChatPermissionMode.WORKSPACE ->
+            !isWorkspaceBlockedTool(toolName) &&
+                isToolEnabledInSet(toolName, disabledTools(preferences))
+        ChatPermissionMode.FULL ->
+            isToolEnabledInSet(toolName, disabledTools(preferences))
+    }
 
     fun applyToolToggle(
         current: Set<String>,

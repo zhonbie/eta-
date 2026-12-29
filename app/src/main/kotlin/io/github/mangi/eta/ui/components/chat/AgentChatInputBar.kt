@@ -81,9 +81,12 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.config.ChatPermissionMode
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -116,7 +119,11 @@ import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Send
+import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
@@ -129,6 +136,7 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
+import io.github.mangi.eta.ui.components.rememberSymbolVector
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
@@ -161,6 +169,9 @@ internal fun AgentChatInputBar(
     queuedMessages: List<QueuedMessageUi> = emptyList(),
     inputSyncVersion: Int = 0,
     focusInputOnSync: Boolean = true,
+    // 空状态快捷卡片的填入通道：版本号递增时把文本填入输入框（不发送），与业务 input 同步互不干扰。
+    fillInputText: String? = null,
+    fillInputVersion: Int = 0,
     isEditingMessage: Boolean,
     editHasLaterTurns: Boolean,
     preserveFollowingMessages: Boolean,
@@ -257,6 +268,19 @@ internal fun AgentChatInputBar(
         }
         wasEditingMessage = isEditingMessage
         syncedVersion = inputSyncVersion
+    }
+
+    // 快捷卡片填入：只响应版本号递增，首次组合（或重进页面）不回填旧提示词覆盖草稿。
+    var handledFillVersion by remember { mutableIntStateOf(fillInputVersion) }
+    LaunchedEffect(fillInputVersion) {
+        if (fillInputVersion != handledFillVersion) {
+            handledFillVersion = fillInputVersion
+            fillInputText?.let { prompt ->
+                textFieldState.setTextAndPlaceCursorAtEnd(prompt)
+                focusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
     }
 
     ComposerTextFieldSyncEffect(
@@ -554,6 +578,16 @@ internal fun AgentChatInputBar(
 
                             Spacer(modifier = Modifier.width(2.dp))
 
+                            // 权限胶囊：权重远大于中间 Spacer，空间足够时按固有宽度展示，
+                            // 窄屏且上下文/语音按钮齐全时优先截断胶囊文字，保住右侧发送按钮。
+                            ChatPermissionModeChip(
+                                glassBackdrop = glassBackdrop,
+                                inputContainerTopPx = inputContainerTopPx,
+                                modifier = Modifier.weight(20f, fill = false),
+                            )
+
+                            Spacer(modifier = Modifier.width(2.dp))
+
                             if (availableReasoningEfforts.isNotEmpty()) {
                                 ThinkingEffortChip(
                                     effort = reasoningEffort,
@@ -714,6 +748,192 @@ internal fun AgentChatInputBar(
         }
     }
 
+}
+
+private fun ChatPermissionMode.chipLabel(): String = when (this) {
+    ChatPermissionMode.READ_ONLY -> "只查看"
+    ChatPermissionMode.WORKSPACE -> "工作区内修改"
+    ChatPermissionMode.FULL -> "完全访问"
+}
+
+private fun ChatPermissionMode.popupLabel(): String = when (this) {
+    ChatPermissionMode.READ_ONLY -> "只查看 · 不执行任何工具"
+    ChatPermissionMode.WORKSPACE -> "工作区内修改 · 不操作设备与系统"
+    ChatPermissionMode.FULL -> "完全访问 · 全部工具可用"
+}
+
+/**
+ * 权限档位胶囊：显示当前档位，点击弹出三档选择并持久化到 [Prefs]。
+ * 拦截在工具目录与执行入口按档位生效（见 Prefs.effectiveDisabledTools / isToolEnabled），
+ * 不改动用户在「工具列表」里的逐项开关。
+ */
+@Composable
+private fun ChatPermissionModeChip(
+    glassBackdrop: Backdrop?,
+    inputContainerTopPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    var mode by remember { mutableStateOf(Prefs.chatPermissionMode()) }
+    var showPopup by remember { mutableStateOf(false) }
+    var chipTopPx by remember { mutableFloatStateOf(0f) }
+    var chipBottomPx by remember { mutableFloatStateOf(0f) }
+    var measuredPopupHeightPx by remember { mutableFloatStateOf(0f) }
+    val popupAnchor = rememberGlassPopupAnchor()
+    val haptic = LocalHapticFeedback.current
+    val restricted = mode != ChatPermissionMode.FULL
+
+    val colors = MiuixTheme.colorScheme
+    val isDark = colors.surface.luminance() < 0.5f
+    val ink = colors.onSurface.copy(alpha = 1f)
+    val contentColor by animateColorAsState(
+        targetValue = if (restricted) {
+            colors.primary
+        } else {
+            ink.copy(alpha = if (isDark) 0.58f else 0.54f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "permission_content",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (restricted) {
+            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+        } else {
+            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "permission_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (restricted) {
+            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
+        } else {
+            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
+        },
+        animationSpec = tween(durationMillis = 160),
+        label = "permission_border",
+    )
+
+    val modeIcon = when (mode) {
+        ChatPermissionMode.READ_ONLY -> MiuixIcons.Symbol.Show
+        ChatPermissionMode.WORKSPACE -> MiuixIcons.Symbol.Folder
+        ChatPermissionMode.FULL -> MiuixIcons.Symbol.MyDevice
+    }
+    val popupLayout = rememberInputBarPopupLayout(
+        inputContainerTopPx = inputContainerTopPx,
+        anchorTopPx = chipTopPx,
+        anchorBottomPx = chipBottomPx,
+        measuredHeightPx = measuredPopupHeightPx,
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val chipContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = rememberSymbolPainter(modeIcon),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = contentColor,
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = mode.chipLabel(),
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandList),
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = contentColor,
+            )
+        }
+    }
+
+    Box(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .glassPopupAnchor(
+                    anchor = popupAnchor,
+                    cornerRadius = 15.dp,
+                )
+                .onGloballyPositioned {
+                    val bounds = it.boundsInWindow()
+                    chipTopPx = bounds.top
+                    chipBottomPx = bounds.bottom
+                }
+                .heightIn(min = 30.dp)
+                .clip(CircleShape)
+                .background(bgColor, CircleShape)
+                .border(0.5.dp, borderColor, CircleShape)
+                .glassPress(interactionSource)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = { showPopup = true },
+                )
+                .semantics {
+                    contentDescription = "权限档位：${mode.chipLabel()}，点击切换"
+                }
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+        ) {
+            chipContent()
+        }
+        val overlayBackdrop = currentGlassOverlayBackdrop() ?: glassBackdrop
+        val optionIcons = listOf(
+            rememberSymbolVector(MiuixIcons.Symbol.Show),
+            rememberSymbolVector(MiuixIcons.Symbol.Folder),
+            rememberSymbolVector(MiuixIcons.Symbol.MyDevice),
+        )
+        TopLayer {
+            GlassTransformPopup(
+                show = showPopup,
+                onDismissRequest = { showPopup = false },
+                anchor = popupAnchor,
+                backdrop = overlayBackdrop,
+                gap = popupLayout.gap,
+                sizing = GlassPopupSizing(maxHeight = popupLayout.maxHeight),
+                onMeasured = { measuredPopupHeightPx = it.height },
+                anchorContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .heightIn(min = 30.dp)
+                            .clip(CircleShape)
+                            .background(bgColor, CircleShape)
+                            .border(0.5.dp, borderColor, CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    ) {
+                        chipContent()
+                    }
+                },
+            ) {
+                ChatPermissionMode.entries.forEachIndexed { index, option ->
+                    GlassPopupItem(
+                        text = option.popupLabel(),
+                        icon = optionIcons[index],
+                        selected = option == mode,
+                        onClick = {
+                            showPopup = false
+                            if (option != mode) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                // 先落盘再更新展示，写失败时保持旧档位，避免界面与实际拦截不一致。
+                                if (Prefs.setChatPermissionMode(option)) {
+                                    mode = option
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**

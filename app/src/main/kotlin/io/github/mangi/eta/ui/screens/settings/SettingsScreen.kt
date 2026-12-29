@@ -464,6 +464,12 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.ModelProviders) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ModelProviders),
                 )
+                ArrowPreference(
+                    title = "Token 与性能监控",
+                    summary = "用量、缓存命中率与输出速率",
+                    onClick = { onNavigate(AppRoute.TokenUsage) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.TokenUsage),
+                )
                 if (effortOptions.size > 1) {
                     GlassDropdownPreference(
                         title = defaultEffortTitle,
@@ -882,6 +888,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.ModelProviders
 
     AppRoute.ConversationTitleSettings -> AppRoute.ConversationTitleSettings
+    AppRoute.TokenUsage -> AppRoute.TokenUsage
     AppRoute.Memory -> AppRoute.Memory
     AppRoute.Skills -> AppRoute.Skills
 

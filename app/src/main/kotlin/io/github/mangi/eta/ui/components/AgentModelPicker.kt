@@ -225,14 +225,22 @@ internal fun AgentTopBarChatHeader(
             }
 
             !conversationTitle.isNullOrBlank() -> {
+                // 已有会话标题时同样给模型区一层胶囊底，与新会话的玻璃模型胶囊保持同一视觉语言。
+                val capsuleShape = RoundedCornerShape(16.dp)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .glassPopupAnchor(
                             anchor = popupAnchor,
-                            cornerRadius = 12.dp,
+                            cornerRadius = 16.dp,
                         )
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(capsuleShape)
+                        .background(ink.copy(alpha = if (isDark) 0.08f else 0.05f), capsuleShape)
+                        .border(
+                            width = 0.5.dp,
+                            color = ink.copy(alpha = if (isDark) 0.12f else 0.08f),
+                            shape = capsuleShape,
+                        )
                         .glassPress(interactionSource, enabled = enabled)
                         .clickable(
                             interactionSource = interactionSource,
@@ -242,7 +250,7 @@ internal fun AgentTopBarChatHeader(
                             onClick = triggerModelPicker,
                         )
                         .semantics { contentDescription = switchModelDescription }
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = conversationTitle,
@@ -343,9 +351,18 @@ internal fun AgentTopBarChatHeader(
                             }
                         }
                         !conversationTitle.isNullOrBlank() -> {
+                            val capsuleShape = RoundedCornerShape(16.dp)
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                modifier = Modifier
+                                    .clip(capsuleShape)
+                                    .background(ink.copy(alpha = if (isDark) 0.08f else 0.05f), capsuleShape)
+                                    .border(
+                                        width = 0.5.dp,
+                                        color = ink.copy(alpha = if (isDark) 0.12f else 0.08f),
+                                        shape = capsuleShape,
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
                             ) {
                                 Text(
                                     text = conversationTitle,
