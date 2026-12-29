@@ -1,5 +1,8 @@
 package io.github.mangi.eta.ui.screens.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -8,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -55,8 +60,11 @@ import io.github.mangi.eta.data.model.AppearanceAccentColor
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
+import io.github.mangi.eta.data.model.MAX_APPEARANCE_CARD_ALPHA
 import io.github.mangi.eta.data.model.MAX_APPEARANCE_DENSITY_SCALE
+import io.github.mangi.eta.data.model.MIN_APPEARANCE_CARD_ALPHA
 import io.github.mangi.eta.data.model.MIN_APPEARANCE_DENSITY_SCALE
+import io.github.mangi.eta.data.model.normalizeAppearanceCardAlpha
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
@@ -64,7 +72,9 @@ import io.github.mangi.eta.ui.app.LocalResolvedDarkMode
 import io.github.mangi.eta.ui.app.rememberAppearanceThemeColors
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.clearChatBackgroundImage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.importChatBackgroundImage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
@@ -87,6 +97,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private const val MIN_DENSITY_PERCENT = (MIN_APPEARANCE_DENSITY_SCALE * 100f)
 private const val MAX_DENSITY_PERCENT = (MAX_APPEARANCE_DENSITY_SCALE * 100f)
 private val DENSITY_KEY_POINTS = listOf(80f, 90f, 100f, 110f)
+private const val MIN_CARD_ALPHA_PERCENT = (MIN_APPEARANCE_CARD_ALPHA * 100f)
+private const val MAX_CARD_ALPHA_PERCENT = (MAX_APPEARANCE_CARD_ALPHA * 100f)
+private val CARD_ALPHA_KEY_POINTS = listOf(30f, 50f, 75f, 100f)
 private val DEFAULT_ILLUSTRATION_GRADIENT = listOf(Color(0xFF406EFF), Color(0xFF55B9FA))
 private val PREVIEW_WIDE_MIN_WIDTH = 560.dp
 
@@ -96,6 +109,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
     val isDark = LocalResolvedDarkMode.current
     val isBlurSupported = isRuntimeShaderSupported()
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var densityScaleDraft by remember {
         mutableFloatStateOf((appearance.densityScale * 100f).roundToInt().toFloat())
@@ -105,6 +119,16 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
 
     LaunchedEffect(appearance.densityScale) {
         densityScaleDraft = (appearance.densityScale * 100f).roundToInt().toFloat()
+    }
+
+    var cardAlphaDraft by remember {
+        mutableFloatStateOf((appearance.cardAlpha * 100f).roundToInt().toFloat())
+    }
+    var showCardAlphaDialog by remember { mutableStateOf(false) }
+    val cardAlphaTextState = rememberTextFieldState()
+
+    LaunchedEffect(appearance.cardAlpha) {
+        cardAlphaDraft = (appearance.cardAlpha * 100f).roundToInt().toFloat()
     }
 
     fun update(transform: (AppearanceSettings) -> AppearanceSettings) {
@@ -126,6 +150,46 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
     fun openDensityScaleDialog() {
         densityScaleTextState.setTextAndPlaceCursorAtEnd(densityScaleDraft.roundToInt().toString())
         showDensityScaleDialog = true
+    }
+
+    fun commitCardAlpha(percent: Float) {
+        val clampedPercent = percent.roundToInt().coerceIn(
+            MIN_CARD_ALPHA_PERCENT.roundToInt(),
+            MAX_CARD_ALPHA_PERCENT.roundToInt(),
+        )
+        val normalizedAlpha = normalizeAppearanceCardAlpha(clampedPercent / 100f)
+        cardAlphaDraft = (normalizedAlpha * 100f).roundToInt().toFloat()
+        update { current -> current.copy(cardAlpha = normalizedAlpha) }
+    }
+
+    fun openCardAlphaDialog() {
+        cardAlphaTextState.setTextAndPlaceCursorAtEnd(cardAlphaDraft.roundToInt().toString())
+        showCardAlphaDialog = true
+    }
+
+    // 选中图片后复制到应用私有目录再存路径；复制/解码校验失败则保持原设置不变。
+    val chatBackgroundPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val path = importChatBackgroundImage(context, uri)
+                if (path != null) {
+                    AppearanceSettingsRepository.update { current ->
+                        current.copy(chatBackgroundImagePath = path)
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearChatBackground() {
+        coroutineScope.launch {
+            clearChatBackgroundImage(context)
+            AppearanceSettingsRepository.update { current ->
+                current.copy(chatBackgroundImagePath = null)
+            }
+        }
     }
 
     val paletteStyles = AppearancePaletteStyle.entries
@@ -158,14 +222,28 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         title = stringResource(R.string.appearance_title),
         onBack = onBack,
         overlay = {
-            DensityScaleDialog(
+            PercentInputDialog(
                 show = showDensityScaleDialog,
+                title = stringResource(R.string.appearance_density_scale),
+                summary = stringResource(R.string.appearance_density_scale_summary),
                 textState = densityScaleTextState,
                 currentPercent = { densityScaleDraft },
                 onDismiss = { showDensityScaleDialog = false },
                 onConfirm = { percent ->
                     commitDensityScale(percent)
                     showDensityScaleDialog = false
+                },
+            )
+            PercentInputDialog(
+                show = showCardAlphaDialog,
+                title = stringResource(R.string.appearance_card_alpha),
+                summary = stringResource(R.string.appearance_card_alpha_summary),
+                textState = cardAlphaTextState,
+                currentPercent = { cardAlphaDraft },
+                onDismiss = { showCardAlphaDialog = false },
+                onConfirm = { percent ->
+                    commitCardAlpha(percent)
+                    showCardAlphaDialog = false
                 },
             )
         },
@@ -295,11 +373,70 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     },
                 )
                 ArrowPreference(
+                    title = stringResource(R.string.appearance_chat_background),
+                    summary = stringResource(
+                        if (appearance.chatBackgroundImagePath != null) {
+                            R.string.appearance_chat_background_set
+                        } else {
+                            R.string.appearance_chat_background_not_set
+                        },
+                    ),
+                    endActions = {
+                        if (appearance.chatBackgroundImagePath != null) {
+                            Text(
+                                text = stringResource(R.string.appearance_chat_background_clear),
+                                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable { clearChatBackground() }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        chatBackgroundPicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.appearance_card_alpha),
+                    summary = stringResource(R.string.appearance_card_alpha_summary),
+                    endActions = {
+                        Text(
+                            text = formatPercent(cardAlphaDraft),
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    },
+                    bottomAction = {
+                        // 与界面缩放一致：拖动中只更新页内草稿，松手后再提交持久化。
+                        Slider(
+                            value = cardAlphaDraft.coerceIn(
+                                MIN_CARD_ALPHA_PERCENT,
+                                MAX_CARD_ALPHA_PERCENT,
+                            ),
+                            onValueChange = { value -> cardAlphaDraft = value },
+                            modifier = Modifier.fillMaxWidth(),
+                            valueRange = MIN_CARD_ALPHA_PERCENT..MAX_CARD_ALPHA_PERCENT,
+                            onValueChangeFinished = { commitCardAlpha(cardAlphaDraft) },
+                            showKeyPoints = true,
+                            keyPoints = CARD_ALPHA_KEY_POINTS,
+                            magnetThreshold = 0.01f,
+                            hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                        )
+                    },
+                    onClick = ::openCardAlphaDialog,
+                    holdDownState = showCardAlphaDialog,
+                )
+                ArrowPreference(
                     title = stringResource(R.string.appearance_density_scale),
                     summary = stringResource(R.string.appearance_density_scale_summary),
                     endActions = {
                         Text(
-                            text = formatDensityScalePercent(densityScaleDraft),
+                            text = formatPercent(densityScaleDraft),
                             fontSize = MiuixTheme.textStyles.body2.fontSize,
                             color = MiuixTheme.colorScheme.onSurfaceVariantActions,
                         )
@@ -353,8 +490,10 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun DensityScaleDialog(
+private fun PercentInputDialog(
     show: Boolean,
+    title: String,
+    summary: String,
     textState: TextFieldState,
     currentPercent: () -> Float,
     onDismiss: () -> Unit,
@@ -363,8 +502,8 @@ private fun DensityScaleDialog(
     GlassDialog(
         show = show,
         backdrop = currentGlassOverlayBackdrop(),
-        title = stringResource(R.string.appearance_density_scale),
-        summary = stringResource(R.string.appearance_density_scale_summary),
+        title = title,
+        summary = summary,
         onDismissRequest = onDismiss,
     ) {
         GlassTextField(
@@ -516,4 +655,4 @@ private val DigitsOnlyTransformation = InputTransformation {
     if (!asCharSequence().all { it.isDigit() }) revertAllChanges()
 }
 
-private fun formatDensityScalePercent(value: Float): String = "${value.roundToInt()}%"
+private fun formatPercent(value: Float): String = "${value.roundToInt()}%"

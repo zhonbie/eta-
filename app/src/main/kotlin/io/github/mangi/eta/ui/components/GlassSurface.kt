@@ -80,8 +80,10 @@ internal fun Modifier.glassSurface(
     )
 
     // 轻量档 / 无 Shader 时的降级背景：半透明渐变 + 顶部内高光 + 渐变描边。
-    val topAlpha = if (isDark) 0.82f else 0.80f
-    val bottomAlpha = if (isDark) 0.68f else 0.64f
+    // 底色 alpha 再乘外观设置的卡片不透明度（cardAlpha，默认 1），供用户调玻璃通透程度。
+    val cardAlpha = LocalAppearanceSettings.current.cardAlpha.coerceIn(0f, 1f)
+    val topAlpha = (if (isDark) 0.82f else 0.80f) * cardAlpha
+    val bottomAlpha = (if (isDark) 0.68f else 0.64f) * cardAlpha
     val sheenAlpha = if (isDark) 0.10f else 0.28f
     val lightweight = Modifier
         .clip(shape)

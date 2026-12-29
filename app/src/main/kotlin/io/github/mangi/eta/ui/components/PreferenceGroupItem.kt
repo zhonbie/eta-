@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -23,13 +25,26 @@ internal fun PreferenceGroupItem(
 ) {
     val colors = MiuixTheme.colorScheme
     val radius = CardDefaults.CornerRadius
+    val glassEnabled = LocalAppearanceSettings.current.glassUiEnabled
+    val isDark = colors.background.luminance() < 0.5f
     val surface = if (isFirst || isLast) {
-        Modifier.squircleSurface(
-            color = colors.surfaceContainer,
-            topStart = if (isFirst) radius else 0.dp,
-            topEnd = if (isFirst) radius else 0.dp,
-            bottomStart = if (isLast) radius else 0.dp,
-            bottomEnd = if (isLast) radius else 0.dp,
+        Modifier.glassSurface(
+            enabled = glassEnabled,
+            shape = RoundedCornerShape(
+                topStart = if (isFirst) radius else 0.dp,
+                topEnd = if (isFirst) radius else 0.dp,
+                bottomStart = if (isLast) radius else 0.dp,
+                bottomEnd = if (isLast) radius else 0.dp,
+            ),
+            containerColor = colors.surfaceContainer,
+        )
+    } else if (glassEnabled) {
+        // 中间项与首尾玻璃渐变中段同色半透明，避免描边接缝。
+        Modifier.background(
+            colors.surfaceContainer.copy(
+                alpha = (if (isDark) 0.75f else 0.72f) *
+                    LocalAppearanceSettings.current.cardAlpha,
+            ),
         )
     } else {
         Modifier.background(colors.surfaceContainer)

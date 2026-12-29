@@ -167,7 +167,10 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 import java.util.Calendar
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.app.LocalResolvedDarkMode
 import io.github.mangi.eta.ui.components.CharacterAvatar
+import io.github.mangi.eta.ui.components.ChatBackgroundLayer
 import io.github.mangi.eta.ui.components.EtaMascotLogo
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
@@ -561,6 +564,8 @@ private fun AgentChatScaffold(
     composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
+    val appearance = LocalAppearanceSettings.current
+    val isDark = LocalResolvedDarkMode.current
     val chatBackdrop = rememberGlassBackdrop()
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
@@ -649,6 +654,13 @@ private fun AgentChatScaffold(
                         .fillMaxSize()
                         .captureGlassBackdrop(chatBackdrop),
                 ) {
+                    // 背景图垫在消息区最底层且位于 captureGlassBackdrop 录制层内，
+                    // 输入栏等玻璃组件采样到的也是带背景图的画面；无图时不绘制。
+                    ChatBackgroundLayer(
+                        path = appearance.chatBackgroundImagePath,
+                        isDark = isDark,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     AnimatedContent(
                         targetState = hasMessages,
                         transitionSpec = {
@@ -1217,6 +1229,10 @@ internal fun AgentConversationMessages(
                                     onRegenerateMessage = onRegenerateMessage,
                                     onSelectReplyCandidate = onSelectReplyCandidate,
                                     onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                    // 最终结果小字用会话当前模型（显示名优先，modelId 供单价匹配）。
+                                    modelId = modelPickerState.selectedModel?.modelId,
+                                    modelDisplayName = modelPickerState.selectedModel?.displayName,
+                                    isFinalResult = message.id in finalResultMessageIds,
                                 )
                                 if (!assistantOverlay && proactiveLead != null && message.id == openingProactiveReplyId) {
                                     ProactiveLeadActionBlock(

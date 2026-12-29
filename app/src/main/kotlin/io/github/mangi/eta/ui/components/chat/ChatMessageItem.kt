@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -81,6 +82,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.AgentComposerMessageCodec
 import io.github.mangi.eta.agent.overlay.toolDisplayName
+import io.github.mangi.eta.data.model.ModelPricing
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.chat.composer.ChatSkillInvocationPillRow
 import io.github.mangi.eta.ui.components.chat.composer.buildSentMentionAnnotatedText
@@ -100,6 +102,7 @@ import io.github.mangi.eta.ui.model.SuggestionChipsMessageUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
+import io.github.mangi.eta.ui.model.TokenUsageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -263,6 +266,11 @@ internal fun ChatMessageItem(
     onBranchMessage: (String) -> Unit = {},
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
+    // 会话当前模型（用于最终结果下方小字的模型名与费用估算）；拿不到时传 null，小字省略模型段。
+    modelId: String? = null,
+    modelDisplayName: String? = null,
+    // 是否为本轮最终结果消息；只有最终结果下方显示 token/费用小字。
+    isFinalResult: Boolean = false,
 ) {
     when (message) {
         is UserMessageUi -> UserMessageBubble(
@@ -288,6 +296,9 @@ internal fun ChatMessageItem(
             onRegenerate = { onRegenerateMessage(message.id) },
             onEdit = { onEditMessage(message.id) },
             onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
+            modelId = modelId,
+            modelDisplayName = modelDisplayName,
+            isFinalResult = isFinalResult,
             modifier = modifier,
         )
         is SystemNoticeMessageUi -> when (message.code) {
@@ -889,6 +900,9 @@ private fun AgentMessageBlock(
     onRegenerate: () -> Unit,
     onEdit: () -> Unit = {},
     onSelectCandidate: (Int) -> Unit = {},
+    modelId: String? = null,
+    modelDisplayName: String? = null,
+    isFinalResult: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -934,43 +948,74 @@ private fun AgentMessageBlock(
                 bottom = 6.dp,
             ),
     ) {
-        when {
-            message.content.isBlank() && message.isStreaming -> {
-                AITypingIndicator(
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            streamingState != null && !revealComplete -> {
-                StreamingMarkdown(
-                    state = streamingState,
-                    content = message.content,
-                    isStreaming = message.isStreaming,
-                    tone = MarkdownTone.Answer,
-                    onRevealCompleteChange = { streamingRevealComplete = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            message.renderMarkdown -> {
-                SelectionContainer {
-                    StaticMarkdown(
+        // AI 正文玻璃气泡：列表内用 glassSurface 轻量档（不传 backdrop 做实时模糊），
+        // 圆角 22 与用户气泡一致；玻璃开关关闭时自动回退实色卡片。
+        // 悬浮助手 overlay 保持原无容器排版，保证小窗可读性。
+        // 代码块/表格的横向滚动在气泡内边距之内进行，不受容器裁剪影响。
+        Box(
+            modifier = if (assistantOverlay || (message.content.isBlank() && !message.isStreaming)) {
+                // overlay 或空正文（非流式）不画气泡，避免留一个空玻璃框。
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .glassSurface(
+                        cornerRadius = 22.dp,
+                        containerColor = MiuixTheme.colorScheme.surfaceContainer,
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            },
+        ) {
+            when {
+                message.content.isBlank() && message.isStreaming -> {
+                    AITypingIndicator(
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                streamingState != null && !revealComplete -> {
+                    StreamingMarkdown(
+                        state = streamingState,
                         content = message.content,
+                        isStreaming = message.isStreaming,
                         tone = MarkdownTone.Answer,
-                        parsed = completedDocument,
+                        onRevealCompleteChange = { streamingRevealComplete = it },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            message.content.isNotBlank() -> {
-                SelectionContainer {
-                    Text(
-                        text = message.content,
-                        style = MiuixTheme.textStyles.body1.copy(
-                            lineHeight = 25.sp,
-                            lineHeightStyle = EditorialLineHeightStyle,
-                        ),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
+                message.renderMarkdown -> {
+                    SelectionContainer {
+                        StaticMarkdown(
+                            content = message.content,
+                            tone = MarkdownTone.Answer,
+                            parsed = completedDocument,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
+                message.content.isNotBlank() -> {
+                    SelectionContainer {
+                        Text(
+                            text = message.content,
+                            style = MiuixTheme.textStyles.body1.copy(
+                                lineHeight = 25.sp,
+                                lineHeightStyle = EditorialLineHeightStyle,
+                            ),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 最终结果下方小字：模型 · 输入/输出/缓存 token · 费用估算（无 usage 不显示）。
+        if (isFinalResult && !assistantOverlay && !message.isStreaming) {
+            message.usage?.let { usage ->
+                AgentUsageCaption(
+                    usage = usage,
+                    modelId = modelId,
+                    modelDisplayName = modelDisplayName,
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                )
             }
         }
 
@@ -1080,6 +1125,62 @@ private fun AgentMessageBlock(
         }
     }
 }
+
+/**
+ * 最终结果气泡下方的小字一行：`模型名 · 输入 X · 输出 Y · 缓存 Z · 约 ¥0.0000（估算）`。
+ *
+ * - token 取消息 usage 的现有字段；字段为 null（或缓存为 0）时省略对应段，
+ *   三段皆无时整行不显示。
+ * - 模型名优先显示名、其次 modelId；两者都拿不到时省略模型段，不编造。
+ * - 费用按 [ModelPricing] 估算（自定义单价优先于内置公开价）；查不到单价时
+ *   只显示模型与 token，不显示金额。
+ */
+@Composable
+private fun AgentUsageCaption(
+    usage: TokenUsageUi,
+    modelId: String?,
+    modelDisplayName: String?,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val estimate = remember(context, modelId, usage.inputTokens, usage.outputTokens, usage.cachedTokens) {
+        ModelPricing.estimateCost(
+            context = context,
+            modelId = modelId,
+            inputTokens = usage.inputTokens,
+            outputTokens = usage.outputTokens,
+            cachedTokens = usage.cachedTokens,
+        )
+    }
+    val text = remember(modelId, modelDisplayName, usage, estimate) {
+        val segments = mutableListOf<String>()
+        (modelDisplayName?.takeIf(String::isNotBlank) ?: modelId?.takeIf(String::isNotBlank))
+            ?.let { segments += it }
+        usage.inputTokens?.let { segments += "输入 ${formatTokenCount(it)}" }
+        usage.outputTokens?.let { segments += "输出 ${formatTokenCount(it)}" }
+        usage.cachedTokens?.takeIf { it > 0 }?.let { segments += "缓存 ${formatTokenCount(it)}" }
+        // 只有模型名、没有任何 token 段时不显示，避免一行孤零零的模型名。
+        if (segments.size <= 1 && usage.inputTokens == null &&
+            usage.outputTokens == null && (usage.cachedTokens ?: 0) <= 0
+        ) {
+            return@remember null
+        }
+        estimate?.let { segments += "约 ${it.formatted()}（估算）" }
+        segments.joinToString(" · ").takeIf(String::isNotBlank)
+    } ?: return
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.footnote2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** token 数千分位展示，如 `12,345`。 */
+private fun formatTokenCount(value: Int): String =
+    String.format(java.util.Locale.US, "%,d", value)
 
 /** 思考卡片与运行记录等全宽描边卡片共用的圆角与描边强度，相邻时轮廓一致。 */
 private val ChatCardCorner = 12.dp

@@ -204,10 +204,11 @@ internal interface ConversationDao : ChunkedTextDao {
      */
     @Query(
         "SELECT c.updated_at, c.model_id, m.input_tokens, m.output_tokens, m.cached_tokens, " +
-            "m.step_count, m.decode_ms, m.decode_tokens, m.ttft_ms " +
+            "m.cache_write_tokens, m.step_count, m.decode_ms, m.decode_tokens, m.ttft_ms " +
             "FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id " +
             "WHERE m.type = 'assistant' AND (" +
-            "m.input_tokens IS NOT NULL OR m.output_tokens IS NOT NULL OR m.cached_tokens IS NOT NULL" +
+            "m.input_tokens IS NOT NULL OR m.output_tokens IS NOT NULL OR m.cached_tokens IS NOT NULL " +
+            "OR m.cache_write_tokens IS NOT NULL" +
             ") ORDER BY c.updated_at ASC",
     )
     suspend fun tokenUsageRows(): List<TokenUsageRow>

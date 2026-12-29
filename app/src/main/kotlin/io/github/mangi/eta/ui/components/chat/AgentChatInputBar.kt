@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,6 +91,7 @@ import io.github.mangi.eta.config.ChatPermissionMode
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
@@ -141,6 +144,7 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -380,8 +384,8 @@ internal fun AgentChatInputBar(
                 },
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                // 与输入框内正文同一起点（容器 10dp + 文本 8dp）。
-                modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                // 与输入框内正文同一起点（容器 8dp + 文本区 6dp）。
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
             )
         }
 
@@ -448,7 +452,7 @@ internal fun AgentChatInputBar(
                             Modifier
                         },
                     )
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -565,25 +569,39 @@ internal fun AgentChatInputBar(
                                 keyboard?.show()
                                 composerCallbacks.onTriggerShortcut(kind)
                             }
-                            AgentAttachmentPickerButton(
-                                glassBackdrop = glassBackdrop,
-                                inputContainerTopPx = inputContainerTopPx,
-                                onAttachImage = onAttachImage,
-                                onAttachFiles = onAttachFiles,
-                                onAttachFolder = onAttachFolder,
-                                onAttachFilePath = onAttachFilePath,
-                                onTriggerReference = { triggerFromShortcut(ComposerTriggerKind.AT) },
-                                onTriggerCommand = { triggerFromShortcut(ComposerTriggerKind.SLASH) },
-                            )
+                            // 加号键外圈玻璃圆盘：作为背景层垫在按钮之下，不裁剪按钮自身的弹层锚点动画。
+                            Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .glassSurface(
+                                            cornerRadius = 17.dp,
+                                            shape = CircleShape,
+                                            containerColor = MiuixTheme.colorScheme.onSurface
+                                                .copy(alpha = 0.14f),
+                                        ),
+                                )
+                                AgentAttachmentPickerButton(
+                                    glassBackdrop = glassBackdrop,
+                                    inputContainerTopPx = inputContainerTopPx,
+                                    onAttachImage = onAttachImage,
+                                    onAttachFiles = onAttachFiles,
+                                    onAttachFolder = onAttachFolder,
+                                    onAttachFilePath = onAttachFilePath,
+                                    onTriggerReference = { triggerFromShortcut(ComposerTriggerKind.AT) },
+                                    onTriggerCommand = { triggerFromShortcut(ComposerTriggerKind.SLASH) },
+                                )
+                            }
 
                             Spacer(modifier = Modifier.width(2.dp))
 
-                            // 权限胶囊：权重远大于中间 Spacer，空间足够时按固有宽度展示，
-                            // 窄屏且上下文/语音按钮齐全时优先截断胶囊文字，保住右侧发送按钮。
+                            // 权限胶囊不参与权重分配（旧 weight(20f) 会抢占 Spacer 的弹性空间，
+                            // 让发送键无法贴右）；只给最大宽度，窄屏时胶囊文字省略号截断，
+                            // 中间 Spacer(weight=1f) 独占弹性、发送键贴最右。
                             ChatPermissionModeChip(
                                 glassBackdrop = glassBackdrop,
                                 inputContainerTopPx = inputContainerTopPx,
-                                modifier = Modifier.weight(20f, fill = false),
+                                modifier = Modifier.widthIn(max = 128.dp),
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))
@@ -596,6 +614,7 @@ internal fun AgentChatInputBar(
                                     glassBackdrop = glassBackdrop,
                                     inputContainerTopPx = inputContainerTopPx,
                                     onEffortChange = onReasoningEffortChange,
+                                    modifier = Modifier.widthIn(max = 110.dp),
                                 )
                             }
                         }
@@ -613,12 +632,25 @@ internal fun AgentChatInputBar(
                         }
 
                         if (recognitionEnabled) {
-                            SpeechDictationButton(
-                                controller = dictation,
-                                enabled = !isCompacting,
-                                holdCancelling = holdCancelling,
-                                onHoldCancellingChange = { holdCancelling = it },
-                            )
+                            // 麦克风键外圈玻璃圆盘：背景层垫底，按住说话时的放大/磁吸位移不被裁剪。
+                            Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .glassSurface(
+                                            cornerRadius = 17.dp,
+                                            shape = CircleShape,
+                                            containerColor = MiuixTheme.colorScheme.onSurface
+                                                .copy(alpha = 0.14f),
+                                        ),
+                                )
+                                SpeechDictationButton(
+                                    controller = dictation,
+                                    enabled = !isCompacting,
+                                    holdCancelling = holdCancelling,
+                                    onHoldCancellingChange = { holdCancelling = it },
+                                )
+                            }
                             Spacer(modifier = Modifier.width(2.dp))
                         }
 
@@ -652,8 +684,11 @@ internal fun AgentChatInputBar(
                                 Box(
                                     modifier = Modifier
                                         .size(SendButtonVisualSize)
-                                        .clip(CircleShape)
-                                        .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                                        .glassSurface(
+                                            cornerRadius = SendButtonVisualSize / 2,
+                                            shape = CircleShape,
+                                            containerColor = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                        ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -702,11 +737,35 @@ internal fun AgentChatInputBar(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val glassUiEnabled = LocalAppearanceSettings.current.glassUiEnabled
                             Box(
                                 modifier = Modifier
                                     .size(sendCircleSize)
                                     .clip(CircleShape)
-                                    .background(sendButtonColor),
+                                    .background(sendButtonColor)
+                                    .then(
+                                        if (glassUiEnabled) {
+                                            // 主色圆保留，叠一圈玻璃高光描边（上亮下暗渐变）；
+                                            // 玻璃开关关闭时不加描边，保持原实色观感。
+                                            Modifier.border(
+                                                width = 1.dp,
+                                                brush = Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        Color.White.copy(
+                                                            alpha = if (isDark) 0.45f else 0.70f,
+                                                        ),
+                                                        Color.White.copy(alpha = 0.08f),
+                                                        Color.Black.copy(
+                                                            alpha = if (isDark) 0.25f else 0.12f,
+                                                        ),
+                                                    ),
+                                                ),
+                                                shape = CircleShape,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 AnimatedContent(
@@ -794,23 +853,16 @@ private fun ChatPermissionModeChip(
         animationSpec = tween(durationMillis = 160),
         label = "permission_content",
     )
+    // 玻璃胶囊底色：glassSurface 轻量档会再乘渐变 alpha，故给足 alpha 保持状态色可辨；
+    // 玻璃开关关闭时 glassSurface 自动回退为该色实底 + 细描边。
     val bgColor by animateColorAsState(
         targetValue = if (restricted) {
-            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+            colors.primary.copy(alpha = if (isDark) 0.32f else 0.24f)
         } else {
-            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
+            ink.copy(alpha = 0.16f)
         },
         animationSpec = tween(durationMillis = 160),
         label = "permission_bg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (restricted) {
-            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "permission_border",
     )
 
     val modeIcon = when (mode) {
@@ -868,9 +920,11 @@ private fun ChatPermissionModeChip(
                     chipBottomPx = bounds.bottom
                 }
                 .heightIn(min = 30.dp)
-                .clip(CircleShape)
-                .background(bgColor, CircleShape)
-                .border(0.5.dp, borderColor, CircleShape)
+                .glassSurface(
+                    cornerRadius = 15.dp,
+                    shape = CircleShape,
+                    containerColor = bgColor,
+                )
                 .glassPress(interactionSource)
                 .clickable(
                     interactionSource = interactionSource,
@@ -905,9 +959,11 @@ private fun ChatPermissionModeChip(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .heightIn(min = 30.dp)
-                            .clip(CircleShape)
-                            .background(bgColor, CircleShape)
-                            .border(0.5.dp, borderColor, CircleShape)
+                            .glassSurface(
+                                cornerRadius = 15.dp,
+                                shape = CircleShape,
+                                containerColor = bgColor,
+                            )
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
                         chipContent()
@@ -980,23 +1036,16 @@ private fun ThinkingEffortChip(
         animationSpec = tween(durationMillis = 160),
         label = "thinking_content",
     )
+    // 玻璃胶囊底色：glassSurface 轻量档会再乘渐变 alpha，故给足 alpha 保持状态色可辨；
+    // 玻璃开关关闭时 glassSurface 自动回退为该色实底 + 细描边。
     val bgColor by animateColorAsState(
         targetValue = if (active) {
-            colors.primary.copy(alpha = if (isDark) 0.18f else 0.10f)
+            colors.primary.copy(alpha = if (isDark) 0.32f else 0.24f)
         } else {
-            ink.copy(alpha = if (isDark) 0.06f else 0.038f)
+            ink.copy(alpha = 0.16f)
         },
         animationSpec = tween(durationMillis = 160),
         label = "thinking_bg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (active) {
-            colors.primary.copy(alpha = if (isDark) 0.30f else 0.22f)
-        } else {
-            ink.copy(alpha = if (isDark) 0.10f else 0.065f)
-        },
-        animationSpec = tween(durationMillis = 160),
-        label = "thinking_border",
     )
 
     val chipLabel = when (effort) {
@@ -1031,6 +1080,7 @@ private fun ThinkingEffortChip(
                 ),
                 color = contentColor,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -1056,9 +1106,11 @@ private fun ThinkingEffortChip(
                     },
                 )
                 .heightIn(min = 30.dp)
-                .clip(CircleShape)
-                .background(bgColor, CircleShape)
-                .border(0.5.dp, borderColor, CircleShape)
+                .glassSurface(
+                    cornerRadius = 15.dp,
+                    shape = CircleShape,
+                    containerColor = bgColor,
+                )
                 .glassPress(interactionSource, enabled = interactive)
                 .clickable(
                     interactionSource = interactionSource,
@@ -1097,9 +1149,11 @@ private fun ThinkingEffortChip(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .heightIn(min = 30.dp)
-                                .clip(CircleShape)
-                                .background(bgColor, CircleShape)
-                                .border(0.5.dp, borderColor, CircleShape)
+                                .glassSurface(
+                                    cornerRadius = 15.dp,
+                                    shape = CircleShape,
+                                    containerColor = bgColor,
+                                )
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             chipContent()

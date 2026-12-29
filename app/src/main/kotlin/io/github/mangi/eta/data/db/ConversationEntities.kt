@@ -87,6 +87,7 @@ internal data class TokenUsageRow(
     @ColumnInfo(name = "input_tokens") val inputTokens: Int?,
     @ColumnInfo(name = "output_tokens") val outputTokens: Int?,
     @ColumnInfo(name = "cached_tokens") val cachedTokens: Int?,
+    @ColumnInfo(name = "cache_write_tokens") val cacheWriteTokens: Int? = null,
     @ColumnInfo(name = "step_count") val stepCount: Int?,
     @ColumnInfo(name = "decode_ms") val decodeMs: Long?,
     @ColumnInfo(name = "decode_tokens") val decodeTokens: Int?,

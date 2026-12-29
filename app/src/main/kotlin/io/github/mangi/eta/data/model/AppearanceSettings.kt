@@ -13,6 +13,16 @@ fun normalizeAppearanceDensityScale(value: Float): Float {
     return (clamped * 100f).roundToInt() / 100f
 }
 
+const val MIN_APPEARANCE_CARD_ALPHA = 0.3f
+const val MAX_APPEARANCE_CARD_ALPHA = 1f
+const val DEFAULT_APPEARANCE_CARD_ALPHA = 1f
+
+fun normalizeAppearanceCardAlpha(value: Float): Float {
+    if (!value.isFinite()) return DEFAULT_APPEARANCE_CARD_ALPHA
+    val clamped = value.coerceIn(MIN_APPEARANCE_CARD_ALPHA, MAX_APPEARANCE_CARD_ALPHA)
+    return (clamped * 100f).roundToInt() / 100f
+}
+
 @Serializable
 data class AppearanceSettings(
     val themeMode: AppearanceThemeMode = AppearanceThemeMode.SYSTEM,
@@ -26,6 +36,10 @@ data class AppearanceSettings(
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
     val densityScale: Float = DEFAULT_APPEARANCE_DENSITY_SCALE,
+    // 聊天背景图：应用私有目录内图片文件的绝对路径，null 表示未设置。
+    val chatBackgroundImagePath: String? = null,
+    // 玻璃卡片不透明度（0.3~1.0），消费端在 GlassSurface 中乘到卡片背景色上。
+    val cardAlpha: Float = DEFAULT_APPEARANCE_CARD_ALPHA,
 )
 
 @Serializable

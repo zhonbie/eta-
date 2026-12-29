@@ -31,6 +31,7 @@ import io.github.mangi.eta.agent.voice.AssistantControlClient
 import io.github.mangi.eta.agent.voice.AssistantRoleHelper
 import io.github.mangi.eta.config.PowerAssistantTarget
 import io.github.mangi.eta.config.Prefs
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.mind.MindMarkdownStructuredCodec
 import io.github.mangi.eta.data.mind.MindSettings
@@ -56,6 +57,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -70,7 +72,9 @@ private fun SettingsGroupCard(content: @Composable () -> Unit) {
     Card(
         modifier = Modifier
             .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
+            .padding(bottom = 12.dp)
+            .glassSurface(),
+        colors = CardDefaults.defaultColors(color = androidx.compose.ui.graphics.Color.Transparent),
     ) {
         content()
     }
@@ -469,6 +473,12 @@ private fun SettingsPageContent(
                     summary = "用量、缓存命中率与输出速率",
                     onClick = { onNavigate(AppRoute.TokenUsage) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.TokenUsage),
+                )
+                ArrowPreference(
+                    title = "悬浮窗与余额",
+                    summary = "胶囊悬浮窗与中转站余额查询",
+                    onClick = { onNavigate(AppRoute.BalanceOverlaySettings) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.BalanceOverlaySettings),
                 )
                 if (effortOptions.size > 1) {
                     GlassDropdownPreference(
@@ -889,6 +899,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
 
     AppRoute.ConversationTitleSettings -> AppRoute.ConversationTitleSettings
     AppRoute.TokenUsage -> AppRoute.TokenUsage
+    AppRoute.BalanceOverlaySettings -> AppRoute.BalanceOverlaySettings
     AppRoute.Memory -> AppRoute.Memory
     AppRoute.Skills -> AppRoute.Skills
 
