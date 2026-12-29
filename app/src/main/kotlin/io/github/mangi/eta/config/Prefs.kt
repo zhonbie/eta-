@@ -215,6 +215,11 @@ internal object Prefs {
         return remote?.getString(key, "") ?: ""
     }
 
+    /** 从指定的本地偏好存储读取字符串，缺失或读取失败时回退默认值。 */
+    fun getLocalString(key: String, default: String, preferences: SharedPreferences?): String {
+        return runCatching { preferences?.getString(key, default) }.getOrNull() ?: default
+    }
+
     fun defaultReasoningEffort(
         preferences: SharedPreferences? = localAgent ?: remote,
     ): ReasoningEffort {
