@@ -795,6 +795,8 @@ private fun AgentChatScaffold(
                                     onHistoryViewportChanged = onHistoryViewportChanged,
                                     proactiveLead = proactiveLead,
                                     proactiveCallbacks = proactiveCallbacks,
+                                    modelId = modelPickerState.selectedModel?.modelId,
+                                    modelDisplayName = modelPickerState.selectedModel?.displayName,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -845,6 +847,8 @@ internal fun AgentConversationMessages(
     onHistoryViewportChanged: (Boolean) -> Unit = {},
     proactiveLead: ProactiveConversationLeadUi? = null,
     proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
+    modelId: String? = null,
+    modelDisplayName: String? = null,
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
@@ -1230,8 +1234,8 @@ internal fun AgentConversationMessages(
                                     onSelectReplyCandidate = onSelectReplyCandidate,
                                     onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
                                     // 最终结果小字用会话当前模型（显示名优先，modelId 供单价匹配）。
-                                    modelId = modelPickerState.selectedModel?.modelId,
-                                    modelDisplayName = modelPickerState.selectedModel?.displayName,
+                                    modelId = modelId,
+                                    modelDisplayName = modelDisplayName,
                                     isFinalResult = message.id in finalResultMessageIds,
                                 )
                                 if (!assistantOverlay && proactiveLead != null && message.id == openingProactiveReplyId) {
