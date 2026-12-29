@@ -19,6 +19,16 @@
       "hasReferences": false,
       "hasAssets": false,
       "hasEvals": false
+    },
+    {
+      "id": "tk-video",
+      "name": "tk-video",
+      "description": "使用 tk1688 平台视频模型生成视频。当用户要求生成视频时使用。",
+      "assetPath": "builtin_skills/tk-video",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false
     }
   ]
 }
