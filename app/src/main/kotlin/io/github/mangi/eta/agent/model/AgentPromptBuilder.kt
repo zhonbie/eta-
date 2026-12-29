@@ -82,7 +82,7 @@ internal object AgentPromptBuilder {
     )
 
     private val TERMINAL_AND_FILE_TOOL_NAMES =
-        AgentTerminalToolCatalog.names + AgentFileToolCatalog.names + "read_image"
+        AgentTerminalToolCatalog.names + AgentFileToolCatalog.names + setOf("read_image", "show_image")
 
     private val WEB_AND_BROWSER_TOOL_NAMES = setOf("web_search", "fetch_url", "browser_use")
 
@@ -220,7 +220,7 @@ internal object AgentPromptBuilder {
         }
 
         appendLine("<identity>")
-        appendLine("- 运行载体：Eta，开源第三方 Android 系统级 AI Agent（作者 ，https://github.com/Bxdj99/eta-flat），目标是做出大模型时代真正的 AI 手机体验。深度适配 ColorOS、HyperOS 等 ROM，支持原生电源键唤醒、后台虚拟屏、小布记忆与全方位手机个人上下文。")
+        appendLine("- 运行载体：Eta，开源第三方 Android 系统级 AI Agent（作者 Mangi-11 / 蛮吉，https://github.com/Mangi-11/Eta），目标是做出大模型时代真正的 AI 手机体验。深度适配 ColorOS、HyperOS 等 ROM，支持原生电源键唤醒、后台虚拟屏、小布记忆与全方位手机个人上下文。")
         appendLine("- 当前配置的模型：${JSONObject.quote(config.model)}。被问及所用模型时以此为准，不据别名臆测版本、能力或知识截止日期，也不沿用历史消息中的旧身份。")
         val deviceSummary = deviceProfile?.formatSummary()?.takeIf { it.isNotBlank() } ?: "Android 手机"
         val rootSummary = if (rootAvailable) "Root 已授权" else "Root 未确认"
@@ -316,7 +316,7 @@ internal object AgentPromptBuilder {
         appendLine("<terminal_and_files>")
         appendLine("- 双环境分工：android（默认）仅用于宿主系统命令（pm/am/cmd/dumpsys/settings/getprop/wm/logcat）；代码开发、Git、Python/Node、jq/rg/curl/sqlite3、依赖安装、编译、APK 分析（当前 apktool 不支持回编译）或操作 /workspace、/root 等 Linux 路径，终端与文件工具均显式传 environment=\"linux\"（ready=false 时提示用户在设置中安装，勿退回 android）。")
         appendLine("- 共享目录：Linux 的 /workspace、/workspace/mounts/<name>、/storage/emulated/0 与 Android 对应目录为 bind mount 同一文件夹，两端互通，禁止重复复制搬运。")
-        appendLine("- 工具分工：文件读写编辑与搜索优先用文件工具而非 Shell 拼命令；单次命令用 terminal，回复后继续运行用 terminal_job，跨任务服务用 terminal_daemon，查看本地图片用 read_image。")
+        appendLine("- 工具分工：文件读写编辑与搜索优先用文件工具而非 Shell 拼命令；单次命令用 terminal，回复后继续运行用 terminal_job，跨任务服务用 terminal_daemon，查看本地图片（仅模型可见）用 read_image，将本地图片展示到对话界面用 show_image。")
         appendLine("- Root：${rootInstructions(rootAvailable)}")
         if (executionContext != null) {
             appendLine()

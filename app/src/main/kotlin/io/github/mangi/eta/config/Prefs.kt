@@ -56,13 +56,6 @@ internal object Prefs {
         const val AGENT_MIND_EXCLUDED_PACKAGES_JSON = "agent_mind_excluded_packages_json"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
-        const val AGENT_APP_INSPECT_ENABLED = "agent_app_inspect_enabled"
-        const val AGENT_APP_INSPECT_TIER = "agent_app_inspect_tier"
-        const val AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED = "agent_app_inspect_advanced_risk_accepted"
-        const val AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW = "agent_app_inspect_allow_secure_window"
-        const val AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS = "agent_app_inspect_redact_sensitive_fields"
-        const val AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON = "agent_app_inspect_blocked_packages_json"
-        const val AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON = "agent_app_inspect_allowed_packages_json"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -82,10 +75,6 @@ internal object Prefs {
             AGENT_MIND_ENABLED to true,
             AGENT_MIND_MULTI_SOURCE_ENABLED to true,
             AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED to true,
-            AGENT_APP_INSPECT_ENABLED to false,
-            AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED to false,
-            AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW to false,
-            AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS to true,
         )
 
         /** 由 Eta Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
@@ -102,13 +91,6 @@ internal object Prefs {
             AGENT_MIND_ENABLED,
             AGENT_MIND_MULTI_SOURCE_ENABLED,
             AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED,
-            AGENT_APP_INSPECT_ENABLED,
-            AGENT_APP_INSPECT_TIER,
-            AGENT_APP_INSPECT_ADVANCED_RISK_ACCEPTED,
-            AGENT_APP_INSPECT_ALLOW_SECURE_WINDOW,
-            AGENT_APP_INSPECT_REDACT_SENSITIVE_FIELDS,
-            AGENT_APP_INSPECT_BLOCKED_PACKAGES_JSON,
-            AGENT_APP_INSPECT_ALLOWED_PACKAGES_JSON,
         )
     }
 
@@ -213,11 +195,6 @@ internal object Prefs {
 
     fun getString(key: String): String {
         return remote?.getString(key, "") ?: ""
-    }
-
-    /** 从指定的本地偏好存储读取字符串，缺失或读取失败时回退默认值。 */
-    fun getLocalString(key: String, default: String, preferences: SharedPreferences?): String {
-        return runCatching { preferences?.getString(key, default) }.getOrNull() ?: default
     }
 
     fun defaultReasoningEffort(
@@ -522,6 +499,7 @@ internal object Prefs {
             migratedDisabled += AgentTerminalToolCatalog.names
             migratedDisabled += AgentFileToolCatalog.names
             migratedDisabled += "read_image"
+            migratedDisabled += "show_image"
         }
         if (Keys.AGENT_DEVICE_DIRECT_TOOLS in disabledLegacyGroups) {
             migratedDisabled += AgentPhoneToolCatalog.direct

@@ -767,12 +767,12 @@ private fun SettingsPageContent(
                 )
                 ArrowPreference(
                     title = stringResource(R.string.ui_about_feedback_title),
-                    onClick = { openUrl("https://github.com/Bxdj99/eta-flat/issues") },
+                    onClick = { openUrl("https://github.com/Mangi-11/Eta/issues") },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.ui_about_github_star_title),
                     summary = stringResource(R.string.ui_about_github_star_hint),
-                    onClick = { openUrl("https://github.com/Bxdj99/eta-flat") },
+                    onClick = { openUrl("https://github.com/Mangi-11/Eta") },
                 )
             }
         }
