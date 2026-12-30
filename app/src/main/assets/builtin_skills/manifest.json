@@ -1,5 +1,5 @@
 {
-    "skills":  [
+    "skills":  {
                    {
                        "id":  "skill-creator",
                        "name":  "skill-creator",
@@ -710,5 +710,5 @@
       "hasAssets": false,
       "hasEvals": false
                 }
-               ]
+                }
 }
