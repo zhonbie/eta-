@@ -32,7 +32,7 @@ internal object Prefs {
     /** 远程配置组名，UI 写入与 Hook 读取必须一致。 */
     const val GROUP = "eta_prefs"
 
-    /** 自定义执行提示词长度上限；超限时截断而非拒绝保存。 */
+    /** 原词页两条自定义指令的合并长度上限；页面超限时禁止保存，注入时仍兜底截断。 */
     const val CUSTOM_EXECUTION_PROMPT_MAX_CHARS = 4000
     const val FRAME_PROMPT_MAX_CHARS = 4000
 
@@ -70,6 +70,8 @@ internal object Prefs {
         const val AGENT_FAVORITE_MODELS = "agent_favorite_models"
         const val AGENT_ARMOR_FRAME_PROMPT = "agent_armor_frame_prompt"
         const val AGENT_CLEANROOM_FRAME_PROMPT = "agent_cleanroom_frame_prompt"
+        const val AGENT_CUSTOM_INSTRUCTION_ONE_ENABLED = "agent_custom_instruction_one_enabled"
+        const val AGENT_CUSTOM_INSTRUCTION_TWO_ENABLED = "agent_custom_instruction_two_enabled"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -95,6 +97,9 @@ internal object Prefs {
             AGENT_MIND_ENABLED to true,
             AGENT_MIND_MULTI_SOURCE_ENABLED to true,
             AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED to true,
+            // 原词页两条自定义指令默认开启，与旧版填写后即注入的行为一致。
+            AGENT_CUSTOM_INSTRUCTION_ONE_ENABLED to true,
+            AGENT_CUSTOM_INSTRUCTION_TWO_ENABLED to true,
         )
 
         /** 由 Eta Runtime 最终裁决、不要求 Xposed 框架在线的开关。 */
@@ -114,6 +119,8 @@ internal object Prefs {
             AGENT_MIND_ENABLED,
             AGENT_MIND_MULTI_SOURCE_ENABLED,
             AGENT_MIND_PROACTIVE_NOTIFICATIONS_ENABLED,
+            AGENT_CUSTOM_INSTRUCTION_ONE_ENABLED,
+            AGENT_CUSTOM_INSTRUCTION_TWO_ENABLED,
         )
     }
 
@@ -532,11 +539,47 @@ internal object Prefs {
         return runCatching { local.edit().putString(key, text.trim().take(FRAME_PROMPT_MAX_CHARS)).commit() }.getOrDefault(false)
     }
 
-    fun mergedCustomExecutionPrompt(preferences: SharedPreferences? = localAgent ?: remote): String =
-        CustomPromptMerger.merge(customExecutionPrompt(preferences), armorFramePrompt(preferences), cleanroomFramePrompt(preferences))
+    /**
+     * 原词页指令一开关；默认开启。指令一文本复用 [customExecutionPrompt] 的既有存储。
+     */
+    fun customInstructionOneEnabled(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): Boolean = readCustomInstructionEnabled(preferences, Keys.AGENT_CUSTOM_INSTRUCTION_ONE_ENABLED)
 
+    /** 原词页指令二开关；默认开启。指令二文本复用既有 cleanroom 存储。 */
+    fun customInstructionTwoEnabled(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): Boolean = readCustomInstructionEnabled(preferences, Keys.AGENT_CUSTOM_INSTRUCTION_TWO_ENABLED)
+
+    fun setCustomInstructionOneEnabled(enabled: Boolean): Boolean =
+        setLocalAgentEnabled(Keys.AGENT_CUSTOM_INSTRUCTION_ONE_ENABLED, enabled)
+
+    fun setCustomInstructionTwoEnabled(enabled: Boolean): Boolean =
+        setLocalAgentEnabled(Keys.AGENT_CUSTOM_INSTRUCTION_TWO_ENABLED, enabled)
+
+    private fun readCustomInstructionEnabled(preferences: SharedPreferences?, key: String): Boolean =
+        runCatching { preferences?.getBoolean(key, true) }.getOrNull() ?: true
+
+    /**
+     * 实际注入的合并指令：只包含开关开启的指令一与指令二，合并上限 4000 字符。
+     * 旧 armor 存储不再参与合并（数据保留、不删除）。
+     */
+    fun mergedCustomExecutionPrompt(preferences: SharedPreferences? = localAgent ?: remote): String =
+        CustomPromptMerger.merge(
+            customExecutionPrompt(preferences),
+            customInstructionOneEnabled(preferences),
+            cleanroomFramePrompt(preferences),
+            customInstructionTwoEnabled(preferences),
+        )
+
+    /** 未截断的合并长度（仅计开关开启的指令），供页面计数与超限提示。 */
     fun mergedCustomExecutionPromptLength(preferences: SharedPreferences? = localAgent ?: remote): Int =
-        CustomPromptMerger.combinedLength(customExecutionPrompt(preferences), armorFramePrompt(preferences), cleanroomFramePrompt(preferences))
+        CustomPromptMerger.combinedLength(
+            customExecutionPrompt(preferences),
+            customInstructionOneEnabled(preferences),
+            cleanroomFramePrompt(preferences),
+            customInstructionTwoEnabled(preferences),
+        )
 
     /**
      * 「工作区内修改」档位禁用的工具：操作设备界面（GUI 手势/输入）、系统设置与设备状态、

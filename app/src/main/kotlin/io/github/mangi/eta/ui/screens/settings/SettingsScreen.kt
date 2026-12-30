@@ -591,8 +591,8 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
                 ArrowPreference(
-                    title = "自定义执行提示词",
-                    summary = "模型执行任务时追加到系统提示词的补充说明",
+                    title = "原词",
+                    summary = "两条自定义指令，开关控制是否注入，合并上限4000字符",
                     onClick = { onNavigate(AppRoute.CustomExecutionPrompt) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.CustomExecutionPrompt),
                 )
