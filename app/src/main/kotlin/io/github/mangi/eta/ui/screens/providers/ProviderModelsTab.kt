@@ -81,6 +81,7 @@ import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -179,7 +180,9 @@ internal fun ProviderModelsTab(
                     return@launch
                 }
                 if (ProviderAuthModes.isOAuth(provider.authMode)) {
-                    val sync = ModelRepository.syncRemoteCatalog(catalog)
+                    val sync = withTimeoutOrNull(30_000L) {
+                        ModelRepository.syncRemoteCatalog(catalog)
+                    } ?: throw IllegalStateException("同步模型超时，请重试")
                     RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                     message = context.resources.getQuantityString(
                         R.plurals.provider_i18n_synced_remote_models,
@@ -193,7 +196,9 @@ internal fun ProviderModelsTab(
                     pendingImport = RemoteModelImport(catalog, candidates)
                     return@launch
                 }
-                val sync = ModelRepository.syncRemoteCatalog(catalog, emptySet())
+                val sync = withTimeoutOrNull(30_000L) {
+                    ModelRepository.syncRemoteCatalog(catalog, emptySet())
+                } ?: throw IllegalStateException("同步模型超时，请重试")
                 if (sync.applied) {
                     RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                 }
@@ -518,7 +523,9 @@ internal fun ProviderModelsTab(
             scope.launch {
                 isMutatingModel = true
                 try {
-                    val sync = ModelRepository.syncRemoteCatalog(pending.catalog, adopted)
+                    val sync = withTimeoutOrNull(30_000L) {
+                        ModelRepository.syncRemoteCatalog(pending.catalog, adopted)
+                    } ?: throw IllegalStateException("导入模型超时，请重试")
                     if (sync.applied) {
                         RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
                     }

@@ -58,6 +58,7 @@ import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.formatCompactTokenCount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -69,6 +70,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private const val SAVE_TIMEOUT_MS = 20_000L
+private const val SYNC_TIMEOUT_MS = 5_000L
 
 private val editableReasoningEfforts = listOf(
     ReasoningEffort.OFF,
@@ -90,7 +94,8 @@ internal fun ProviderModelEditScreen(
     var deleted by remember(providerId, modelId) { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
+        // 初始化失败只影响默认配置补齐，不能让添加模型页面闪退。
+        runCatching { RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance) }
     }
 
     val isNew = modelId.isNullOrBlank()
@@ -99,22 +104,30 @@ internal fun ProviderModelEditScreen(
     )
 
     val loadedProviders = providers
+    val provider = remember(loadedProviders, providerId) {
+        loadedProviders?.firstOrNull { it.id == providerId }
+    }
+    val existingModel = remember(provider, modelId) {
+        modelId?.let { id -> provider?.models?.firstOrNull { it.id == id } }
+    }
+    val missingText = stringResource(
+        if (provider == null) R.string.ui_provider_does_not_exist_83cee6 else R.string.provider_i18n_model_not_found,
+    )
+    val defaultDisplayName = stringResource(R.string.page_custom_model_25be0f)
+    val initialModel = remember(provider?.id, existingModel?.id, isNew, defaultDisplayName) {
+        existingModel ?: Model(
+            id = "",
+            modelId = "",
+            displayName = defaultDisplayName,
+        )
+    }
+
     if (loadedProviders == null || deleted) {
         ScaffoldPage(title = pageTitle, onBack = onBack) {}
         return
     }
 
-    val provider = remember(loadedProviders, providerId) {
-        loadedProviders.firstOrNull { it.id == providerId }
-    }
-    val existingModel = remember(provider, modelId) {
-        modelId?.let { id -> provider?.models?.firstOrNull { it.id == id } }
-    }
-
     if (provider == null || (!isNew && existingModel == null)) {
-        val missingText = stringResource(
-            if (provider == null) R.string.ui_provider_does_not_exist_83cee6 else R.string.provider_i18n_model_not_found,
-        )
         ScaffoldPage(title = pageTitle, onBack = onBack) {
             item(key = "missing_model") {
                 Column(
@@ -140,14 +153,6 @@ internal fun ProviderModelEditScreen(
         return
     }
 
-    val defaultDisplayName = stringResource(R.string.page_custom_model_25be0f)
-    val initialModel = remember(provider.id, existingModel?.id, isNew, defaultDisplayName) {
-        existingModel ?: Model(
-            id = "",
-            modelId = "",
-            displayName = defaultDisplayName,
-        )
-    }
     ProviderModelEditContent(
         provider = provider,
         initialModel = initialModel,
@@ -348,8 +353,14 @@ private fun ProviderModelEditContent(
             scope.launch {
                 isSaving = true
                 try {
-                    val saved = ModelRepository.saveModel(provider.id, buildUpdatedModel())
-                    RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                    val saved = withTimeoutOrNull(SAVE_TIMEOUT_MS) {
+                        ModelRepository.saveModel(provider.id, buildUpdatedModel())
+                    } ?: throw IllegalStateException("保存超时，请重试")
+                    withTimeoutOrNull(SYNC_TIMEOUT_MS) {
+                        runCatching {
+                            RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                        }
+                    }
                     Toast.makeText(
                         context,
                         resources.getString(R.string.provider_model_saved, saved.displayName),
@@ -376,8 +387,14 @@ private fun ProviderModelEditContent(
             scope.launch {
                 isSaving = true
                 try {
-                    ModelRepository.deleteModel(provider.id, initialModel.id)
-                    RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                    withTimeoutOrNull(SAVE_TIMEOUT_MS) {
+                        ModelRepository.deleteModel(provider.id, initialModel.id)
+                    } ?: throw IllegalStateException("删除超时，请重试")
+                    withTimeoutOrNull(SYNC_TIMEOUT_MS) {
+                        runCatching {
+                            RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
+                        }
+                    }
                     showDeleteDialog = false
                     Toast.makeText(
                         context,

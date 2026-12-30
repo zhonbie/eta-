@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -44,13 +45,18 @@ import io.github.mangi.eta.data.repository.ProviderCredentialRepository
 
 internal object RemoteModelFetcher {
     private const val MAX_CATALOG_BYTES = 4 * 1024 * 1024L
+    private const val FETCH_CATALOG_TIMEOUT_MS = 60_000L
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun fetch(provider: ProviderSetting): Result<List<Model>> =
         fetchCatalog(provider).map(RemoteModelCatalog::models)
 
     suspend fun fetchCatalog(provider: ProviderSetting): Result<RemoteModelCatalog> =
-        fetchCatalog(provider, AgentHttpClient.client, StoredCredentials)
+        withTimeoutOrNull(FETCH_CATALOG_TIMEOUT_MS) {
+            fetchCatalog(provider, AgentHttpClient.client, StoredCredentials)
+        } ?: Result.failure(
+            IllegalStateException("拉取模型超时，请检查网络或服务商地址后重试"),
+        )
 
     suspend fun testVertexConnection(
         provider: GeminiProviderSetting,

@@ -65,6 +65,7 @@ internal object Prefs {
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
         const val AGENT_CHAT_PERMISSION_MODE = "agent_chat_permission_mode"
         const val AGENT_CUSTOM_EXECUTION_PROMPT = "agent_custom_execution_prompt"
+        const val AGENT_FAVORITE_MODELS = "agent_favorite_models"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -489,6 +490,28 @@ internal object Prefs {
         return runCatching {
             local.edit().putString(Keys.AGENT_CUSTOM_EXECUTION_PROMPT, normalized).commit()
         }.getOrDefault(false)
+    }
+
+    /** 收藏模型键：服务商 id 与模型记录 id 组合，避免不同服务商同名模型串收藏。 */
+    fun favoriteModelKey(providerId: String, modelId: String): String = "$providerId:$modelId"
+
+    fun favoriteModelKeys(): Set<String> {
+        val local = localAgent ?: return emptySet()
+        return runCatching {
+            local.getStringSet(Keys.AGENT_FAVORITE_MODELS, emptySet())?.toSet().orEmpty()
+        }.getOrDefault(emptySet())
+    }
+
+    /** 切换收藏并返回最新集合；写入失败时返回切换前的集合，界面不假装成功。 */
+    fun toggleFavoriteModel(providerId: String, modelId: String): Set<String> {
+        val local = localAgent ?: return emptySet()
+        val current = favoriteModelKeys()
+        val key = favoriteModelKey(providerId, modelId)
+        val next = if (key in current) current - key else current + key
+        val saved = runCatching {
+            local.edit().putStringSet(Keys.AGENT_FAVORITE_MODELS, next).commit()
+        }.getOrDefault(false)
+        return if (saved) next else current
     }
 
     /**
