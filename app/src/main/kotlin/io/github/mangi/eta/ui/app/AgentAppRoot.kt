@@ -1980,6 +1980,8 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     is AppRoute.ScheduledTaskDetail,
     is AppRoute.ScheduledTaskEditor,
     AppRoute.Subagents,
+    AppRoute.Spaces,
+    is AppRoute.SpaceDetail,
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,
