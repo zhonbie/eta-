@@ -30,6 +30,9 @@ internal object Prefs {
     /** 远程配置组名，UI 写入与 Hook 读取必须一致。 */
     const val GROUP = "eta_prefs"
 
+    /** 自定义执行提示词长度上限；超限时截断而非拒绝保存。 */
+    const val CUSTOM_EXECUTION_PROMPT_MAX_CHARS = 4000
+
     private const val LOCAL_AGENT_GROUP = "eta_agent_preferences"
 
     /** 所有功能开关 key。默认值按功能风险独立定义。 */
@@ -60,6 +63,7 @@ internal object Prefs {
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
         const val AGENT_CHAT_PERMISSION_MODE = "agent_chat_permission_mode"
+        const val AGENT_CUSTOM_EXECUTION_PROMPT = "agent_custom_execution_prompt"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -461,6 +465,28 @@ internal object Prefs {
         val local = localAgent ?: return false
         return runCatching {
             local.edit().putString(Keys.AGENT_CHAT_PERMISSION_MODE, mode.persistedValue).commit()
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 用户自定义执行提示词；仅保存在本地 Agent 配置中，默认空串表示不注入。
+     * 读取时统一裁剪首尾空白并按 [CUSTOM_EXECUTION_PROMPT_MAX_CHARS] 截断，兼容历史超长值。
+     */
+    fun customExecutionPrompt(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): String {
+        val raw = runCatching {
+            preferences?.getString(Keys.AGENT_CUSTOM_EXECUTION_PROMPT, null)
+        }.getOrNull().orEmpty()
+        return raw.trim().take(CUSTOM_EXECUTION_PROMPT_MAX_CHARS)
+    }
+
+    /** 写入自定义执行提示词到本地 Agent 配置；传入空串等价于清空并停止注入。 */
+    fun setCustomExecutionPrompt(text: String): Boolean {
+        val local = localAgent ?: return false
+        val normalized = text.trim().take(CUSTOM_EXECUTION_PROMPT_MAX_CHARS)
+        return runCatching {
+            local.edit().putString(Keys.AGENT_CUSTOM_EXECUTION_PROMPT, normalized).commit()
         }.getOrDefault(false)
     }
 

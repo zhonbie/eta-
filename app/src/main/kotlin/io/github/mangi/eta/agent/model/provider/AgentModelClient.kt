@@ -187,6 +187,7 @@ internal object AgentModelClient {
             extraSystemContext = extraSystemContext,
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
+            customExecutionPrompt = Prefs.customExecutionPrompt(),
         )
         val messages = buildList {
             addAll(initialSystemMessages)
@@ -243,6 +244,7 @@ internal object AgentModelClient {
                     extraSystemContext,
                     deviceProfile = deviceProfile,
                     visibleToolNames = visibleNames,
+                    customExecutionPrompt = Prefs.customExecutionPrompt(),
                 )
                 for (index in systemMessages.indices) {
                     if (index < systemCount) messages[index] = systemMessages[index]

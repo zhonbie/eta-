@@ -206,7 +206,7 @@ internal fun ConversationPaneTopBar(
     val fallbackBandBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to containerColor,
-            0.8f to containerColor.copy(alpha = 0.94f),
+            0.8f to containerColor.copy(alpha = containerColor.alpha * 0.94f),
             1.0f to Color.Transparent,
         )
     }
@@ -446,7 +446,7 @@ internal fun ConversationPaneBottomDock(
     val fallbackBandBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.2f to containerColor.copy(alpha = 0.94f),
+            0.2f to containerColor.copy(alpha = containerColor.alpha * 0.94f),
             1.0f to containerColor,
         )
     }

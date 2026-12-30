@@ -3,9 +3,11 @@ package io.github.mangi.eta.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,14 +21,18 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val TAG = "ChatBackgroundImage"
 private const val CHAT_BACKGROUND_DIR = "chat_background"
 private const val CHAT_BACKGROUND_FILE = "chat_background_image"
 
 // 背景图全屏 Crop 显示，长边降采样到约 1440px 足够清晰，又避免原图常驻内存。
 private const val CHAT_BACKGROUND_TARGET_LONG_EDGE_PX = 1440
+// 导入校验阶段只需小尺寸解码确认可读，避免大图一次性占满内存。
+private const val VALIDATION_LONG_EDGE_PX = 256
 
 private fun chatBackgroundFile(context: Context): File =
     File(File(context.filesDir, CHAT_BACKGROUND_DIR), CHAT_BACKGROUND_FILE)
@@ -45,9 +51,8 @@ internal suspend fun importChatBackgroundImage(context: Context, uri: Uri): Stri
             input.use { stream ->
                 temp.outputStream().use { output -> stream.copyTo(output) }
             }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(temp.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
+            if (temp.length() <= 0L) return@runCatching false
+            if (!isDecodableImageFile(temp)) return@runCatching false
             if (temp.renameTo(target)) {
                 true
             } else {
@@ -55,10 +60,45 @@ internal suspend fun importChatBackgroundImage(context: Context, uri: Uri): Stri
                 temp.delete()
                 true
             }
-        }.getOrDefault(false)
+        }.getOrElse { error ->
+            Log.w(TAG, "importChatBackgroundImage failed for $uri", error)
+            false
+        }
         if (!imported) temp.delete()
         if (imported) target.absolutePath else null
     }
+
+/**
+ * 校验文件是否为可解码图片：先走 BitmapFactory 只读 bounds，失败再用 ImageDecoder
+ * 以小尺寸软件解码兜底（minSdk 34，API 28+ 可用）。任何异常都记日志并视为失败。
+ */
+private fun isDecodableImageFile(file: File): Boolean {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }
+        .onFailure { Log.w(TAG, "BitmapFactory bounds failed: ${file.absolutePath}", it) }
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) return true
+    return runCatching {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val width = info.size.width
+            val height = info.size.height
+            val longEdge = maxOf(width, height)
+            if (width > 0 && height > 0 && longEdge > VALIDATION_LONG_EDGE_PX) {
+                val scale = VALIDATION_LONG_EDGE_PX.toFloat() / longEdge
+                decoder.setTargetSize(
+                    (width * scale).roundToInt().coerceAtLeast(1),
+                    (height * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+        }
+        val valid = bitmap.width > 0 && bitmap.height > 0
+        bitmap.recycle()
+        valid
+    }.getOrElse { error ->
+        Log.w(TAG, "ImageDecoder validation failed: ${file.absolutePath}", error)
+        false
+    }
+}
 
 /** 删除已保存的全局背景图文件；设置中的路径由调用方一并置 null。 */
 internal suspend fun clearChatBackgroundImage(context: Context) {
@@ -94,20 +134,61 @@ private fun decodeChatBackgroundBitmap(path: String): Bitmap? = runCatching {
     val file = File(path)
     if (!file.isFile) return@runCatching null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >=
-        CHAT_BACKGROUND_TARGET_LONG_EDGE_PX
-    ) {
-        sample *= 2
+    runCatching { BitmapFactory.decodeFile(path, bounds) }
+        .onFailure { Log.w(TAG, "BitmapFactory bounds failed while decoding: $path", it) }
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >=
+            CHAT_BACKGROUND_TARGET_LONG_EDGE_PX
+        ) {
+            sample *= 2
+        }
+        val bitmap = runCatching {
+            BitmapFactory.decodeFile(
+                path,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        }.onFailure { Log.w(TAG, "BitmapFactory.decodeFile threw: $path", it) }.getOrNull()
+        if (bitmap != null) {
+            return@runCatching applyExifOrientation(file, bitmap)
+        }
+        Log.w(TAG, "BitmapFactory.decodeFile returned null, falling back to ImageDecoder: $path")
     }
-    val bitmap = BitmapFactory.decodeFile(
-        path,
-        BitmapFactory.Options().apply { inSampleSize = sample },
-    ) ?: return@runCatching null
-    applyExifOrientation(file, bitmap)
-}.getOrNull()
+    decodeWithImageDecoder(file)
+}.getOrElse { error ->
+    Log.w(TAG, "decodeChatBackgroundBitmap failed: $path", error)
+    null
+}
+
+/**
+ * BitmapFactory 解不出来的图（部分 HEIF/WebP、非标准 JPEG 等）改用 ImageDecoder 兜底。
+ * ImageDecoder 自带 EXIF 方向处理，无需再 applyExifOrientation；按长边 1440 目标尺寸降采样。
+ */
+private fun decodeWithImageDecoder(file: File): Bitmap? = runCatching {
+    val source = ImageDecoder.createSource(file)
+    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val width = info.size.width
+        val height = info.size.height
+        val longEdge = maxOf(width, height)
+        if (width > 0 && height > 0 && longEdge > CHAT_BACKGROUND_TARGET_LONG_EDGE_PX) {
+            val scale = CHAT_BACKGROUND_TARGET_LONG_EDGE_PX.toFloat() / longEdge
+            decoder.setTargetSize(
+                (width * scale).roundToInt().coerceAtLeast(1),
+                (height * scale).roundToInt().coerceAtLeast(1),
+            )
+        }
+    }
+    if (bitmap.width <= 0 || bitmap.height <= 0) {
+        bitmap.recycle()
+        null
+    } else {
+        bitmap
+    }
+}.getOrElse { error ->
+    Log.w(TAG, "ImageDecoder decode failed: ${file.absolutePath}", error)
+    null
+}
 
 /** 相册照片常带 EXIF 方向标记，BitmapFactory 不处理会横置显示，这里按标记摆正。 */
 private fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {

@@ -1662,9 +1662,9 @@ internal fun AgentChatBottomBar(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
                             // 有背景图时底部渐变只留薄层承接输入胶囊，不再整带实色盖图。
-                            0.26f to surface.copy(alpha = if (hasBackgroundImage) 0.30f else 0.86f),
-                            0.55f to surface.copy(alpha = if (hasBackgroundImage) 0.38f else 0.98f),
-                            1.0f to if (hasBackgroundImage) surface.copy(alpha = 0.45f) else surface,
+                            0.26f to surface.copy(alpha = if (hasBackgroundImage) 0.10f else 0.86f),
+                            0.55f to surface.copy(alpha = if (hasBackgroundImage) 0.16f else 0.98f),
+                            1.0f to if (hasBackgroundImage) surface.copy(alpha = 0.24f) else surface,
                         ),
                     ),
             )

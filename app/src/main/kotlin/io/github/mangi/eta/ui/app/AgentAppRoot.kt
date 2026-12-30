@@ -129,6 +129,7 @@ import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.BalanceOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConnectorsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
+import io.github.mangi.eta.ui.screens.settings.CustomExecutionPromptScreen
 import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
@@ -720,6 +721,9 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.Subagents>(swipeDismiss, showTopBarBackButton) {
             SubagentSettingsScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.CustomExecutionPrompt>(swipeDismiss, showTopBarBackButton) {
+            CustomExecutionPromptScreen(onBack = onPop)
         }
         secondaryEntry<AppRoute.ConversationTitleSettings>(swipeDismiss, showTopBarBackButton) {
             ConversationTitleSettingsScreen(onBack = onPop)
@@ -1962,6 +1966,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     is AppRoute.ScheduledTaskDetail,
     is AppRoute.ScheduledTaskEditor,
     AppRoute.Subagents,
+    AppRoute.CustomExecutionPrompt,
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,

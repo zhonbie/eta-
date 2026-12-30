@@ -590,6 +590,12 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Subagents) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
+                ArrowPreference(
+                    title = "自定义执行提示词",
+                    summary = "模型执行任务时追加到系统提示词的补充说明",
+                    onClick = { onNavigate(AppRoute.CustomExecutionPrompt) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.CustomExecutionPrompt),
+                )
             }
         }
 
@@ -930,6 +936,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.McpServers
 
     AppRoute.Subagents -> AppRoute.Subagents
+    AppRoute.CustomExecutionPrompt -> AppRoute.CustomExecutionPrompt
 
     AppRoute.Characters,
     is AppRoute.CharacterDetail,

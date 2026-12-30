@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.settings
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -196,6 +197,12 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     AppearanceSettingsRepository.update { current ->
                         current.copy(chatBackgroundImagePath = path)
                     }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "壁纸导入失败，请换一张图片",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
         }
@@ -395,14 +402,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 ArrowPreference(
                     title = stringResource(R.string.appearance_chat_background),
                     summary = stringResource(
-                        if (appearance.chatBackgroundImagePath != null) {
+                        if (!appearance.chatBackgroundImagePath.isNullOrBlank()) {
                             R.string.appearance_chat_background_set
                         } else {
                             R.string.appearance_chat_background_not_set
                         },
                     ),
                     endActions = {
-                        if (appearance.chatBackgroundImagePath != null) {
+                        if (!appearance.chatBackgroundImagePath.isNullOrBlank()) {
                             Text(
                                 text = stringResource(R.string.appearance_chat_background_clear),
                                 fontSize = MiuixTheme.textStyles.body2.fontSize,
