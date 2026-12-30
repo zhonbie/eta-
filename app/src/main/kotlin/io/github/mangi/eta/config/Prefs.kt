@@ -6,6 +6,7 @@ import android.os.SystemClock
 import io.github.libxposed.service.XposedService
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentGitHubToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
@@ -492,11 +493,14 @@ internal object Prefs {
 
     /**
      * 「工作区内修改」档位禁用的工具：操作设备界面（GUI 手势/输入）、系统设置与设备状态、
-     * 启动/打开应用、手机硬件写操作、闹钟/音量/媒体等设备动作，以及从 GitHub 安装技能。
+     * 启动/打开应用、手机硬件写操作、闹钟/音量/媒体等设备动作、从 GitHub 安装技能，
+     * 以及 GitHub 连接器的写工具（改的是远程仓库，超出本机工作区范围，归受限类；
+     * GitHub 只读工具保留）。只查看档本就禁用全部工具，写工具仅完全访问档可用。
      * 文件、终端、浏览、搜索与各类读取工具保留。终端本身仍可达工作区之外，此为近似映射。
      */
     val WORKSPACE_BLOCKED_TOOL_NAMES: Set<String> = buildSet {
         addAll(AgentPhoneToolCatalog.entries.filter { it.write }.map { it.name })
+        addAll(AgentGitHubToolCatalog.writeNames)
         addAll(
             listOf(
                 // 系统设置与设备状态

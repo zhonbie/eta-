@@ -590,6 +590,21 @@ class ConversationPanePanelTest {
 
             val beforeFirstY = rowTopY("第一条对话")
             val beforeSecondY = rowTopY("第二条对话")
+            val selectAllLabel = activity.getString(R.string.conversation_select_all)
+
+            // 顶栏「多选」按钮可直接进入多选（不预勾），取消后恢复正常列表
+            clickByLabel(activity, activity.getString(R.string.action_multi_select))
+            repeat(10) { pumpFrames(activity, frameClock) }
+            assertTrue(
+                "Top-bar multi-select button should enter selection mode",
+                collectAllTexts(activity).any { it == selectAllLabel },
+            )
+            clickByLabel(activity, activity.getString(R.string.action_cancel))
+            repeat(12) { pumpFrames(activity, frameClock) }
+            assertFalse(
+                "Cancel should exit selection mode entered from top bar",
+                collectAllTexts(activity).any { it == selectAllLabel },
+            )
 
             // 通过选中行的「更多」菜单进入多选模式
             clickByLabel(activity, activity.getString(R.string.action_more))
@@ -597,7 +612,6 @@ class ConversationPanePanelTest {
             clickByLabel(activity, activity.getString(R.string.action_multi_select))
             repeat(10) { pumpFrames(activity, frameClock) }
 
-            val selectAllLabel = activity.getString(R.string.conversation_select_all)
             assertTrue("Expected select all action in multi-select mode", collectAllTexts(activity).any { it == selectAllLabel })
             assertEquals("Row 1 Y must stay invariant entering selection", beforeFirstY, rowTopY("第一条对话"), 0.01f)
             assertEquals("Row 2 Y must stay invariant entering selection", beforeSecondY, rowTopY("第二条对话"), 0.01f)

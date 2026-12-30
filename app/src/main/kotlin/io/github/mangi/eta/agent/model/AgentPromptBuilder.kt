@@ -90,6 +90,8 @@ internal object AgentPromptBuilder {
     private val GITHUB_CONNECTOR_TOOL_NAMES = setOf(
         "github_search_repositories", "github_list_my_repositories", "github_search_code",
         "github_read_file", "github_list_tree", "github_list_issues", "github_get_issue",
+        "github_write_file", "github_delete_file", "github_create_branch",
+        "github_create_issue", "github_comment_issue", "github_close_issue",
     )
 
     /**
@@ -315,7 +317,7 @@ internal object AgentPromptBuilder {
                 }
             }
             if (hasGitHubConnectorTools) {
-                appendLine("${step++}. GitHub 仓库（用户已连接账号）→ github_* 只读工具检索仓库/代码、读文件、看 Issue；它们不能提交或推送，改代码需求如实说明需用户另行处理。")
+                appendLine("${step++}. GitHub 仓库（用户已连接账号）→ github_* 工具检索仓库/代码、读文件、看 Issue；写工具可创建/更新/删除文件、建分支、建/评/关 Issue（仅完全访问档宣告）。写之前核对仓库、分支与路径并先读现有内容，删除文件与关闭 Issue 须用户明确要求；没有删仓库/改仓库设置的操作，不要承诺。")
             }
             if (hasTerminalTools) {
                 appendLine("${step++}. 宿主排查、文件读写、代码/脚本、Git 与 APK 分析 → 终端与文件工具。")

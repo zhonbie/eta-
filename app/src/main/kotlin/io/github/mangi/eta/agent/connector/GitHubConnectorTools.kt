@@ -7,8 +7,10 @@ import io.github.mangi.eta.agent.tool.requiredText
 import java.io.IOException
 import java.util.Base64
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,11 +18,14 @@ import org.json.JSONObject
 internal class GitHubApiException(
     val code: String,
     message: String,
+    /** GitHub 返回的 HTTP 状态码；网络层失败时为 null。 */
+    val httpStatus: Int? = null,
 ) : Exception(message)
 
 /**
- * GitHub REST API 只读客户端：所有请求都是 GET，结构上不存在写操作，
- * 避免误改用户仓库。Token 以 Bearer 方式只发往 api.github.com。
+ * GitHub REST API 客户端：读工具走 GET，写工具（建/改/删文件、建分支、Issue）
+ * 走 PUT/POST/PATCH/DELETE。刻意不提供删仓库、改仓库设置等高危端点。
+ * Token 以 Bearer 方式只发往 api.github.com，永不写入日志与提交内容。
  */
 internal class GitHubApiClient(
     private val token: String,
@@ -29,14 +34,27 @@ internal class GitHubApiClient(
 ) {
 
     /** GET 并解析 JSON；失败抛 [GitHubApiException]（中文原因）。 */
-    fun get(pathSegments: List<String>, query: Map<String, String> = emptyMap()): Any {
+    fun get(pathSegments: List<String>, query: Map<String, String> = emptyMap()): Any =
+        request("GET", pathSegments, query)
+
+    /**
+     * 发起请求并解析 JSON 响应；[jsonBody] 为写操作的 JSON 请求体（GET 传 null）。
+     * 失败抛 [GitHubApiException]，携带 HTTP 状态码与 GitHub 返回的原因。
+     */
+    fun request(
+        method: String,
+        pathSegments: List<String>,
+        query: Map<String, String> = emptyMap(),
+        jsonBody: JSONObject? = null,
+    ): Any {
         val url = baseUrl.toHttpUrl().newBuilder().apply {
             pathSegments.forEach { addPathSegment(it) }
             query.forEach { (name, value) -> addQueryParameter(name, value) }
         }.build()
+        val body = jsonBody?.toString()?.toRequestBody(JSON_MEDIA_TYPE)
         val request = Request.Builder()
             .url(url)
-            .get()
+            .method(method, body)
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
@@ -50,19 +68,29 @@ internal class GitHubApiClient(
                 "连接 GitHub 失败（网络异常：${failure.message ?: "未知"}），请检查网络后重试",
             )
         }
-        response.use {
-            val body = readBounded(it.body?.byteStream(), MAX_RESPONSE_BYTES)
-            if (!it.isSuccessful) {
+        response.use { httpResponse ->
+            val responseBody = readBounded(httpResponse.body?.byteStream(), MAX_RESPONSE_BYTES)
+            if (!httpResponse.isSuccessful) {
                 throw GitHubApiException(
-                    code = errorCode(it.code, it.header("X-RateLimit-Remaining")),
-                    message = errorMessage(it.code, it.header("X-RateLimit-Remaining"), body),
+                    code = errorCode(httpResponse.code, httpResponse.header("X-RateLimit-Remaining")),
+                    message = errorMessage(
+                        httpResponse.code,
+                        httpResponse.header("X-RateLimit-Remaining"),
+                        responseBody,
+                    ),
+                    httpStatus = httpResponse.code,
                 )
             }
-            val text = body.toString(Charsets.UTF_8)
+            val text = responseBody.toString(Charsets.UTF_8)
+            if (text.isBlank()) return JSONObject()
             return runCatching {
                 if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
             }.getOrElse {
-                throw GitHubApiException("GITHUB_BAD_RESPONSE", "GitHub 返回了无法解析的数据，请稍后重试")
+                throw GitHubApiException(
+                    "GITHUB_BAD_RESPONSE",
+                    "GitHub 返回了无法解析的数据，请稍后重试",
+                    httpStatus = httpResponse.code,
+                )
             }
         }
     }
@@ -98,39 +126,61 @@ internal class GitHubApiClient(
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun errorCode(status: Int, rateLimitRemaining: String?): String = when {
             status == 401 -> "GITHUB_UNAUTHORIZED"
             status == 403 && rateLimitRemaining == "0" -> "GITHUB_RATE_LIMITED"
             status == 403 -> "GITHUB_FORBIDDEN"
             status == 404 -> "GITHUB_NOT_FOUND"
+            status == 409 -> "GITHUB_CONFLICT"
             status == 422 -> "GITHUB_INVALID_QUERY"
             status >= 500 -> "GITHUB_SERVER_ERROR"
             else -> "GITHUB_HTTP_$status"
         }
 
         fun errorMessage(status: Int, rateLimitRemaining: String?, body: ByteArray): String {
-            val detail = runCatching {
-                JSONObject(body.toString(Charsets.UTF_8)).optString("message")
-            }.getOrDefault("").take(200)
+            val payload = runCatching { JSONObject(body.toString(Charsets.UTF_8)) }.getOrNull()
+            val detail = payload?.optString("message").orEmpty().take(200)
+            // 写操作校验失败时 GitHub 在 errors 数组里给出字段级原因，一并透传给智能体。
+            val fieldErrors = payload?.optJSONArray("errors")?.let { errors ->
+                (0 until errors.length()).mapNotNull { index ->
+                    val error = errors.optJSONObject(index) ?: return@mapNotNull null
+                    listOf(
+                        error.optString("resource"),
+                        error.optString("field"),
+                        error.optString("code"),
+                        error.optString("message"),
+                    ).filter { it.isNotBlank() }.joinToString(" ").ifBlank { null }
+                }.joinToString("；").take(300)
+            }.orEmpty()
             val base = when {
                 status == 401 -> "GitHub Token 无效或已过期，请到「设置 → 扩展 → 连接器与插件」重新填写"
                 status == 403 && rateLimitRemaining == "0" ->
                     "GitHub API 调用次数已达上限（限流），请稍后再试"
-                status == 403 -> "GitHub 拒绝访问：Token 权限不足或该资源不允许当前 Token 读取"
+                status == 403 ->
+                    "GitHub 拒绝访问（HTTP 403）：Token 权限不足。写操作需要 Fine-grained Token 对该仓库的 " +
+                        "Contents / Issues 为 Read and write，只读 Token 只能读不能写"
                 status == 404 -> "未找到该仓库/文件/Issue，或当前 Token 无权访问（私有仓库需 Token 授权该仓库）"
-                status == 422 -> "GitHub 查询参数不合法，请调整检索条件后重试"
+                status == 409 ->
+                    "GitHub 冲突（HTTP 409）：文件已被他人修改（sha 不匹配）或分支状态冲突，" +
+                        "请先用 github_read_file 重新读取最新内容再重试"
+                status == 422 -> "GitHub 校验不通过（HTTP 422）：参数不合法，或目标已存在/不存在"
                 status >= 500 -> "GitHub 服务暂时异常（HTTP $status），请稍后重试"
                 else -> "GitHub 请求失败（HTTP $status）"
             }
-            return if (detail.isBlank()) base else "$base（GitHub：$detail）"
+            val suffix = listOf(detail, fieldErrors).filter { it.isNotBlank() }
+                .joinToString("；")
+            return if (suffix.isBlank()) base else "$base（GitHub：$suffix）"
         }
     }
 }
 
 /**
- * GitHub 连接器智能体工具执行器（只读）：检索仓库/代码、列我的仓库、
- * 读文件与目录树、看 Issue。未启用或未填 Token 时返回中文引导，不发请求。
+ * GitHub 连接器智能体工具执行器：检索仓库/代码、列我的仓库、读文件与目录树、
+ * 看 Issue，以及写操作（建/改/删文件、建分支、建/评/关 Issue）。
+ * 未启用或未填 Token 时返回中文引导，不发请求；写工具的权限档位拦截在
+ * 执行入口（Prefs.isToolEnabled）完成，本类不重复判断。
  */
 internal class GitHubConnectorTools(
     private val context: Context,
@@ -161,11 +211,17 @@ internal class GitHubConnectorTools(
                 "github_list_tree" -> listTree(client, args)
                 "github_list_issues" -> listIssues(client, args)
                 "github_get_issue" -> getIssue(client, args)
+                "github_write_file" -> writeFile(client, args)
+                "github_delete_file" -> deleteFile(client, args)
+                "github_create_branch" -> createBranch(client, args)
+                "github_create_issue" -> createIssue(client, args)
+                "github_comment_issue" -> commentIssue(client, args)
+                "github_close_issue" -> closeIssue(client, args)
                 else -> return errorResult("UNKNOWN_TOOL", "未知 GitHub 工具：$name")
             }
             result.put("ok", true).toString()
         } catch (failure: GitHubApiException) {
-            errorResult(failure.code, failure.message ?: "GitHub 请求失败")
+            errorResult(failure.code, failure.message ?: "GitHub 请求失败", failure.httpStatus)
         } catch (failure: InvalidToolArgumentException) {
             throw failure
         } catch (failure: Exception) {
@@ -350,6 +406,256 @@ internal class GitHubConnectorTools(
         return result
     }
 
+    // ---------- 写操作（受权限档位拦截：仅完全访问档可达，见 Prefs） ----------
+
+    /**
+     * 创建或更新文件：文件已存在时必须带其当前 blob sha（乐观锁校验，
+     * 期间被他人改动会返回 409 而不是覆盖）。未传 sha 时先读取现有文件自动补齐；
+     * 传了 sha 则原样使用，让调用方能做严格的并发校验。
+     */
+    private fun writeFile(client: GitHubApiClient, args: JSONObject): JSONObject {
+        val (owner, repo) = ownerRepo(args)
+        val path = args.requiredText("path").trim().trim('/')
+        if (path.isBlank()) throw InvalidToolArgumentException("path 不能为空")
+        val segments = validatedPathSegments(path)
+        val content = args.requiredText("content")
+        if (content.length > MAX_WRITE_CONTENT_CHARS) {
+            throw InvalidToolArgumentException(
+                "content 过长（${content.length} 字，上限 $MAX_WRITE_CONTENT_CHARS 字），请拆分后分次写入",
+            )
+        }
+        val message = args.optString("message").trim()
+            .ifBlank { "Update $path via 白泽" }
+        val branch = validatedBranch(args.optString("branch"))
+        val providedSha = args.optString("sha").trim()
+        val existingSha = providedSha.ifBlank {
+            fetchExistingFileSha(client, owner, repo, segments, branch).orEmpty()
+        }
+        val body = JSONObject()
+            .put("message", message)
+            .put(
+                "content",
+                Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8)),
+            )
+        if (branch.isNotBlank()) body.put("branch", branch)
+        if (existingSha.isNotBlank()) body.put("sha", existingSha)
+        val payload = client.request(
+            "PUT",
+            listOf("repos", owner, repo, "contents") + segments,
+            jsonBody = body,
+        ) as JSONObject
+        val commit = payload.optJSONObject("commit")
+        val written = payload.optJSONObject("content")
+        return JSONObject()
+            .put("repository", "$owner/$repo")
+            .put("path", path)
+            .put("branch", branch.ifBlank { "默认分支" })
+            .put("action", if (existingSha.isBlank()) "created" else "updated")
+            .put("commit_sha", commit?.optString("sha").orEmpty())
+            .put("commit_html_url", commit?.optString("html_url").orEmpty())
+            .put("content_sha", written?.optString("sha").orEmpty())
+            .put("html_url", written?.optString("html_url").orEmpty())
+    }
+
+    /** 删除文件：与更新一样需要当前 blob sha 校验，未传时自动读取补齐。 */
+    private fun deleteFile(client: GitHubApiClient, args: JSONObject): JSONObject {
+        val (owner, repo) = ownerRepo(args)
+        val path = args.requiredText("path").trim().trim('/')
+        if (path.isBlank()) throw InvalidToolArgumentException("path 不能为空")
+        val segments = validatedPathSegments(path)
+        val message = args.optString("message").trim()
+            .ifBlank { "Delete $path via 白泽" }
+        val branch = validatedBranch(args.optString("branch"))
+        val sha = args.optString("sha").trim().ifBlank {
+            fetchExistingFileSha(client, owner, repo, segments, branch).orEmpty()
+        }
+        if (sha.isBlank()) {
+            throw GitHubApiException(
+                "GITHUB_NOT_FOUND",
+                "文件 $path 不存在（或不在分支 ${branch.ifBlank { "默认分支" }} 上），无需删除",
+                httpStatus = 404,
+            )
+        }
+        val body = JSONObject().put("message", message).put("sha", sha)
+        if (branch.isNotBlank()) body.put("branch", branch)
+        val payload = client.request(
+            "DELETE",
+            listOf("repos", owner, repo, "contents") + segments,
+            jsonBody = body,
+        ) as JSONObject
+        val commit = payload.optJSONObject("commit")
+        return JSONObject()
+            .put("repository", "$owner/$repo")
+            .put("path", path)
+            .put("branch", branch.ifBlank { "默认分支" })
+            .put("action", "deleted")
+            .put("commit_sha", commit?.optString("sha").orEmpty())
+            .put("commit_html_url", commit?.optString("html_url").orEmpty())
+    }
+
+    /** 从已有分支（默认默认分支）或提交 SHA 创建新分支。 */
+    private fun createBranch(client: GitHubApiClient, args: JSONObject): JSONObject {
+        val (owner, repo) = ownerRepo(args)
+        val branch = validatedBranch(args.requiredText("branch"))
+        if (branch.isBlank()) throw InvalidToolArgumentException("branch 不能为空")
+        var fromRef = args.optString("from_ref").trim()
+        val sha = if (COMMIT_SHA_PATTERN.matches(fromRef)) {
+            fromRef
+        } else {
+            if (fromRef.isBlank()) {
+                val repository = client.get(listOf("repos", owner, repo)) as JSONObject
+                fromRef = repository.optString("default_branch").ifBlank { "HEAD" }
+            }
+            validatedBranch(fromRef)
+            val ref = client.get(
+                listOf("repos", owner, repo, "git", "ref", "heads") +
+                    fromRef.split('/').filter { it.isNotEmpty() },
+            ) as JSONObject
+            ref.optJSONObject("object")?.optString("sha").orEmpty().ifBlank {
+                throw GitHubApiException(
+                    "GITHUB_BAD_RESPONSE",
+                    "GitHub 未返回分支 $fromRef 的提交 SHA，无法创建新分支",
+                )
+            }
+        }
+        val payload = client.request(
+            "POST",
+            listOf("repos", owner, repo, "git", "refs"),
+            jsonBody = JSONObject()
+                .put("ref", "refs/heads/$branch")
+                .put("sha", sha),
+        ) as JSONObject
+        return JSONObject()
+            .put("repository", "$owner/$repo")
+            .put("branch", branch)
+            .put("ref", payload.optString("ref").ifBlank { "refs/heads/$branch" })
+            .put("sha", payload.optJSONObject("object")?.optString("sha").orEmpty().ifBlank { sha })
+            .put("from_ref", fromRef)
+    }
+
+    private fun createIssue(client: GitHubApiClient, args: JSONObject): JSONObject {
+        val (owner, repo) = ownerRepo(args)
+        val title = args.requiredText("title").trim()
+        if (title.isBlank()) throw InvalidToolArgumentException("title 不能为空")
+        val body = JSONObject().put("title", title)
+        val issueBody = args.optString("body")
+        if (issueBody.isNotBlank()) body.put("body", issueBody)
+        val labels = args.optJSONArray("labels")
+        if (labels != null && labels.length() > 0) {
+            val cleaned = JSONArray()
+            for (index in 0 until labels.length()) {
+                val label = labels.optString(index).trim()
+                if (label.isNotBlank()) cleaned.put(label)
+            }
+            if (cleaned.length() > 0) body.put("labels", cleaned)
+        }
+        val payload = client.request(
+            "POST",
+            listOf("repos", owner, repo, "issues"),
+            jsonBody = body,
+        ) as JSONObject
+        return shapeIssueSummary(payload).put("repository", "$owner/$repo")
+    }
+
+    private fun commentIssue(client: GitHubApiClient, args: JSONObject): JSONObject {
+        val (owner, repo) = ownerRepo(args)
+        val number = issueNumber(args)
+        val commentBody = args.requiredText("body").trim()
+        if (commentBody.isBlank()) throw InvalidToolArgumentException("body 不能为空")
+        val payload = client.request(
+            "POST",
+            listOf("repos", owner, repo, "issues", number.toString(), "comments"),
+            jsonBody = JSONObject().put("body", commentBody),
+        ) as JSONObject
+        return JSONObject()
+            .put("repository", "$owner/$repo")
+            .put("number", number)
+            .put("comment_id", payload.optLong("id"))
+            .put("user", payload.optJSONObject("user")?.optString("login").orEmpty())
+            .put("created_at", payload.optString("created_at"))
+            .put("html_url", payload.optString("html_url"))
+    }
+
+    /** 关闭 Issue；可选先发一条说明评论，再以 completed / not_planned 原因关闭。 */
+    private fun closeIssue(client: GitHubApiClient, args: JSONObject): JSONObject {
+        val (owner, repo) = ownerRepo(args)
+        val number = issueNumber(args)
+        val stateReason = args.optString("state_reason").trim().lowercase()
+        if (stateReason.isNotBlank() && stateReason !in setOf("completed", "not_planned")) {
+            throw InvalidToolArgumentException("state_reason 只能是 completed 或 not_planned")
+        }
+        val comment = args.optString("comment").trim()
+        if (comment.isNotBlank()) {
+            client.request(
+                "POST",
+                listOf("repos", owner, repo, "issues", number.toString(), "comments"),
+                jsonBody = JSONObject().put("body", comment),
+            )
+        }
+        val body = JSONObject().put("state", "closed")
+        if (stateReason.isNotBlank()) body.put("state_reason", stateReason)
+        val payload = client.request(
+            "PATCH",
+            listOf("repos", owner, repo, "issues", number.toString()),
+            jsonBody = body,
+        ) as JSONObject
+        return shapeIssueSummary(payload).put("repository", "$owner/$repo")
+    }
+
+    private fun issueNumber(args: JSONObject): Int {
+        val number = args.optInt("number", 0)
+        if (number <= 0) throw InvalidToolArgumentException("number 必须是正整数 Issue 编号")
+        return number
+    }
+
+    /**
+     * 读取现有文件的 blob sha；文件不存在返回 null（可新建），
+     * 路径指向目录则报错，避免把目录当文件覆盖/删除。
+     */
+    private fun fetchExistingFileSha(
+        client: GitHubApiClient,
+        owner: String,
+        repo: String,
+        segments: List<String>,
+        branch: String,
+    ): String? {
+        val payload = try {
+            client.get(
+                listOf("repos", owner, repo, "contents") + segments,
+                if (branch.isBlank()) emptyMap() else mapOf("ref" to branch),
+            )
+        } catch (failure: GitHubApiException) {
+            if (failure.httpStatus == 404) return null
+            throw failure
+        }
+        if (payload is JSONArray) {
+            throw InvalidToolArgumentException("path 指向的是目录，不能按文件写入或删除")
+        }
+        val file = payload as? JSONObject
+            ?: throw GitHubApiException("GITHUB_BAD_RESPONSE", "GitHub 返回了无法解析的数据")
+        if (file.optString("type") != "file") {
+            throw InvalidToolArgumentException(
+                "path 不是普通文件（类型 ${file.optString("type")}），不能写入或删除",
+            )
+        }
+        return file.optString("sha").ifBlank { null }
+    }
+
+    /** 分支名校验：拒绝空格与 Git 引用非法字符，空串表示用默认分支。 */
+    private fun validatedBranch(raw: String): String {
+        val branch = raw.trim()
+        if (branch.isBlank()) return ""
+        val invalid = branch.any { it.isWhitespace() || it in "~^:?*[\\" } ||
+            branch.contains("..") || branch.contains("//") ||
+            branch.startsWith("/") || branch.endsWith("/") ||
+            branch.startsWith(".") || branch.endsWith(".") ||
+            branch.endsWith(".lock")
+        if (invalid) {
+            throw InvalidToolArgumentException("分支名不合法：$branch")
+        }
+        return branch
+    }
+
     private fun ownerRepo(args: JSONObject): Pair<String, String> {
         // 允许模型直接传 full_name（owner/repo）或分开传 owner + repo。
         val fullName = args.optString("repository").trim().trim('/')
@@ -382,14 +688,18 @@ internal class GitHubConnectorTools(
         return segments
     }
 
-    private fun errorResult(code: String, message: String): String =
-        JSONObject().put("ok", false).put("code", code).put("message", message).toString()
+    private fun errorResult(code: String, message: String, httpStatus: Int? = null): String =
+        JSONObject().put("ok", false).put("code", code).put("message", message)
+            .apply { if (httpStatus != null) put("http_status", httpStatus) }
+            .toString()
 
     private companion object {
         val NAME_PATTERN = Regex("[A-Za-z0-9_.-]+")
+        val COMMIT_SHA_PATTERN = Regex("[0-9a-fA-F]{40}")
         const val MAX_ISSUE_BODY_CHARS = 8_000
         const val MAX_COMMENT_CHARS = 2_000
         const val MAX_ISSUE_COMMENTS = 20
+        const val MAX_WRITE_CONTENT_CHARS = 200_000
     }
 }
 

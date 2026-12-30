@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
@@ -30,10 +31,15 @@ internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
+    // 防复发：只要设了全局背景图，任何 backdrop 都不许垫实色底，
+    // 否则录制层会整屏盖住背景图（对话变白 bug 的根因层）。
+    val hasBackgroundImage =
+        !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    val effectiveContainerColor = if (hasBackgroundImage) Color.Transparent else containerColor
     // containerColor 变化（例如有背景图时由实色切到透明）必须换新 backdrop，
     // 否则旧 backdrop 里录制的实色底会残留，发送消息等重组时整屏变白/变实色。
-    return key(containerColor) {
-        rememberLayerBackdrop(backgroundColor = containerColor)
+    return key(effectiveContainerColor) {
+        rememberLayerBackdrop(backgroundColor = effectiveContainerColor)
     }
 }
 

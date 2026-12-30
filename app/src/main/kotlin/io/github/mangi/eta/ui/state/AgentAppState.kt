@@ -1931,18 +1931,28 @@ internal class AgentAppState(
             isLoadingConversation = false
             conversationLoadFailed = false
             attachmentController.invalidatePendingOwner()
-            val nextId = conversationsById.keys.firstOrNull()
+            // 当前会话被删后切到最近更新的剩余会话（而非 Map 顺序的第一条）；无剩余则回空状态新对话。
+            val nextId = conversationsById.keys.maxByOrNull { conversationUpdatedAt[it] ?: Long.MIN_VALUE }
             if (nextId != null) {
                 selectedConversationId = nextId
                 homeState = conversationsById.getValue(nextId)
             } else {
                 currentDraftReasoningCustomized = false
+                draftProjectId = null
                 selectedConversationId = null
                 homeState = emptyChatState(defaultReasoningEffort())
             }
             if (nextId != null) selectConversation(nextId) else refreshConversationModel()
         }
-        conversationPaneState = conversationPaneState.copy(selectedConversationId = selectedConversationId)
+        // 仅当前会话被删时才同步项目归属；删其他会话不能打断正在新建的项目内草稿。
+        conversationPaneState = if (wasSelected) {
+            conversationPaneState.copy(
+                selectedConversationId = selectedConversationId,
+                activeProjectId = selectedConversationId?.let { conversationProjectIds[it] },
+            )
+        } else {
+            conversationPaneState.copy(selectedConversationId = selectedConversationId)
+        }
         refreshConversationSummaries()
         persistConversations()
     }

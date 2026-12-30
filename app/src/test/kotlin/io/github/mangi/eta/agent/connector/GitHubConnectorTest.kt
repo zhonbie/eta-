@@ -5,6 +5,7 @@ import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.RootRequirement
+import io.github.mangi.eta.config.Prefs
 import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,6 +32,18 @@ class GitHubConnectorTest {
         ).toolNames()
         assertTrue(enabled.containsAll(AgentGitHubToolCatalog.names))
         assertEquals(enabled.size, enabled.toSet().size)
+    }
+
+    @Test
+    fun githubWriteToolsAreWorkspaceBlockedButReadToolsAreNot() {
+        assertTrue(AgentGitHubToolCatalog.names.containsAll(AgentGitHubToolCatalog.writeNames))
+        assertTrue(AgentGitHubToolCatalog.readNames.none { it in AgentGitHubToolCatalog.writeNames })
+        AgentGitHubToolCatalog.writeNames.forEach { name ->
+            assertTrue("$name must be blocked in workspace mode", Prefs.isWorkspaceBlockedTool(name))
+        }
+        AgentGitHubToolCatalog.readNames.forEach { name ->
+            assertFalse("$name must stay available in workspace mode", Prefs.isWorkspaceBlockedTool(name))
+        }
     }
 
     @Test

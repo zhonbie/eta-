@@ -44,7 +44,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 「连接器与插件」页：把外部服务接给智能体调用。
  *
- * 当前真正接通的是 GitHub（只读：检索仓库/代码、读文件、看 Issue）；
+ * 当前真正接通的是 GitHub（读：检索仓库/代码、读文件、看 Issue；
+ * 写：建/改/删文件、建分支、建/评/关 Issue，写工具仅完全访问档可用）；
  * Pixiv / 小红书 / B站 尚未接入，点开只显示明确说明，不假装可用。
  * .etaplugin 插件包导入同样尚未开放，说明里如实标注。
  * Token 用系统 Keystore 加密保存在本机（复用余额凭据存储），只发往对应服务。
@@ -124,11 +125,11 @@ private fun GitHubConnectorCard() {
     }
 
     val summary = when {
-        enabled && !savedLogin.isNullOrBlank() -> "已启用 · 账号 $savedLogin（只读）"
-        enabled && hasSavedToken -> "已启用（只读）"
+        enabled && !savedLogin.isNullOrBlank() -> "已启用 · 账号 $savedLogin"
+        enabled && hasSavedToken -> "已启用"
         enabled -> "已启用，但还没填 Token"
         hasSavedToken -> "已保存 Token，未启用"
-        else -> "未启用 · 填 Token 后可检索仓库、读代码、看 Issue"
+        else -> "未启用 · 填 Token 后可检索仓库、读代码、改文件、发 Issue"
     }
 
     GlassCard(
@@ -150,7 +151,7 @@ private fun GitHubConnectorCard() {
             ) {
                 SwitchPreference(
                     title = "启用 GitHub 连接器",
-                    summary = "启用后智能体可用 github_* 只读工具；停用后工具立即从目录消失",
+                    summary = "启用后智能体可用 github_* 工具（含写文件/建分支/Issue）；停用后工具立即从目录消失。写工具仅聊天权限「完全访问」档可用",
                     checked = enabled,
                     onCheckedChange = { value ->
                         if (GitHubConnectorStore.setEnabled(value)) {
@@ -181,9 +182,13 @@ private fun GitHubConnectorCard() {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Token 在 GitHub 网页生成：Settings → Developer settings → " +
-                        "Personal access tokens。建议用 Fine-grained token，只勾选要用的仓库，" +
-                        "权限只给 Contents、Issues、Metadata 的 Read-only；这样即使泄露也不能改你的仓库。" +
-                        "本连接器本身也只有只读操作，不会提交或推送。Token 只存本机 Keystore，不要发到聊天里。",
+                        "Personal access tokens → Fine-grained tokens。只勾选要用的仓库，权限这样给：" +
+                        "Contents 选 Read and write（建/改/删文件、建分支）、" +
+                        "Issues 选 Read and write（建/评/关 Issue）、Metadata 保持 Read-only。" +
+                        "若只给 Read-only，智能体只能读不能写，写操作会被 GitHub 以 403 拒绝。" +
+                        "聊天权限「只查看」档禁用全部工具、「工作区内修改」档禁用 GitHub 写工具，" +
+                        "只有「完全访问」档能改仓库；连接器不提供删仓库、改仓库设置等高危操作。" +
+                        "Token 只存本机 Keystore，不要发到聊天里。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -276,7 +281,8 @@ private fun GitHubConnectorCard() {
                                         enabled = true
                                     }
                                     status = "连接成功：账号 $login，已保存并启用。" +
-                                        "现在可以在聊天里让智能体查你的仓库、读代码、看 Issue"
+                                        "现在可以在聊天里让智能体查你的仓库、读代码、改文件、发 Issue" +
+                                        "（改文件等写操作需聊天权限切到「完全访问」）"
                                     Toast.makeText(
                                         appContext,
                                         "GitHub 已连接：$login",

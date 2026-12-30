@@ -84,6 +84,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.MoveFile
+import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
 import top.yukonga.miuix.kmp.icon.symbol.NewMessage
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
@@ -202,6 +203,9 @@ internal fun ConversationPaneTopBar(
     allSelected: Boolean = false,
     onCancelSelection: () -> Unit = {},
     onToggleSelectAll: () -> Unit = {},
+    // 顶栏显式「多选」入口：有可删会话时才显示，避免用户只能靠长按菜单发现批量删除。
+    showMultiSelectEntry: Boolean = false,
+    onEnterSelectionMode: () -> Unit = {},
 ) {
     val fallbackBandBrush = remember(containerColor) {
         Brush.verticalGradient(
@@ -249,6 +253,13 @@ internal fun ConversationPaneTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     PaneBrandHeader(modifier = Modifier.weight(1f))
+                    if (showMultiSelectEntry) {
+                        PaneMultiSelectButton(
+                            backdrop = backdrop,
+                            onClick = { if (!selectionMode) onEnterSelectionMode() },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     PaneNewChatButton(
                         backdrop = backdrop,
                         onClick = { if (!selectionMode) onNewConversation() },
@@ -410,6 +421,27 @@ private fun PaneNewChatButton(
             painter = rememberSymbolPainter(MiuixIcons.Symbol.NewMessage),
             contentDescription = description,
             modifier = Modifier.size(28.dp),
+            tint = colors.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun PaneMultiSelectButton(
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+) {
+    val description = stringResource(R.string.action_multi_select)
+    val colors = MiuixTheme.colorScheme
+    GlassIconButton(
+        onClick = onClick,
+        backdrop = backdrop,
+        size = GlassTopAppBarDefaults.ButtonSize,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.MultiSelect),
+            contentDescription = description,
+            modifier = Modifier.size(24.dp),
             tint = colors.onSurface,
         )
     }

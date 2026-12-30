@@ -1147,7 +1147,17 @@ internal fun AgentConversationMessages(
 
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
-    val messagesBackdrop = if (assistantOverlay) null else rememberGlassBackdrop()
+    // 有背景图时消息列表 backdrop 不垫实色，否则默认 surface（浅色即白色）
+    // 会整屏盖住根层背景图，表现为一进对话背景变白。
+    val messagesHasBackgroundImage =
+        !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    val messagesBackdrop = if (assistantOverlay) {
+        null
+    } else {
+        rememberGlassBackdrop(
+            if (messagesHasBackgroundImage) Color.Transparent else MiuixTheme.colorScheme.surface,
+        )
+    }
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         BoxWithConstraints(
             modifier = modifier

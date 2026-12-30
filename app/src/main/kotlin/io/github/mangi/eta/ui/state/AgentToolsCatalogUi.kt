@@ -107,6 +107,12 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                     ToolItemUi("github_list_tree", "GitHub 文件树", "递归列出仓库文件结构（只读）"),
                     ToolItemUi("github_list_issues", "GitHub Issue 列表", "列出仓库 Issue（只读）"),
                     ToolItemUi("github_get_issue", "GitHub 读 Issue", "读取单个 Issue 正文与评论（只读）"),
+                    ToolItemUi("github_write_file", "GitHub 写文件", "创建或更新仓库文件并提交（写，仅完全访问档）"),
+                    ToolItemUi("github_delete_file", "GitHub 删文件", "删除仓库文件并提交（写，仅完全访问档）"),
+                    ToolItemUi("github_create_branch", "GitHub 建分支", "在仓库创建新分支（写，仅完全访问档）"),
+                    ToolItemUi("github_create_issue", "GitHub 建 Issue", "在仓库创建 Issue（写，仅完全访问档）"),
+                    ToolItemUi("github_comment_issue", "GitHub 评论 Issue", "给 Issue 发表评论（写，仅完全访问档）"),
+                    ToolItemUi("github_close_issue", "GitHub 关闭 Issue", "关闭 Issue，可附说明评论（写，仅完全访问档）"),
                 ),
             ),
             ToolGroupUi(

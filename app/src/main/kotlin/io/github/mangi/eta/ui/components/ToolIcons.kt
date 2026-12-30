@@ -94,6 +94,8 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "read_image", "show_image" -> MiuixIcons.Symbol.Image
     "github_search_repositories", "github_list_my_repositories", "github_search_code",
     "github_read_file", "github_list_tree", "github_list_issues", "github_get_issue",
+    "github_write_file", "github_delete_file", "github_create_branch",
+    "github_create_issue", "github_comment_issue", "github_close_issue",
         -> MiuixIcons.Symbol.MoreConnections
     "skills_list", "skills_read", "skills_read_resource",
     "skills_list_curated", "skills_inspect_github", "skills_install_from_github",

@@ -252,29 +252,10 @@ internal fun ConversationPanePanel(
         derivedStateOf { selectionMode || selectionProgressState.value > 0.005f }
     }
     val selectionProgressProvider: () -> Float = { selectionProgressState.value }
-    val visibleConversationIds = remember(
-        pinnedConversations,
-        historyConversations,
-        conversationsByProjectId,
-        state.projects,
-        isSearching,
-        projectsExpanded,
-        expandedProjectIds,
-        showAllProjectIds,
-    ) {
-        linkedSetOf<String>().apply {
-            pinnedConversations.forEach { add(it.id) }
-            if (!isSearching && projectsExpanded) {
-                state.projects.forEach { project ->
-                    if (project.id in expandedProjectIds) {
-                        val list = conversationsByProjectId[project.id].orEmpty()
-                        val visible = if (project.id in showAllProjectIds) list else list.take(PROJECT_COLLAPSED_PREVIEW_LIMIT)
-                        visible.forEach { add(it.id) }
-                    }
-                }
-            }
-            historyConversations.forEach { add(it.id) }
-        }
+    // 全选范围为当前列表的全部会话（搜索时仅搜索结果）：含折叠项目内、项目预览上限之外
+    // 的会话，避免「点了全选却没删干净」；确认弹窗会显示总条数，用户可核对后再删。
+    val selectableConversationIds = remember(state.conversations) {
+        state.conversations.mapTo(linkedSetOf()) { it.id }
     }
     LaunchedEffect(isRevealed) {
         if (!isRevealed && selectionMode) {
@@ -287,20 +268,28 @@ internal fun ConversationPanePanel(
             selectedIds = emptySet()
         }
     }
-    LaunchedEffect(visibleConversationIds, selectionMode) {
+    LaunchedEffect(selectableConversationIds, selectionMode) {
         if (!selectionMode) return@LaunchedEffect
-        val kept = selectedIds.intersect(visibleConversationIds)
+        val kept = selectedIds.intersect(selectableConversationIds)
         if (kept != selectedIds) selectedIds = kept
-        if (visibleConversationIds.isEmpty()) {
+        if (selectableConversationIds.isEmpty()) {
             selectionMode = false
         }
     }
     val exitSelectionMode: () -> Unit = {
         selectionMode = false
     }
-    val allSelected = visibleConversationIds.isNotEmpty() && selectedIds.size == visibleConversationIds.size
+    val allSelected = selectableConversationIds.isNotEmpty() &&
+        selectedIds.containsAll(selectableConversationIds)
     val toggleSelectAll: () -> Unit = {
-        selectedIds = if (allSelected) emptySet() else visibleConversationIds
+        selectedIds = if (allSelected) emptySet() else selectableConversationIds
+    }
+    // 顶栏「多选」按钮进入：不预勾任何一条，由用户逐条勾选或点全选。
+    val enterSelectionMode: () -> Unit = {
+        if (selectableConversationIds.isNotEmpty()) {
+            selectedIds = emptySet()
+            selectionMode = true
+        }
     }
     val requestBatchMove: () -> Unit = {
         val targets = state.conversations.filter { it.id in selectedIds }
@@ -704,6 +693,8 @@ internal fun ConversationPanePanel(
                         allSelected = allSelected,
                         onCancelSelection = exitSelectionMode,
                         onToggleSelectAll = toggleSelectAll,
+                        showMultiSelectEntry = selectableConversationIds.isNotEmpty(),
+                        onEnterSelectionMode = enterSelectionMode,
                     )
                     ConversationPaneBottomDock(
                         query = state.searchQuery,
