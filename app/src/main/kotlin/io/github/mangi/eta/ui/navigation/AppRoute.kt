@@ -49,6 +49,9 @@ sealed interface AppRoute : NavKey {
     data object CustomExecutionPrompt : AppRoute
 
     @Serializable
+    data class CustomExecutionPromptEditor(val id: String) : AppRoute
+
+    @Serializable
     data object ConversationTitleSettings : AppRoute
 
     @Serializable

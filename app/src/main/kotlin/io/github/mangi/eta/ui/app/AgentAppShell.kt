@@ -580,7 +580,13 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
         if (route.taskId.isNullOrBlank()) R.string.route_scheduled_task_new else R.string.route_scheduled_task_edit,
     )
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
-    is AppRoute.CustomExecutionPrompt -> "自定义执行提示词"
+    is AppRoute.CustomExecutionPrompt -> "自定义提示词"
+    is AppRoute.CustomExecutionPromptEditor -> when (route.id) {
+        "legacy" -> "自定义执行提示词"
+        "armor" -> "破甲帧"
+        "cleanroom" -> "净室帧"
+        else -> "自定义提示词"
+    }
     is AppRoute.ConversationTitleSettings -> stringResource(R.string.conversation_title_settings_title)
     is AppRoute.TokenUsage -> "Token 与性能监控"
     is AppRoute.BalanceOverlaySettings -> "中转站余额"

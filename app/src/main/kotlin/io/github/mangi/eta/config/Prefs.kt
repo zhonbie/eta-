@@ -3,6 +3,7 @@ package io.github.mangi.eta.config
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import io.github.mangi.eta.agent.model.CustomPromptMerger
 import io.github.libxposed.service.XposedService
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
@@ -33,6 +34,7 @@ internal object Prefs {
 
     /** 自定义执行提示词长度上限；超限时截断而非拒绝保存。 */
     const val CUSTOM_EXECUTION_PROMPT_MAX_CHARS = 4000
+    const val FRAME_PROMPT_MAX_CHARS = 4000
 
     private const val LOCAL_AGENT_GROUP = "eta_agent_preferences"
 
@@ -66,6 +68,8 @@ internal object Prefs {
         const val AGENT_CHAT_PERMISSION_MODE = "agent_chat_permission_mode"
         const val AGENT_CUSTOM_EXECUTION_PROMPT = "agent_custom_execution_prompt"
         const val AGENT_FAVORITE_MODELS = "agent_favorite_models"
+        const val AGENT_ARMOR_FRAME_PROMPT = "agent_armor_frame_prompt"
+        const val AGENT_CLEANROOM_FRAME_PROMPT = "agent_cleanroom_frame_prompt"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
@@ -513,6 +517,26 @@ internal object Prefs {
         }.getOrDefault(false)
         return if (saved) next else current
     }
+
+    fun armorFramePrompt(preferences: SharedPreferences? = localAgent ?: remote): String = readFramePrompt(preferences, Keys.AGENT_ARMOR_FRAME_PROMPT)
+    fun cleanroomFramePrompt(preferences: SharedPreferences? = localAgent ?: remote): String = readFramePrompt(preferences, Keys.AGENT_CLEANROOM_FRAME_PROMPT)
+    fun setArmorFramePrompt(text: String): Boolean = setFramePrompt(Keys.AGENT_ARMOR_FRAME_PROMPT, text)
+    fun setCleanroomFramePrompt(text: String): Boolean = setFramePrompt(Keys.AGENT_CLEANROOM_FRAME_PROMPT, text)
+
+    private fun readFramePrompt(preferences: SharedPreferences?, key: String): String = runCatching {
+        preferences?.getString(key, null)
+    }.getOrNull().orEmpty().trim().take(FRAME_PROMPT_MAX_CHARS)
+
+    private fun setFramePrompt(key: String, text: String): Boolean {
+        val local = localAgent ?: return false
+        return runCatching { local.edit().putString(key, text.trim().take(FRAME_PROMPT_MAX_CHARS)).commit() }.getOrDefault(false)
+    }
+
+    fun mergedCustomExecutionPrompt(preferences: SharedPreferences? = localAgent ?: remote): String =
+        CustomPromptMerger.merge(customExecutionPrompt(preferences), armorFramePrompt(preferences), cleanroomFramePrompt(preferences))
+
+    fun mergedCustomExecutionPromptLength(preferences: SharedPreferences? = localAgent ?: remote): Int =
+        CustomPromptMerger.combinedLength(customExecutionPrompt(preferences), armorFramePrompt(preferences), cleanroomFramePrompt(preferences))
 
     /**
      * 「工作区内修改」档位禁用的工具：操作设备界面（GUI 手势/输入）、系统设置与设备状态、

@@ -937,6 +937,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
 
     AppRoute.Subagents -> AppRoute.Subagents
     AppRoute.CustomExecutionPrompt -> AppRoute.CustomExecutionPrompt
+    is AppRoute.CustomExecutionPromptEditor -> null
 
     AppRoute.Characters,
     is AppRoute.CharacterDetail,

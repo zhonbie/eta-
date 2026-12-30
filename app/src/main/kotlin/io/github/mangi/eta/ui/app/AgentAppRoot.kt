@@ -130,6 +130,7 @@ import io.github.mangi.eta.ui.screens.settings.BalanceOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.ConnectorsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
 import io.github.mangi.eta.ui.screens.settings.CustomExecutionPromptScreen
+import io.github.mangi.eta.ui.screens.settings.CustomExecutionPromptEditorScreen
 import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
 import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
@@ -723,7 +724,10 @@ fun AgentAppRoot(
             SubagentSettingsScreen(onBack = onPop)
         }
         secondaryEntry<AppRoute.CustomExecutionPrompt>(swipeDismiss, showTopBarBackButton) {
-            CustomExecutionPromptScreen(onBack = onPop)
+            CustomExecutionPromptScreen(onBack = onPop, onEdit = { onPush(AppRoute.CustomExecutionPromptEditor(it)) })
+        }
+        secondaryEntry<AppRoute.CustomExecutionPromptEditor>(swipeDismiss, showTopBarBackButton) { route ->
+            CustomExecutionPromptEditorScreen(route.id, onBack = onPop)
         }
         secondaryEntry<AppRoute.ConversationTitleSettings>(swipeDismiss, showTopBarBackButton) {
             ConversationTitleSettingsScreen(onBack = onPop)
@@ -1952,6 +1956,8 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.secondaryEntry(
 internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Home,
     is AppRoute.Browser,
+    AppRoute.CustomExecutionPrompt,
+    is AppRoute.CustomExecutionPromptEditor,
     AppRoute.Terminal,
     AppRoute.Workspace,
     AppRoute.Settings,
@@ -1966,7 +1972,6 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     is AppRoute.ScheduledTaskDetail,
     is AppRoute.ScheduledTaskEditor,
     AppRoute.Subagents,
-    AppRoute.CustomExecutionPrompt,
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,
