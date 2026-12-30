@@ -50,6 +50,8 @@ internal data class SubagentActivitySnapshot(
     val description: String = "",
     val prompt: String = "",
     val model: String = "",
+    /** 子智能体实际运行的接口模型名，供 Token 监控按实际模型归属用量；旧快照为空。 */
+    val modelId: String = "",
     val resumed: Boolean = false,
     val readonly: Boolean = false,
     val forked: Boolean = false,

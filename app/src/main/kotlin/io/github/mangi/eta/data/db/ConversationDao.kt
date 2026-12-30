@@ -201,14 +201,14 @@ internal interface ConversationDao : ChunkedTextDao {
     /**
      * Token 用量监控：JOIN 会话表取 updated_at 近似归日；归模型优先用消息自身
      * 落盘时记录的实际模型，旧消息（model_id 为 null）才回退会话 model_id。
-     * 只返回带 token 数据的助手消息。
+     * 返回带 token 数据的助手消息与子智能体工具行（指挥官模式子智能体用量一并计入）。
      */
     @Query(
         "SELECT c.updated_at, COALESCE(m.model_id, c.model_id) AS model_id, " +
             "m.input_tokens, m.output_tokens, m.cached_tokens, " +
             "m.cache_write_tokens, m.step_count, m.decode_ms, m.decode_tokens, m.ttft_ms " +
             "FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id " +
-            "WHERE m.type = 'assistant' AND (" +
+            "WHERE (m.type = 'assistant' OR (m.type = 'tool' AND m.tool_name = 'subagent')) AND (" +
             "m.input_tokens IS NOT NULL OR m.output_tokens IS NOT NULL OR m.cached_tokens IS NOT NULL " +
             "OR m.cache_write_tokens IS NOT NULL" +
             ") ORDER BY c.updated_at ASC",

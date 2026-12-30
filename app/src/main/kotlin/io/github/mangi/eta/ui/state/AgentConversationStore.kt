@@ -724,12 +724,13 @@ internal object AgentConversationStore {
             )
 
             is ToolActivityMessageUi -> {
-                val subUsage = if (toolName == AgentSubagentToolCatalog.TOOL_NAME && !command.isNullOrBlank()) {
-                    SubagentActivitySnapshot.decode(command)?.usage?.takeIf {
-                        it.inputTokens > 0 || it.outputTokens > 0 || it.cachedTokens > 0
-                    }
+                val subSnapshot = if (toolName == AgentSubagentToolCatalog.TOOL_NAME && !command.isNullOrBlank()) {
+                    SubagentActivitySnapshot.decode(command)
                 } else {
                     null
+                }
+                val subUsage = subSnapshot?.usage?.takeIf {
+                    it.inputTokens > 0 || it.outputTokens > 0 || it.cachedTokens > 0
                 }
                 ConversationMessageEntity(
                     id = id,
@@ -743,6 +744,8 @@ internal object AgentConversationStore {
                     cachedTokens = subUsage?.cachedTokens,
                     cacheWriteTokens = subUsage?.cacheWriteTokens,
                     llmMs = subUsage?.llmMs,
+                    // 子智能体用量盖实际模型章，Token 监控按实际模型归属而非会话模型。
+                    modelId = subSnapshot?.modelId?.takeIf { it.isNotBlank() },
                     toolName = toolName,
                     toolStatus = status.name,
                     argumentsSummary = argumentsSummary,
