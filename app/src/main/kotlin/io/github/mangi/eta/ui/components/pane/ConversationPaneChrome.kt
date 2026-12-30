@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -301,16 +302,12 @@ private fun PaneBrandHeader(modifier: Modifier = Modifier) {
         modifier = modifier.padding(start = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.size(28.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_splash_mascot),
-                contentDescription = null,
-                modifier = Modifier.requiredSize(48.dp),
-            )
-        }
+        Image(
+            painter = painterResource(R.drawable.nanan_logo),
+            contentDescription = "难安",
+            modifier = Modifier.size(width = 72.dp, height = 28.dp),
+            contentScale = ContentScale.Crop,
+        )
         Spacer(Modifier.width(8.dp))
         Text(
             text = stringResource(R.string.app_name),
