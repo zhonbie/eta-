@@ -97,6 +97,19 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 ),
             ),
             ToolGroupUi(
+                id = "connectors",
+                title = "连接器",
+                tools = listOf(
+                    ToolItemUi("github_search_repositories", "GitHub 检索仓库", "用已连接的 GitHub Token 检索仓库（只读）"),
+                    ToolItemUi("github_list_my_repositories", "GitHub 我的仓库", "列出 Token 账号可访问的仓库（只读）"),
+                    ToolItemUi("github_search_code", "GitHub 检索代码", "在 GitHub 上检索代码并返回文件路径（只读）"),
+                    ToolItemUi("github_read_file", "GitHub 读文件", "读取仓库文件正文或目录条目（只读）"),
+                    ToolItemUi("github_list_tree", "GitHub 文件树", "递归列出仓库文件结构（只读）"),
+                    ToolItemUi("github_list_issues", "GitHub Issue 列表", "列出仓库 Issue（只读）"),
+                    ToolItemUi("github_get_issue", "GitHub 读 Issue", "读取单个 Issue 正文与评论（只读）"),
+                ),
+            ),
+            ToolGroupUi(
                 id = "terminal",
                 title = context.getString(R.string.state_terminal_and_files_ae7c54),
                 tools = listOf(

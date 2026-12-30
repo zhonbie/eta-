@@ -554,16 +554,16 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Skills),
                 )
                 ArrowPreference(
+                    title = "连接器与插件",
+                    summary = "连接 GitHub 等外部服务（只读）",
+                    onClick = { onNavigate(AppRoute.Connectors) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Connectors),
+                )
+                ArrowPreference(
                     title = stringResource(R.string.route_mcp_servers),
                     summary = stringResource(R.string.settings_mcp_servers_summary),
                     onClick = { onNavigate(AppRoute.McpServers) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.McpServers),
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.ui_misc_route_subagents),
-                    summary = stringResource(R.string.settings_subagents_summary),
-                    onClick = { onNavigate(AppRoute.Subagents) },
-                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
                 ArrowPreference(
                     title = stringResource(R.string.conversation_dock_characters),
@@ -575,6 +575,20 @@ private fun SettingsPageContent(
                     title = stringResource(R.string.route_scheduled_tasks),
                     onClick = { onNavigate(AppRoute.ScheduledTasks) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ScheduledTasks),
+                )
+            }
+        }
+
+        item(key = "section_builtin_features_title") {
+            SmallTitle(stringResource(R.string.settings_builtin_features))
+        }
+        item(key = "section_builtin_features") {
+            SettingsGroupCard {
+                ArrowPreference(
+                    title = stringResource(R.string.ui_misc_route_subagents),
+                    summary = stringResource(R.string.settings_subagents_summary),
+                    onClick = { onNavigate(AppRoute.Subagents) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
             }
         }
@@ -768,6 +782,10 @@ private fun SettingsPageContent(
         item(key = "section_about") {
             SettingsGroupCard {
                 BasicComponent(
+                    title = stringResource(R.string.ui_about_app_name),
+                    summary = stringResource(R.string.ui_about_app_summary),
+                )
+                BasicComponent(
                     title = stringResource(R.string.ui_about_version_title),
                     summary = appVersionSummary,
                 )
@@ -870,7 +888,7 @@ private fun PowerAssistantTarget.displayName(): String =
     when (this) {
         PowerAssistantTarget.OEM -> stringResource(R.string.power_assistant_system_default)
         PowerAssistantTarget.GEMINI -> "Gemini"
-        PowerAssistantTarget.ETA -> "Eta"
+        PowerAssistantTarget.ETA -> "白泽"
     }
 
 private fun isAgentAccessibilityEnabled(context: Context): Boolean {
@@ -902,6 +920,8 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.BalanceOverlaySettings -> AppRoute.BalanceOverlaySettings
     AppRoute.Memory -> AppRoute.Memory
     AppRoute.Skills -> AppRoute.Skills
+
+    AppRoute.Connectors -> AppRoute.Connectors
 
     AppRoute.McpServers,
     is AppRoute.McpServerDetail,

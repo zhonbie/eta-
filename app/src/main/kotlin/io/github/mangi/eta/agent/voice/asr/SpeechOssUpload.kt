@@ -86,7 +86,7 @@ internal class SpeechOssUpload(
                 SpeechErrorCode.STORAGE,
                 AppStrings.get(
                     R.string.voice_i18n_oss_pending_cleanup_limit,
-                    "待清理录音较多，请检查 OSS 删除权限后重启 Eta",
+                    "待清理录音较多，请检查 OSS 删除权限后重启白泽",
                 ),
             )
         }

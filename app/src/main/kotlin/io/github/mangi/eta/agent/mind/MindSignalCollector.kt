@@ -342,7 +342,7 @@ internal object MindSignalCollector {
                 "assistant" -> {
                     val clean = msg.content.replace(WHITESPACE_REGEX, " ").trim()
                     if (clean.isNotEmpty()) {
-                        lines += "Eta：${clean.take(MAX_UTTERANCE_CHARS)}"
+                        lines += "白泽：${clean.take(MAX_UTTERANCE_CHARS)}"
                     }
                 }
                 "tool" -> {
@@ -417,7 +417,7 @@ internal object MindSignalCollector {
             val combined = buildString {
                 append("语音提问：").append(userText.take(MAX_UTTERANCE_CHARS))
                 if (reply.isNotEmpty()) {
-                    append("\nEta：").append(reply.take(MAX_UTTERANCE_CHARS))
+                    append("\n白泽：").append(reply.take(MAX_UTTERANCE_CHARS))
                 }
             }
             val sourceRef = "voice:${archived.result.runId}"

@@ -114,8 +114,16 @@ internal object ProviderBalanceFetcher {
         try {
             val status = probeStatus(base, attempts)
             val quotaPerUnit = status.quotaPerUnit ?: NEW_API_QUOTA_PER_UNIT
-            fetchTokenUsage(base, apiKeys, quotaPerUnit, attempts)?.let { return@withContext it }
+            // 不限额 Key 且令牌接口没给账号额度时不能直接报「不限额」了事：
+            // 先放行到登录 / /api/user/self 查账号真余额，查不到才回退该提示。
+            var unlimitedFallback: BalanceResult.Success? = null
+            when (val tokenOutcome = fetchTokenUsage(base, apiKeys, quotaPerUnit, attempts)) {
+                is TokenUsageOutcome.Immediate -> return@withContext tokenOutcome.result
+                is TokenUsageOutcome.UnlimitedFallback -> unlimitedFallback = tokenOutcome.result
+                TokenUsageOutcome.None -> Unit
+            }
             fetchNewApi(base, account, secret, quotaPerUnit, attempts)?.let { return@withContext it }
+            unlimitedFallback?.let { return@withContext it }
             if (status.isNewApi) {
                 // 已确认 new-api，其余风格的接口不会存在，跳过并记录原因。
                 attempts.skipped("DeepSeek 余额", "/user/balance", "已确认该站为 new-api，跳过无关探测")
@@ -264,21 +272,40 @@ internal object ProviderBalanceFetcher {
     // ---- 各接口实现 ----
 
     /**
-     * new-api/one-api 令牌用量接口：只用 API Key（绝不用账号密码），返回
-     * 额度单位的 total_granted / total_used / total_available。
-     * 优先 `data.user_quota.total_available`（账号可用额度）；
-     * `unlimited_quota` 只表示该 Key 本身不限额，不代表账号余额无限。
+     * 令牌用量接口的三种结局：[Immediate] 可直接报数（账号额度或限额 Key
+     * 可用额度）；[UnlimitedFallback] 是不限额 Key 且没拿到账号额度，
+     * 须先让登录 / /api/user/self 查真余额，查不到才回退显示；
+     * [None] 无可用信息，继续其它接口。
+     */
+    private sealed interface TokenUsageOutcome {
+        data class Immediate(val result: BalanceResult.Success) : TokenUsageOutcome
+        data class UnlimitedFallback(val result: BalanceResult.Success) : TokenUsageOutcome
+        data object None : TokenUsageOutcome
+    }
+
+    /**
+     * new-api/one-api 令牌用量接口：只用 API Key（绝不用账号密码）。
+     * 字段语义必须分清，否则余额会算反：
+     * - `data.user_quota.total_available` 才是账号可用额度，可直接报余额；
+     * - `data.total_granted/total_used/total_available` 是该 Key 自身的额度，
+     *   限额 Key 时只能标注「该 Key 可用额度」，不能冒充账号余额；
+     * - `unlimited_quota=true` 只表示该 Key 本身不限额，此时 Key 的
+     *   total_available 常为 -total_used（如已用 60,869 时为 -60,869），
+     *   绝不能换算成账号余额显示（曾因此显示 $-0.12）；无 user_quota 时
+     *   放行到登录 / /api/user/self 查 quota/used_quota 真余额，
+     *   查不到才回退「不限额」提示。
+     * 额度换算统一按 quota_per_unit（读 /api/status，未返回时默认 500,000）。
      */
     private fun fetchTokenUsage(
         base: String,
         apiKeys: List<ApiKeyCandidate>,
         quotaPerUnit: Double,
         attempts: Attempts,
-    ): BalanceResult.Success? {
+    ): TokenUsageOutcome {
         val path = "/api/usage/token/"
         if (apiKeys.isEmpty()) {
             attempts.skipped("令牌用量", path, "无供应商 API Key（账号密码不能用于此接口）")
-            return null
+            return TokenUsageOutcome.None
         }
         for (candidate in apiKeys) {
             val label = "令牌用量（${candidate.sourceLabel}）"
@@ -290,36 +317,69 @@ internal object ProviderBalanceFetcher {
                 attempts.unusable(label, path, response.code, root, "data 余额字段")
                 continue
             }
-            val userQuota = data.obj("user_quota")
-            val available = userQuota?.double("total_available") ?: data.double("total_available")
-            val used = userQuota?.double("total_used") ?: data.double("total_used")
             val unlimited = data.boolean("unlimited_quota") == true
-            if (available != null) {
-                val dollars = available / quotaPerUnit
+            val keyGranted = data.double("total_granted")
+            val keyUsed = data.double("total_used")
+            val keyAvailable = data.double("total_available")
+
+            // 1) 只有 user_quota.total_available 才是账号余额，可直接报。
+            val userQuota = data.obj("user_quota")
+            val userAvailable = userQuota?.double("total_available")
+            if (userAvailable != null) {
+                val userUsed = userQuota?.double("total_used")
+                val dollars = userAvailable / quotaPerUnit
                 val detail = buildString {
-                    append("余额 \$${formatMoney(dollars)}（可用额度 ${formatQuota(available)}")
-                    if (used != null) append("，已用额度 ${formatQuota(used)}")
-                    if (userQuota?.double("total_available") != null) append("，账号额度 user_quota")
+                    append("余额 \$${formatMoney(dollars)}")
+                    append("（账号可用额度 user_quota.total_available=${formatQuota(userAvailable)}")
+                    if (userUsed != null) append("，账号已用额度 ${formatQuota(userUsed)}")
                     if (unlimited) append("；该 Key 本身不限额（unlimited_quota），此处为账号可用额度")
                     append(rateSuffix(quotaPerUnit))
                     append("，来源 $path）")
                 }
-                return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
+                return TokenUsageOutcome.Immediate(
+                    BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail),
+                )
             }
+
+            // 2) 不限额 Key 且无账号额度：不报 Key 的 total_available（多为
+            //    -total_used），放行查账号真余额，查不到回退此提示。
             if (unlimited) {
+                attempts.entry(
+                    label, path,
+                    "HTTP ${response.code}，该 Key 不限额（unlimited_quota）且未返回 " +
+                        "user_quota.total_available，继续登录查询账号余额",
+                )
                 val detail = buildString {
-                    append("该 Key 不限额（unlimited_quota，指 Key 本身不限额，不代表账号余额无限）")
-                    if (used != null) append("，已用 \$${formatMoney(used / quotaPerUnit)}")
-                    append("，来源 $path")
+                    append("该 Key 不限额，账号余额需登录查询（")
+                    if (keyUsed != null) append("已用额度 ${formatQuota(keyUsed)}，")
+                    append("来源 $path）")
                 }
-                return BalanceResult.Success(displayText = "不限额", detailText = detail)
+                return TokenUsageOutcome.UnlimitedFallback(
+                    BalanceResult.Success(displayText = "不限额", detailText = detail),
+                )
+            }
+
+            // 3) 限额 Key：报的是该 Key 可用额度，不是账号余额，原始额度全给出。
+            if (keyAvailable != null) {
+                val dollars = keyAvailable / quotaPerUnit
+                val detail = buildString {
+                    append("该 Key 可用额度 \$${formatMoney(dollars)}")
+                    append("（total_available=${formatQuota(keyAvailable)}")
+                    if (keyGranted != null) append("，total_granted=${formatQuota(keyGranted)}")
+                    if (keyUsed != null) append("，total_used=${formatQuota(keyUsed)}")
+                    append(rateSuffix(quotaPerUnit))
+                    append("，来源 $path；此为该 Key 的额度，不是账号余额）")
+                }
+                return TokenUsageOutcome.Immediate(
+                    BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail),
+                )
             }
             attempts.unusable(
                 label, path, response.code, root,
-                "total_available / user_quota.total_available",
+                "user_quota.total_available / total_available",
             )
         }
-        return null
+        return TokenUsageOutcome.None
     }
 
     /**
@@ -550,13 +610,12 @@ internal object ProviderBalanceFetcher {
         return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
     }
 
-    /** 换算率与默认值不同时在详情里注明，避免数字对不上时无从解释。 */
+    /**
+     * 详情里始终注明换算率：quota_per_unit 读 /api/status，
+     * 未返回时用默认 500,000；数字对不上时能一眼看出按什么换算。
+     */
     private fun rateSuffix(quotaPerUnit: Double): String =
-        if (quotaPerUnit != NEW_API_QUOTA_PER_UNIT) {
-            "，按 quota_per_unit=${formatQuota(quotaPerUnit)} 换算"
-        } else {
-            ""
-        }
+        "，按 quota_per_unit=${formatQuota(quotaPerUnit)} 换算"
 
     private fun fetchDeepSeek(
         base: String,

@@ -44,6 +44,8 @@ internal object AgentToolRequirements {
             "mind_read", "mind_update", "mind_write_brief", "mind_forget",
             "skills_list", "skills_read", "skills_read_resource", "skills_list_curated",
             "skills_inspect_github", "skills_install_from_github",
+            "github_search_repositories", "github_list_my_repositories", "github_search_code",
+            "github_read_file", "github_list_tree", "github_list_issues", "github_get_issue",
             "generate_image",
         )
         register(
@@ -185,7 +187,7 @@ internal object AgentToolRequirements {
         val properties = function.getJSONObject("parameters").optJSONObject("properties")
         if (function.getString("name") in AgentFileToolCatalog.names + AgentTerminalToolCatalog.names) {
             properties?.optJSONObject("identity")?.put("enum", JSONArray().put("user"))
-                ?.put("description", "显式选择宿主身份；当前可用 user（Eta App UID）。省略时沿用本次运行的默认身份。")
+                ?.put("description", "显式选择宿主身份；当前可用 user（白泽 App UID）。省略时沿用本次运行的默认身份。")
         }
         when (function.getString("name")) {
             "read_image", "show_image" -> properties?.getJSONObject("path")?.put("description",

@@ -5,6 +5,7 @@ import android.view.Display
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.appfunctions.AppFunctionsTool
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
+import io.github.mangi.eta.agent.connector.GitHubConnectorTools
 import io.github.mangi.eta.agent.context.PersonalSearchTools
 import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceControlUnavailableException
@@ -15,6 +16,7 @@ import io.github.mangi.eta.agent.media.ModelImageBudget
 import io.github.mangi.eta.agent.mind.MindToolsExecutor
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentGitHubToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentMindToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentPhoneToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -188,6 +190,7 @@ internal class AgentLocalTools(
         pendingSkillConflict = pendingSkillConflict,
         isClosed = closed::get,
     )
+    private val githubConnectorTools = GitHubConnectorTools(context)
     private val mindTools = MindToolsExecutor(
         context = context,
         memoryToolsEnabled = memoryToolsEnabled,
@@ -360,6 +363,7 @@ internal class AgentLocalTools(
                 "skills_list_curated" -> textResult(skillTools.listCurated())
                 "skills_inspect_github" -> textResult(skillTools.inspectGitHub(args))
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
+                in AgentGitHubToolCatalog.names -> textResult(githubConnectorTools.execute(effectiveName, args))
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",

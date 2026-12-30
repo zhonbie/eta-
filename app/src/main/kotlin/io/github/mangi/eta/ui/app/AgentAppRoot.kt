@@ -127,6 +127,7 @@ import io.github.mangi.eta.ui.screens.projects.ProjectEditorSheet
 import io.github.mangi.eta.ui.screens.projects.ProjectEmptyChatState
 import io.github.mangi.eta.ui.screens.settings.AssistantOverlaySettingsScreen
 import io.github.mangi.eta.ui.screens.settings.BalanceOverlaySettingsScreen
+import io.github.mangi.eta.ui.screens.settings.ConnectorsScreen
 import io.github.mangi.eta.ui.screens.settings.ConversationTitleSettingsScreen
 import io.github.mangi.eta.ui.screens.settings.TokenUsageScreen
 import io.github.mangi.eta.ui.screens.skills.AgentSkillsScreen
@@ -728,6 +729,9 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.BalanceOverlaySettings>(swipeDismiss, showTopBarBackButton) {
             BalanceOverlaySettingsScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.Connectors>(swipeDismiss, showTopBarBackButton) {
+            ConnectorsScreen(onBack = onPop)
         }
         secondaryEntry<AppRoute.AssistantOverlaySettings>(swipeDismiss, showTopBarBackButton) {
             AssistantOverlaySettingsScreen(onBack = onPop)
@@ -1961,6 +1965,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,
+    AppRoute.Connectors,
     AppRoute.AssistantOverlaySettings,
     AppRoute.Characters,
     is AppRoute.CharacterDetail,

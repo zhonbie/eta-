@@ -11,7 +11,7 @@
     <string name="provider_url_vertex_model_invalid">Vertex AI 模型 ID 无效，仅允许字母、数字、点、下划线和连字符。</string>
 
     <string name="provider_err_vertex_thinking_unsupported">Vertex AI 协议不支持所选思考档位，请使用 Default 或协议支持的档位。</string>
-    <string name="provider_err_vertex_tool_call_id_missing">Vertex AI 工具调用缺少 Eta 调用标识。</string>
+    <string name="provider_err_vertex_tool_call_id_missing">Vertex AI 工具调用缺少白泽调用标识。</string>
     <string name="provider_err_gemini_image_source">Gemini 图片输入必须为 Base64 图片或可访问的图片地址。</string>
     <string name="provider_err_gemini_image_http_source">Gemini 图片输入必须为 Base64 图片或 HTTP 地址。</string>
     <string name="provider_err_gemini_image_url_invalid">Gemini 图片输入地址无效。</string>

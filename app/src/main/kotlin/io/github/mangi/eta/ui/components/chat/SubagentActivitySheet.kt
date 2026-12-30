@@ -125,7 +125,7 @@ internal fun SubagentActivityRow(
     val activeSnapshot = if (!running && fullSnapshot != null) fullSnapshot!! else snapshot
 
     val badgeLabel = localizedSubagentBadge(activeSnapshot)
-    val taskTitle = activeSnapshot.description.ifBlank { message.argumentsSummary.ifBlank { "Subagent" } }
+    val taskTitle = activeSnapshot.description.ifBlank { message.argumentsSummary.ifBlank { "子智能体" } }
     val subtitle = when {
         queued -> activeSnapshot.currentAction.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.subagent_status_queued)

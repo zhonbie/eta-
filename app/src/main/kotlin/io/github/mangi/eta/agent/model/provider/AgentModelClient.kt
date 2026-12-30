@@ -159,6 +159,9 @@ internal object AgentModelClient {
                 memoryWritable = roleplayContext == null,
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
+                // GitHub 连接器：仅用户在「连接器与插件」启用后才宣告只读工具。
+                githubConnectorTools =
+                    Prefs.isEnabled(Prefs.Keys.AGENT_GITHUB_CONNECTOR_ENABLED),
                 // 权限档位叠加在逐项工具开关之上：只查看时目录为空，
                 // 工作区内修改时剔除设备/系统动作类工具（见 Prefs.WORKSPACE_BLOCKED_TOOL_NAMES）。
                 disabledTools = Prefs.effectiveDisabledTools(),

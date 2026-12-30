@@ -127,6 +127,9 @@ sealed interface AppRoute : NavKey {
     data class CommunityCatalogProvider(val catalogId: String) : AppRoute
 
     @Serializable
+    data object Connectors : AppRoute
+
+    @Serializable
     data object McpServers : AppRoute
 
     @Serializable

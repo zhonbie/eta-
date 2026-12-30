@@ -366,7 +366,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                                 is RuntimeConfigUnavailableException ->
                                     AppStrings.get(
                                         R.string.runtime_err_no_model_configured,
-                                        "请先在 Eta 中配置可用的模型",
+                                        "请先在白泽中配置可用的模型",
                                     )
                                 else -> AppStrings.get(
                                     R.string.runtime_err_prepare_failed,
@@ -485,7 +485,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     run,
                     AppStrings.get(
                         R.string.runtime_err_fgs_start_failed,
-                        "无法启动后台执行服务，请返回 Eta 后重试",
+                        "无法启动后台执行服务，请返回白泽后重试",
                     ),
                 )
                 return null

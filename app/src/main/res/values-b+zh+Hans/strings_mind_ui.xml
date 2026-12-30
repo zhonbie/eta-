@@ -67,9 +67,9 @@
     <string name="mind_section_calibration">偏好记录</string>
     <string name="mind_focus_intro">记录正在跟进的事项、近期动态和待办想法，可随时修改或删除。</string>
     <string name="mind_memory_intro">对话时会自动参考的核心个人信息与长期偏好（单次最多带入 %1$s 字）。</string>
-    <string name="mind_rapport_intro">约定 Eta 什么时候主动提醒你，以及你偏好的汇报方式。</string>
+    <string name="mind_rapport_intro">约定白泽什么时候主动提醒你，以及你偏好的汇报方式。</string>
     <string name="mind_memory_empty_title">暂无长期记忆</string>
-    <string name="mind_memory_empty_hint">在对话中告诉 Eta 需要记住的信息，或点击此处直接编写。</string>
+    <string name="mind_memory_empty_hint">在对话中告诉白泽需要记住的信息，或点击此处直接编写。</string>
     <string name="mind_section_briefs_title">探索笔记</string>
     <string name="mind_section_briefs_empty">后台替你探索资料或做完方案对比后，详细笔记会留在这里。</string>
     <string name="mind_section_empty_hint">暂无记录</string>
@@ -146,7 +146,7 @@
 
     <string name="mind_notif_channel_name">主动关注与重要进展</string>
     <string name="mind_notif_channel_desc">在确认重要进展、日程冲突或关键探索发现时发出简明提醒</string>
-    <string name="mind_notif_public_title">Eta 新的关注进展</string>
+    <string name="mind_notif_public_title">白泽新的关注进展</string>
     <string name="mind_notif_public_body">解锁后可查看详细内容</string>
     <string name="mind_notif_action_open">打开细聊</string>
     <string name="mind_notif_action_mute">不用盯这事了</string>

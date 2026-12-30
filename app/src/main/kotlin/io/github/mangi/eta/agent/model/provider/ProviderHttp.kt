@@ -115,7 +115,7 @@ internal object ProviderHttp {
                 )
                 "BACKGROUND_START_NOT_ALLOWED" -> AppStrings.get(
                     R.string.magpie_err_background_start_not_allowed,
-                    "当前处于后台，系统限制无法自动启动本机 Magpie 网关，请返回 Eta 后重试。",
+                    "当前处于后台，系统限制无法自动启动本机 Magpie 网关，请返回白泽后重试。",
                 )
                 "EXITED_EARLY" -> AppStrings.get(
                     R.string.magpie_msg_start_exited_early,

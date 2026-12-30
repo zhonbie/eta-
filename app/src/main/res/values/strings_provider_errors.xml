@@ -11,7 +11,7 @@
     <string name="provider_url_vertex_model_invalid">Invalid Vertex AI model ID. Only letters, numbers, dots, underscores, and hyphens are allowed.</string>
 
     <string name="provider_err_vertex_thinking_unsupported">Vertex AI protocol does not support the selected reasoning effort. Choose Default or a supported effort.</string>
-    <string name="provider_err_vertex_tool_call_id_missing">Vertex AI tool call is missing an Eta call ID.</string>
+    <string name="provider_err_vertex_tool_call_id_missing">Vertex AI tool call is missing an 白泽 call ID.</string>
     <string name="provider_err_gemini_image_source">Gemini image input must be a Base64 image or an accessible image URL.</string>
     <string name="provider_err_gemini_image_http_source">Gemini image input must be a Base64 image or an HTTP URL.</string>
     <string name="provider_err_gemini_image_url_invalid">Invalid Gemini image input URL.</string>

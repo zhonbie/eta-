@@ -67,9 +67,9 @@
     <string name="mind_section_calibration">Preference Log</string>
     <string name="mind_focus_intro">Items being tracked, recent updates, and ideas for later.</string>
     <string name="mind_memory_intro">Personal facts and long-term preferences referenced in chats (up to %1$s chars).</string>
-    <string name="mind_rapport_intro">When Eta should reach out and how updates are presented.</string>
+    <string name="mind_rapport_intro">When 白泽 should reach out and how updates are presented.</string>
     <string name="mind_memory_empty_title">No Long-Term Memory Yet</string>
-    <string name="mind_memory_empty_hint">Ask Eta to remember something in chat, or tap here to write directly.</string>
+    <string name="mind_memory_empty_hint">Ask 白泽 to remember something in chat, or tap here to write directly.</string>
     <string name="mind_section_briefs_title">Exploration Notes</string>
     <string name="mind_section_briefs_empty">Background explorations and comparisons will appear here.</string>
     <string name="mind_section_empty_hint">No entries yet</string>
@@ -146,7 +146,7 @@
 
     <string name="mind_notif_channel_name">Proactive Updates</string>
     <string name="mind_notif_channel_desc">Alerts for important updates, schedule conflicts, or verified findings</string>
-    <string name="mind_notif_public_title">New update from Eta</string>
+    <string name="mind_notif_public_title">New update from 白泽</string>
     <string name="mind_notif_public_body">Unlock to view details</string>
     <string name="mind_notif_action_open">Open chat</string>
     <string name="mind_notif_action_mute">Stop following</string>

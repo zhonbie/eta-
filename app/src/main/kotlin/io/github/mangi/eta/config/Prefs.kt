@@ -50,6 +50,7 @@ internal object Prefs {
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
         const val AGENT_COMMANDER_ENABLED = "agent_commander_enabled"
         const val AGENT_TEACHING_ENABLED = "agent_teaching_enabled"
+        const val AGENT_GITHUB_CONNECTOR_ENABLED = "agent_github_connector_enabled"
         const val AGENT_VIRTUAL_DISPLAY_ENABLED = "agent_virtual_display_enabled"
         const val AGENT_KEEP_SCREEN_ON_ENABLED = "agent_keep_screen_on_enabled"
         const val AGENT_MIND_ENABLED = "agent_mind_enabled"
@@ -77,6 +78,8 @@ internal object Prefs {
             // 教学模式默认开（一半做一半教），两开关独立、互不排斥，可同时开启。
             AGENT_COMMANDER_ENABLED to false,
             AGENT_TEACHING_ENABLED to true,
+            // GitHub 连接器默认关：用户在「连接器与插件」填 Token 并启用后才向模型宣告只读工具。
+            AGENT_GITHUB_CONNECTOR_ENABLED to false,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
             AGENT_MIND_ENABLED to true,
@@ -95,6 +98,7 @@ internal object Prefs {
             AGENT_SUBAGENT_ENABLED,
             AGENT_COMMANDER_ENABLED,
             AGENT_TEACHING_ENABLED,
+            AGENT_GITHUB_CONNECTOR_ENABLED,
             AGENT_VIRTUAL_DISPLAY_ENABLED,
             AGENT_KEEP_SCREEN_ON_ENABLED,
             AGENT_MIND_ENABLED,
@@ -356,6 +360,12 @@ internal object Prefs {
         }
         if (updateLocal) localEditor.commit()
         if (updateRemote) runCatching { remoteEditor.commit() }
+    }
+
+    /** 写入本地 Agent 布尔开关（连接器启用状态等）；调用方负责按需 reconcile 到远端。 */
+    fun setLocalAgentEnabled(key: String, enabled: Boolean): Boolean {
+        val local = localAgent ?: return false
+        return runCatching { local.edit().putBoolean(key, enabled).commit() }.getOrDefault(false)
     }
 
     fun isMindEnabled(): Boolean = isEnabled(Keys.AGENT_MIND_ENABLED)

@@ -19,6 +19,7 @@ internal object AgentToolCatalog {
         memoryWritable: Boolean = true,
         capabilities: AgentToolCapabilities = AgentToolCapabilities(rootAvailable = true),
         localWebSearch: Boolean = true,
+        githubConnectorTools: Boolean = false,
         disabledTools: Set<String> = emptySet(),
     ): JSONArray =
         capabilities.project(JSONArray().also { tools ->
@@ -48,6 +49,9 @@ internal object AgentToolCatalog {
             if (memoryTools) {
                 AgentMemoryToolCatalog.appendTo(tools, writable = memoryWritable)
                 AgentMindToolCatalog.appendTo(tools, writable = memoryWritable)
+            }
+            if (githubConnectorTools) {
+                AgentGitHubToolCatalog.appendTo(tools)
             }
             if (terminalTools) {
                 AgentFileVisionToolCatalog.appendTo(tools)

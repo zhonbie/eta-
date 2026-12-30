@@ -562,8 +562,8 @@ internal class AgentTraceFormatter {
         listOfNotNull(
             modeTag,
             description.takeIf { it.isNotBlank() },
-        ).joinToString(" · ").ifBlank { "Subagent" }
-    }.getOrDefault("Subagent")
+        ).joinToString(" · ").ifBlank { "子智能体" }
+    }.getOrDefault("子智能体")
 
     private fun summarizeSubagentResult(json: JSONObject): String {
         val toolCalls = json.optInt("tool_calls", 0)
@@ -585,13 +585,13 @@ internal class AgentTraceFormatter {
         val action = args.optString("action").trim().lowercase()
         val name = sanitizeSummaryValue(args.optString("name"), 32)
         val label = when (action) {
-            "save" -> AppStrings.get(R.string.trace_arg_subagent_save, "保存 Subagent")
-            "delete" -> AppStrings.get(R.string.trace_arg_subagent_delete, "删除 Subagent")
-            "get" -> AppStrings.get(R.string.trace_arg_subagent_get, "读取 Subagent")
-            else -> AppStrings.get(R.string.trace_arg_subagent_list, "查看 Subagent 列表")
+            "save" -> AppStrings.get(R.string.trace_arg_subagent_save, "保存子智能体")
+            "delete" -> AppStrings.get(R.string.trace_arg_subagent_delete, "删除子智能体")
+            "get" -> AppStrings.get(R.string.trace_arg_subagent_get, "读取子智能体")
+            else -> AppStrings.get(R.string.trace_arg_subagent_list, "查看子智能体列表")
         }
         if (name.isNotBlank() && action != "list") "$label · $name" else label
-    }.getOrDefault(AppStrings.get(R.string.trace_arg_subagent_manage, "管理 Subagent"))
+    }.getOrDefault(AppStrings.get(R.string.trace_arg_subagent_manage, "管理子智能体"))
 
     private fun summarizeSubagentProfileResult(json: JSONObject): String =
         when (json.optString("action")) {
@@ -608,8 +608,8 @@ internal class AgentTraceFormatter {
                 AppStrings.quantity(
                     R.plurals.trace_res_subagent_count,
                     count,
-                    "%1\$d 个 Subagent",
-                    "%1\$d 个 Subagent",
+                    "%1\$d 个子智能体",
+                    "%1\$d 个子智能体",
                     count,
                 )
             }

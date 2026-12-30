@@ -113,10 +113,13 @@ fun AgentAppTheme(
                     // 背景层不含前景，采样不会自引用。无图时只录制主题底色，
                     // 玻璃件采样到的即纯色底，效果退化为半透明色调 + 高光描边。
                     val hasBackgroundImage = !appearance.chatBackgroundImagePath.isNullOrBlank()
-                    val backgroundBackdrop = rememberGlassBackdrop(surfaceColor)
-                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(surfaceColor) else null
-                    val sceneBackdrop = remember(delegateBackdrop) {
-                        delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+                    // 有背景图时 backdrop 填充/fallback 全透明：垫实色会在发送消息等
+                    // 重组、场景采样未挂载时整屏盖住背景图（变白）；无图保持主题实色。
+                    val backdropColor = if (hasBackgroundImage) Color.Transparent else surfaceColor
+                    val backgroundBackdrop = rememberGlassBackdrop(backdropColor)
+                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(backdropColor) else null
+                    val sceneBackdrop = remember(delegateBackdrop, backdropColor) {
+                        delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = backdropColor) }
                     }
                     val topLayer = remember { TopLayerState() }
                     var hasActiveMiuixPopup by remember { mutableStateOf(false) }
@@ -125,7 +128,7 @@ fun AgentAppTheme(
                     val captureActive = captureSceneBackdrop && (hasActiveOverlay || sceneBackdrop?.isActive == true)
                     if (sceneBackdrop != null) {
                         SideEffect {
-                            sceneBackdrop.fallbackColor = surfaceColor
+                            sceneBackdrop.fallbackColor = backdropColor
                             sceneBackdrop.setDelegateAttached(captureActive)
                         }
                         LaunchedEffect(sceneBackdrop.isActive, hasActiveOverlay) {
@@ -167,11 +170,12 @@ fun AgentAppTheme(
                                 ) {
                                     // 背景层位于场景录制层内，弹窗玻璃采样到的也是带背景图的画面；
                                     // 同时被 backgroundBackdrop 单独录制，供前景玻璃件采样。
-                                    // 图片未解码完成前先垫主题底色，避免首帧透明闪烁。
+                                    // 有背景图时不垫实色（暗化 scrim 在 ChatBackgroundLayer 内保留），
+                                    // 否则实色层会盖住背景图；无图时垫主题底色。
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(surfaceColor)
+                                            .background(backdropColor)
                                             .captureGlassBackdrop(backgroundBackdrop),
                                     ) {
                                         ChatBackgroundLayer(

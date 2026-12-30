@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -29,7 +30,11 @@ internal fun rememberGlassBackdrop(
     containerColor: Color = MiuixTheme.colorScheme.surface,
 ): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
-    return rememberLayerBackdrop(backgroundColor = containerColor)
+    // containerColor 变化（例如有背景图时由实色切到透明）必须换新 backdrop，
+    // 否则旧 backdrop 里录制的实色底会残留，发送消息等重组时整屏变白/变实色。
+    return key(containerColor) {
+        rememberLayerBackdrop(backgroundColor = containerColor)
+    }
 }
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =

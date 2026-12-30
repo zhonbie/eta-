@@ -58,11 +58,11 @@ fun ScaffoldPage(
     // 有全局背景图时本页透明，根层背景透出；页面 backdrop 不垫实色，
     // 顶栏渐进模糊之下背景图直接透出（卡片玻璃采样背景专用 backdrop）。
     val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-    val pageBackdrop = rememberGlassBackdrop(
-        if (hasBackgroundImage) Color.Transparent else surfaceColor,
-    )
-    val demandPageBackdrop = remember(pageBackdrop) {
-        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+    // 有背景图时 fallback 也必须透明，否则采样未挂载时实色会盖住背景图。
+    val fallbackColor = if (hasBackgroundImage) Color.Transparent else surfaceColor
+    val pageBackdrop = rememberGlassBackdrop(fallbackColor)
+    val demandPageBackdrop = remember(pageBackdrop, fallbackColor) {
+        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = fallbackColor) }
     }
     if (demandPageBackdrop != null) {
         LaunchedEffect(demandPageBackdrop.isActive) {
@@ -88,7 +88,7 @@ fun ScaffoldPage(
     val captureActive = isTopBarGlassActive || demandPageBackdrop?.isActive == true
     if (demandPageBackdrop != null) {
         SideEffect {
-            demandPageBackdrop.fallbackColor = surfaceColor
+            demandPageBackdrop.fallbackColor = fallbackColor
             demandPageBackdrop.setDelegateAttached(captureActive)
         }
     }
@@ -167,11 +167,11 @@ fun PageScaffold(
     // 有全局背景图时本页透明，根层背景透出；页面 backdrop 不垫实色，
     // 顶栏渐进模糊之下背景图直接透出（卡片玻璃采样背景专用 backdrop）。
     val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-    val pageBackdrop = rememberGlassBackdrop(
-        if (hasBackgroundImage) Color.Transparent else surfaceColor,
-    )
-    val demandPageBackdrop = remember(pageBackdrop) {
-        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = surfaceColor) }
+    // 有背景图时 fallback 也必须透明，否则采样未挂载时实色会盖住背景图。
+    val fallbackColor = if (hasBackgroundImage) Color.Transparent else surfaceColor
+    val pageBackdrop = rememberGlassBackdrop(fallbackColor)
+    val demandPageBackdrop = remember(pageBackdrop, fallbackColor) {
+        pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = fallbackColor) }
     }
     if (demandPageBackdrop != null) {
         LaunchedEffect(demandPageBackdrop.isActive) {
@@ -193,7 +193,7 @@ fun PageScaffold(
     val captureActive = isTopBarGlassActive || demandPageBackdrop?.isActive == true
     if (demandPageBackdrop != null) {
         SideEffect {
-            demandPageBackdrop.fallbackColor = surfaceColor
+            demandPageBackdrop.fallbackColor = fallbackColor
             demandPageBackdrop.setDelegateAttached(captureActive)
         }
     }
