@@ -475,8 +475,8 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.TokenUsage),
                 )
                 ArrowPreference(
-                    title = "悬浮窗与余额",
-                    summary = "胶囊悬浮窗与中转站余额查询",
+                    title = "中转站余额",
+                    summary = "中转站账号配置与余额查询",
                     onClick = { onNavigate(AppRoute.BalanceOverlaySettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.BalanceOverlaySettings),
                 )

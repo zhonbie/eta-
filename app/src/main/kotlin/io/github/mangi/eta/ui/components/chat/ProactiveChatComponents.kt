@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.mind.PendingActionProposal
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.markdown.MarkdownTone
@@ -61,7 +62,6 @@ import io.github.mangi.eta.ui.model.ProactivePendingActionUi
 import io.github.mangi.eta.ui.model.QuietDeskFocusOverviewUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -668,7 +668,7 @@ internal fun ProactiveOriginAndBriefSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (originSummary.isNotBlank()) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -690,7 +690,7 @@ internal fun ProactiveOriginAndBriefSheet(
             }
 
             if (!briefSlug.isNullOrBlank()) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -877,7 +877,7 @@ internal fun QuietDeskFocusOverviewSheet(
                         text = stringResource(R.string.mind_quiet_desk_sheet_topics),
                         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     )
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -912,7 +912,7 @@ internal fun QuietDeskFocusOverviewSheet(
                         text = stringResource(R.string.mind_quiet_desk_sheet_briefs),
                         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     )
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
                         overview.recentBriefs.forEach { brief ->
                             Row(
                                 modifier = Modifier

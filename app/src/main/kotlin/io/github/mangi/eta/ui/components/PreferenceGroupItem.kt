@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -26,7 +25,6 @@ internal fun PreferenceGroupItem(
     val colors = MiuixTheme.colorScheme
     val radius = CardDefaults.CornerRadius
     val glassEnabled = LocalAppearanceSettings.current.glassUiEnabled
-    val isDark = colors.background.luminance() < 0.5f
     val surface = if (isFirst || isLast) {
         Modifier.glassSurface(
             enabled = glassEnabled,
@@ -41,11 +39,11 @@ internal fun PreferenceGroupItem(
             backdrop = null,
         )
     } else if (glassEnabled) {
-        // 中间项与首尾玻璃渐变中段同色半透明，避免描边接缝。
+        // 中间项与首尾玻璃渐变（均值约 0.54~0.56）加顶部 sheen 后的观感对齐，
+        // 取约 0.61 同色半透明，避免描边接缝。
         Modifier.background(
             colors.surfaceContainer.copy(
-                alpha = (if (isDark) 0.67f else 0.64f) *
-                    LocalAppearanceSettings.current.cardAlpha,
+                alpha = 0.61f * LocalAppearanceSettings.current.cardAlpha,
             ),
         )
     } else {

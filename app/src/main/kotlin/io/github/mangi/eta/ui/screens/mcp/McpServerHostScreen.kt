@@ -64,7 +64,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -301,7 +300,7 @@ internal fun McpServerHostScreen(
 
         item(key = "connection") {
             SmallTitle(stringResource(R.string.mcp_host_group_connection))
-            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+            GlassCard(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
                 BasicComponent(
                     title = stringResource(R.string.mcp_host_url),
                     summary = urls.joinToString("\n"),
@@ -355,7 +354,7 @@ internal fun McpServerHostScreen(
 
         item(key = "tiers") {
             SmallTitle(stringResource(R.string.mcp_host_group_tiers))
-            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+            GlassCard(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
                 McpExposureTier.entries.forEach { tier ->
                     // 该分级的工具在本机全部不可用（缺 Root/Xposed/权限，或已在工具列表关闭）时置灰并显示为关闭
                     val available = availableTiers?.contains(tier) ?: true
@@ -382,7 +381,7 @@ internal fun McpServerHostScreen(
         item(key = "security") {
             val since = System.currentTimeMillis() - MCP_CALLS_WINDOW_MS
             SmallTitle(stringResource(R.string.mcp_host_group_security))
-            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+            GlassCard(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
                 // 确认依赖通知：未授权时开关置灰显示为关闭，点按跳转系统通知设置
                 Box {
                     SwitchPreference(

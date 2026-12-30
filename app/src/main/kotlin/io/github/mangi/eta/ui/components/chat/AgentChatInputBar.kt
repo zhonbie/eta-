@@ -28,7 +28,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,6 +79,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -1258,10 +1258,19 @@ private fun ThinkingEffortSliderCard(
                 .fillMaxWidth()
                 .padding(top = 14.dp),
         ) {
-            BoxWithConstraints(
+            // 不用带约束的 Box：GlassTransformPopup 会对弹层内容做 intrinsic 测量，
+            // 它在 intrinsic 测量时抛 IllegalStateException 导致点胶囊闪退；
+            // 改普通 Box + onSizeChanged 量宽，首帧 trackWidthPx=0 时 usableWidth 钳到 0.dp 防负宽度。
+            val density = LocalDensity.current
+            var trackWidthPx by remember { mutableIntStateOf(0) }
+            val thumbSize = 28.dp
+            val trackWidth = with(density) { trackWidthPx.toDp() }
+            val usableWidth = (trackWidth - thumbSize).coerceAtLeast(0.dp)
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 44.dp)
+                    .onSizeChanged { trackWidthPx = it.width }
                     .semantics {
                         contentDescription =
                             "思考强度滑动条，当前${effort.chineseLabel()}，拖动切换档位"
@@ -1269,6 +1278,7 @@ private fun ThinkingEffortSliderCard(
                     .pointerInput(options) {
                         if (options.size <= 1) return@pointerInput
                         fun selectAt(x: Float) {
+                            if (size.width <= 0) return
                             val ratio = (x / size.width.toFloat()).coerceIn(0f, 1f)
                             val index = (ratio * (options.size - 1)).roundToInt()
                                 .coerceIn(0, options.lastIndex)
@@ -1290,8 +1300,6 @@ private fun ThinkingEffortSliderCard(
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val trackWidth = maxWidth
-                val thumbSize = 28.dp
                 // 未走满的轨道用弱化色打底，渐变只铺到圆钮位置。
                 Box(
                     modifier = Modifier
@@ -1302,7 +1310,7 @@ private fun ThinkingEffortSliderCard(
                 )
                 Box(
                     modifier = Modifier
-                        .width(thumbSize / 2 + (trackWidth - thumbSize) * animatedFraction)
+                        .width(thumbSize / 2 + usableWidth * animatedFraction)
                         .height(10.dp)
                         .clip(RoundedCornerShape(5.dp))
                         .background(gradient),
@@ -1315,7 +1323,7 @@ private fun ThinkingEffortSliderCard(
                             modifier = Modifier
                                 .offset(
                                     x = thumbSize / 2 +
-                                        (trackWidth - thumbSize) * tickFraction - 2.dp,
+                                        usableWidth * tickFraction - 2.dp,
                                 )
                                 .size(4.dp)
                                 .clip(CircleShape)
@@ -1326,7 +1334,7 @@ private fun ThinkingEffortSliderCard(
                 // 白色圆钮。
                 Box(
                     modifier = Modifier
-                        .offset(x = (trackWidth - thumbSize) * animatedFraction)
+                        .offset(x = usableWidth * animatedFraction)
                         .size(thumbSize)
                         .clip(CircleShape)
                         .background(Color.White)

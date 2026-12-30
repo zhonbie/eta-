@@ -27,6 +27,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -51,10 +52,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *   （用户气泡收角、分组卡首尾项）必须走这一档，因为 glassPanel 的
  *   GlassShape 只支持统一圆角。
  *
- * 底色 alpha 刻意明显低于实色（轻量档深色约 0.74→0.60、浅色约 0.72→0.56，
+ * 底色 alpha 刻意明显低于实色（轻量档渐变均值深色约 0.56、浅色约 0.54，
  * 再乘卡片不透明度），背景图能透出来、玻璃感肉眼可见；同时保留足够色调
- * 保证文字对比度。卡片不透明度（cardAlpha，0.3~1）同时作用于两档：
- * 实时档乘在色调层上，轻量档乘在渐变底色上。
+ * 保证文字对比度。卡片不透明度（cardAlpha，0.2~1，默认 0.65）同时作用于
+ * 两档：实时档乘在色调层上，轻量档乘在渐变底色与 sheen 上；玻璃关时
+ * 底色 alpha 取 cardAlpha 钳到 0.75~1，背景仍能微微透出又不至于看不清字。
  *
  * [enabled] 默认取外观设置里的「玻璃化界面」开关（LocalAppearanceSettings.glassUiEnabled），
  * 调用方一般无需传参；需要局部强制开/关时再显式传入。
@@ -71,20 +73,26 @@ internal fun Modifier.glassSurface(
 ): Modifier {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.background.luminance() < 0.5f
+    val cardAlpha = (cardAlphaOverride ?: LocalAppearanceSettings.current.cardAlpha)
+        .coerceIn(0f, 1f)
 
     if (!enabled) {
+        // 玻璃关时也不是全实色：底色 alpha 按卡片不透明度钳到 0.75~1，
+        // 全局背景能透一点出来，滑杆在关玻璃时同样有反馈。
         return this
             .clip(shape)
-            .background(containerColor, shape)
+            .background(
+                containerColor.copy(
+                    alpha = containerColor.alpha * cardAlpha.coerceIn(0.75f, 1f),
+                ),
+                shape,
+            )
             .border(
                 width = 0.5.dp,
                 color = colors.outline.copy(alpha = if (isDark) 0.35f else 0.28f),
                 shape = shape,
             )
     }
-
-    val cardAlpha = (cardAlphaOverride ?: LocalAppearanceSettings.current.cardAlpha)
-        .coerceIn(0f, 1f)
 
     // 边缘高光：顶部亮边 → 中部弱描边 → 底部暗边，模拟液态玻璃的折射收边。
     // 描边加宽到 1.25dp 并提高亮边 alpha，让玻璃轮廓在纯色底上也一眼可见。
@@ -97,10 +105,12 @@ internal fun Modifier.glassSurface(
     )
 
     // 轻量档 / 无 Shader 时的降级背景：半透明渐变 + 顶部内高光 + 渐变描边。
-    // 底色 alpha 再乘外观设置的卡片不透明度（cardAlpha，默认 1），供用户调玻璃通透程度。
-    val topAlpha = (if (isDark) 0.74f else 0.72f) * cardAlpha
-    val bottomAlpha = (if (isDark) 0.60f else 0.56f) * cardAlpha
-    val sheenAlpha = if (isDark) 0.14f else 0.34f
+    // 渐变均值深色约 0.56、浅色约 0.54，再乘外观设置的卡片不透明度
+    // （cardAlpha，默认 0.65），供用户调玻璃通透程度；sheen 同样乘
+    // cardAlpha 并封顶，避免低不透明度时顶部白雾反而把背景盖实。
+    val topAlpha = (if (isDark) 0.64f else 0.62f) * cardAlpha
+    val bottomAlpha = (if (isDark) 0.48f else 0.46f) * cardAlpha
+    val sheenAlpha = (if (isDark) 0.10f else 0.20f) * cardAlpha
     val lightweight = Modifier
         .clip(shape)
         .background(
@@ -138,7 +148,7 @@ internal fun Modifier.glassSurface(
     // （权限/思考胶囊的状态色）按其 alpha 叠加保状态可辨；两者都乘 cardAlpha，
     // 透明度滑杆在实时档同样肉眼可见。
     val tintAlpha = if (containerColor.alpha >= 0.99f) {
-        (if (isDark) 0.36f else 0.34f) * cardAlpha
+        (if (isDark) 0.30f else 0.28f) * cardAlpha
     } else {
         containerColor.alpha * 0.85f * cardAlpha
     }
@@ -147,7 +157,8 @@ internal fun Modifier.glassSurface(
             backdrop = backdrop,
             shape = GlassShape(cornerRadius),
             style = GlassDefaults.style(isDark),
-            material = GlassPopupDefaults.material(),
+            // 用输入栏同款 puredThinGlass 薄材质，比弹窗材质更透，背景图透得出来。
+            material = GlassMaterials.puredThinGlass(isDark),
             stroke = GlassPopupDefaults.stroke(),
             shadow = GlassShadows.Regular,
             shading = false,

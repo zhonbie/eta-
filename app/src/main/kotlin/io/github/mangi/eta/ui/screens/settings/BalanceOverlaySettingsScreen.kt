@@ -1,9 +1,6 @@
 package io.github.mangi.eta.ui.screens.settings
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,7 +14,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,13 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.mangi.eta.agent.overlay.BalanceOverlayPrefs
 import io.github.mangi.eta.ui.components.GlassCard
-import io.github.mangi.eta.agent.overlay.BalanceOverlayService
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.BalanceCredential
@@ -47,7 +38,6 @@ import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SecretVisibilityToggleButton
 import io.github.mangi.eta.ui.components.SecureTextField
-import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,17 +47,16 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 「悬浮窗与余额」设置页：胶囊悬浮窗开关/刷新间隔，以及每个供应商的中转站
- * 登录配置（地址、账号、密码/Token，加密存储）与余额立即查询。
+ * 「中转站余额」设置页：每个供应商的中转站登录配置（地址、账号、
+ * 密码/Token，加密存储）与余额立即查询；Token 用量页的余额卡片复用同一套
+ * 凭据。查询失败明确显示原因。
  *
- * 无悬浮窗权限时先引导去系统设置授权，回来后才真正开启；查询失败明确显示原因。
+ * 路由/文件名仍保留旧名 BalanceOverlaySettings，避免序列化存档失效。
  */
 @Composable
 internal fun BalanceOverlaySettingsScreen(
@@ -75,17 +64,10 @@ internal fun BalanceOverlaySettingsScreen(
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
-    val coroutineScope = rememberCoroutineScope()
 
     val initialProviders = remember { ProviderRepository.cachedProviders() }
     val providers by ProviderRepository.providersFlow()
         .collectAsStateWithLifecycle(initialValue = initialProviders)
-
-    var overlayEnabled by remember { mutableStateOf(BalanceOverlayPrefs.isEnabled(appContext)) }
-    var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(appContext)) }
-    var pendingEnable by remember { mutableStateOf(false) }
-    var overlayStatus by remember { mutableStateOf<String?>(null) }
-    var refreshMinutes by remember { mutableStateOf(BalanceOverlayPrefs.refreshMinutes(appContext)) }
 
     // 已保存的凭据（providerId -> 配置）；null 表示还没加载完，先不渲染表单避免覆盖输入。
     var credentials by remember { mutableStateOf<Map<String, BalanceCredential?>?>(null) }
@@ -100,123 +82,10 @@ internal fun BalanceOverlaySettingsScreen(
         }
     }
 
-    val enableOverlay: () -> Unit = {
-        if (BalanceOverlayService.start(appContext)) {
-            BalanceOverlayPrefs.setEnabled(appContext, true)
-            overlayEnabled = true
-            overlayStatus = "悬浮窗已开启，可拖拽移动，点击打开应用"
-        } else {
-            overlayEnabled = false
-            overlayStatus = "悬浮窗启动失败，请稍后重试"
-        }
-    }
-
-    // 从系统悬浮窗权限页返回时复查：已授权且之前点了开启就真正开启，未授权如实提示。
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasOverlayPermission = Settings.canDrawOverlays(appContext)
-                overlayEnabled = BalanceOverlayPrefs.isEnabled(appContext)
-                if (!pendingEnable && overlayEnabled && hasOverlayPermission &&
-                    !BalanceOverlayService.isRunning
-                ) {
-                    // 进程被杀后回到本页自动恢复悬浮窗。
-                    enableOverlay()
-                }
-                if (pendingEnable) {
-                    pendingEnable = false
-                    if (hasOverlayPermission) {
-                        enableOverlay()
-                    } else {
-                        overlayStatus = "未授予悬浮窗权限，悬浮窗未开启"
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val onOverlayToggle: (Boolean) -> Unit = { enabled ->
-        if (enabled) {
-            if (Settings.canDrawOverlays(appContext)) {
-                hasOverlayPermission = true
-                enableOverlay()
-            } else {
-                pendingEnable = true
-                overlayStatus = "需要先授予悬浮窗权限，正在打开系统设置…"
-                val opened = runCatching {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${appContext.packageName}"),
-                        ),
-                    )
-                }.isSuccess
-                if (!opened) {
-                    pendingEnable = false
-                    overlayStatus = "无法打开系统悬浮窗权限设置，请到系统设置中手动授予"
-                }
-            }
-        } else {
-            BalanceOverlayPrefs.setEnabled(appContext, false)
-            BalanceOverlayService.stop(appContext)
-            overlayEnabled = false
-            overlayStatus = "悬浮窗已关闭"
-        }
-    }
-
     ScaffoldPage(
-        title = "悬浮窗与余额",
+        title = "中转站余额",
         onBack = onBack,
     ) {
-        item(key = "balance_overlay_title") {
-            SmallTitle("胶囊悬浮窗")
-        }
-        item(key = "balance_overlay") {
-            GlassCard(
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 12.dp),
-            ) {
-                SwitchPreference(
-                    title = "显示余额悬浮窗",
-                    summary = when {
-                        overlayEnabled && hasOverlayPermission ->
-                            "显示余额与今日/累计 token 消耗，可拖拽，点击打开应用"
-                        !hasOverlayPermission ->
-                            "开启时需要授予「显示在其他应用上层」权限"
-                        else -> "显示余额与今日/累计 token 消耗"
-                    },
-                    checked = overlayEnabled && hasOverlayPermission,
-                    onCheckedChange = onOverlayToggle,
-                )
-                GlassDropdownPreference(
-                    title = "刷新间隔",
-                    items = BalanceOverlayPrefs.REFRESH_OPTIONS_MINUTES.map { "$it 分钟" },
-                    selectedIndex = BalanceOverlayPrefs.REFRESH_OPTIONS_MINUTES
-                        .indexOf(refreshMinutes).coerceAtLeast(0),
-                    backdrop = currentGlassOverlayBackdrop(),
-                    onSelectedIndexChange = { index ->
-                        BalanceOverlayPrefs.REFRESH_OPTIONS_MINUTES.getOrNull(index)?.let { minutes ->
-                            refreshMinutes = minutes
-                            BalanceOverlayPrefs.setRefreshMinutes(appContext, minutes)
-                            BalanceOverlayService.requestRefresh(appContext)
-                        }
-                    },
-                )
-                if (overlayStatus != null) {
-                    Text(
-                        text = overlayStatus.orEmpty(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
-                }
-            }
-        }
-
         item(key = "balance_providers_title") {
             SmallTitle("中转站余额查询")
         }
@@ -248,7 +117,9 @@ internal fun BalanceOverlaySettingsScreen(
 
         item(key = "balance_hint") {
             FooterHint(
-                "账号与密码/Token 用系统 Keystore 加密保存在本机，只会发往你填写的中转站地址。" +
+                "账号填站点用户名（支持邮箱登录的站可填邮箱）；用访问令牌时账号填数字用户 ID；" +
+                    "开启人机验证的站点请改用访问令牌，或只靠 API Key 查询。" +
+                    "账号与密码/Token 用系统 Keystore 加密保存在本机，只会发往你填写的中转站地址。" +
                     "查询依次尝试 /api/usage/token/（API Key 即可）、/api/user/self、/user/balance、" +
                     "/api/v1/auth/key、" +
                     "/v1/dashboard/billing 等常见接口；全部失败时显示未知，不会编造余额。" +
@@ -344,7 +215,9 @@ private fun ProviderBalanceCard(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "填访问令牌时按 Bearer Token 查询；填账号+密码时还会尝试登录中转站换取会话。",
+                    text = "账号填站点用户名（支持邮箱登录的站可填邮箱）；用访问令牌时账号填数字用户 ID，" +
+                        "令牌按 Bearer Token 查询；填账号+密码时还会尝试登录中转站换取会话。" +
+                        "开启人机验证的站点请改用访问令牌或只靠 API Key。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -368,7 +241,6 @@ private fun ProviderBalanceCard(
                                     accountState.setTextAndPlaceCursorAtEnd("")
                                     secretState.setTextAndPlaceCursorAtEnd("")
                                     status = "已清除该供应商的中转站配置"
-                                    BalanceOverlayService.requestRefresh(appContext)
                                 } else {
                                     status = "清除失败，请重试"
                                 }
@@ -390,7 +262,8 @@ private fun ProviderBalanceCard(
                                 providerId = provider.id,
                                 baseUrl = addressState.text.toString().trim(),
                                 account = accountState.text.toString().trim(),
-                                secret = secretState.text.toString().trim(),
+                                // 密码不 trim：首尾空格可能是密码的一部分；账号/地址照常 trim。
+                                secret = secretState.text.toString(),
                             )
                             coroutineScope.launch {
                                 try {
@@ -426,7 +299,8 @@ private fun ProviderBalanceCard(
                                 providerId = provider.id,
                                 baseUrl = address,
                                 account = accountState.text.toString().trim(),
-                                secret = secretState.text.toString().trim(),
+                                // 密码不 trim：首尾空格可能是密码的一部分；账号/地址照常 trim。
+                                secret = secretState.text.toString(),
                             )
                             coroutineScope.launch {
                               try {
@@ -436,7 +310,6 @@ private fun ProviderBalanceCard(
                                 if (saved) {
                                     onCredentialChanged(credential)
                                     status = "已保存（加密存储）"
-                                    BalanceOverlayService.requestRefresh(appContext)
                                     Toast.makeText(
                                         appContext,
                                         "已保存 $providerName 的中转站配置",

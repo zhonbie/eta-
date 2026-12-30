@@ -44,6 +44,7 @@ import io.github.mangi.eta.data.mind.MindVolume
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassOverlayFieldBackgroundColor
 import io.github.mangi.eta.ui.components.rememberDraftTextFieldState
@@ -57,7 +58,6 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -350,7 +350,7 @@ internal fun MindBriefDetailSheet(
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -493,7 +493,7 @@ internal fun MindHistorySheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (entries.isEmpty()) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -508,7 +508,7 @@ internal fun MindHistorySheet(
                     }
                 }
             } else {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     entries.forEach { entry ->
                         val isExpanded = selectedSnapshotId == entry.snapshotId
                         Column(
@@ -665,7 +665,7 @@ internal fun MindScopeSettingsSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
                 SwitchPreference(
                     title = stringResource(R.string.mind_scope_master_title),
                     summary = stringResource(R.string.mind_scope_master_summary),

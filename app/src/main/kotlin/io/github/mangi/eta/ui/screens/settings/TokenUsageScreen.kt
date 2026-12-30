@@ -473,8 +473,8 @@ internal fun TokenUsageScreen(
     val noModelCount = allRows.count { it.modelId == null }
     val cumulativeTotal = remember(allRows) { allRows.sumOf { it.usage().total } }
 
-    // 应用内余额卡片：复用悬浮窗同一套凭据存储与查询器，进入页面自动查已启用
-    // 供应商，逐个更新结果；失败明示原因。悬浮窗保留不变。
+    // 应用内余额卡片：复用「中转站余额」同一套凭据存储与查询器，进入页面自动查
+    // 已启用供应商，逐个更新结果；失败明示原因。
     var balanceRefreshTick by remember { mutableIntStateOf(0) }
     var balanceStates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     // 只展示能查的供应商：已保存中转站凭据，或本身填了 API Key（内置供应商默认
@@ -588,7 +588,7 @@ internal fun TokenUsageScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "余额按「悬浮窗与余额」里保存的中转站配置查询，未配置时用供应商 API Key",
+                                text = "余额按「中转站余额」里保存的中转站配置查询，未配置时用供应商 API Key",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -602,7 +602,7 @@ internal fun TokenUsageScreen(
                     if (balanceProviders.isEmpty()) {
                         Text(
                             text = "暂无已启用且填了 API Key 的供应商，无法查询余额。" +
-                                "请先在「模型供应商」添加并启用，或到「悬浮窗与余额」配置中转站账号。",
+                                "请先在「模型供应商」添加并启用，或到「中转站余额」配置中转站账号。",
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

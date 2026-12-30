@@ -30,31 +30,37 @@ internal sealed interface BalanceResult {
      */
     data class Success(val displayText: String, val detailText: String) : BalanceResult
 
-    /** @param reason 面向用户的失败原因（不含任何凭据与响应正文）。 */
+    /**
+     * @param reason 面向用户的失败原因：多行逐条诊断（接口路径 + 状态码 +
+     *   服务端 message），绝不含密码、token、cookie 或请求头。
+     */
     data class Failure(val reason: String) : BalanceResult
 }
 
 /**
- * 按中转站地址依次尝试常见余额接口并解析：
+ * 按中转站地址依次尝试常见余额接口并解析。凭据严格按用途拆分，互不混用：
  *
- * 1. new-api/one-api 令牌用量 `GET /api/usage/token/`（data.total_available）：
- *    只需供应商的 sk- API Key 即可查询，是中转站最常见的可用接口；此前缺了它，
- *    只填 API Key 时其余接口（需账号访问令牌）必然全部失败，表现为「查询没效果」。
- * 2. new-api 风格 `GET /api/user/self`（data.quota）；Bearer 失败且填了账号时，
- *    再尝试 `POST /api/user/login` 用账号+密码换会话 Cookie 后重试。
- * 3. DeepSeek 风格 `GET /user/balance`（balance_infos[].total_balance）。
- * 4. OpenRouter 风格 `GET /api/v1/auth/key`（data.limit_remaining）。
- * 5. OpenAI 风格 `GET /v1/dashboard/billing/subscription` + `usage`（总额度减已用）。
+ * - 供应商 API Key（[fetch] 的 fallbackApiKey；用户填写的 secret 若以 `sk-`
+ *   开头也可作候选）：只用于令牌用量 `GET /api/usage/token/` 以及
+ *   DeepSeek / OpenRouter / OpenAI billing 探测。
+ * - 账号 + 密码：只用于 `POST /api/user/login`，密码绝不进 Authorization 头。
+ *   此前把密码当 Bearer 打所有接口、又忽略供应商 sk- Key，令牌用量接口
+ *   必然 401，表现为词元站等中转站余额查不到。
+ * - 访问令牌：secret 像访问令牌（长、无空白、令牌字符集）且账号为空或为
+ *   纯数字用户 ID 时，才以 Bearer 查 `GET /api/user/self`
+ *   （纯数字 ID 时带 `New-Api-User` 头）。
  *
- * 认证统一带 `Authorization: Bearer <token>`：优先用用户填写的密码/Token，
- * 未填时回退到供应商本身的 API Key（只发往用户配置的同一地址）。
- * 全部失败返回 [BalanceResult.Failure]；单请求超时 10 秒，任何异常都不向上抛。
+ * 先 `GET /api/status` 探测是否为 new-api 并读 `quota_per_unit` 换算额度；
+ * 确认是 new-api 后跳过 DeepSeek/OpenRouter/billing 等无关探测。
+ * 全部失败返回 [BalanceResult.Failure]，reason 逐条列出每个接口的结果与
+ * 跳过原因；单请求超时 10 秒，任何异常都不向上抛。
  */
 internal object ProviderBalanceFetcher {
     private const val TIMEOUT_SECONDS = 10L
     private const val MAX_BODY_BYTES = 256L * 1024L
+    private const val USER_AGENT = "Eta Android"
 
-    /** new-api 默认 QuotaPerUnit：500000 额度 = 1 美元。 */
+    /** new-api 默认 QuotaPerUnit：500000 额度 = 1 美元（/api/status 有值时以它为准）。 */
     private const val NEW_API_QUOTA_PER_UNIT = 500_000.0
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -82,20 +88,47 @@ internal object ProviderBalanceFetcher {
             ?: fallbackBaseUrl.trim()
         val base = normalizeBase(rawBase)
             ?: return@withContext BalanceResult.Failure("中转站地址无效，请检查后重试")
-        val token = credential?.secret?.trim().takeUnless { it.isNullOrBlank() }
-            ?: fallbackApiKey.trim().takeIf { it.isNotBlank() }
         val account = credential?.account?.trim().orEmpty()
-        if (token == null && account.isBlank()) {
-            return@withContext BalanceResult.Failure("未配置密码/Token，供应商也没有 API Key，无法查询")
+        val secret = credential?.secret?.trim().orEmpty()
+        val providerApiKey = fallbackApiKey.trim()
+
+        // API Key 候选：供应商 Key 优先；填写的 secret 若是 sk- Key 也可作候选。
+        val apiKeys = buildList {
+            if (providerApiKey.isNotBlank()) add(ApiKeyCandidate(providerApiKey, "供应商 API Key"))
+            if (secret.startsWith("sk-") && secret != providerApiKey) {
+                add(ApiKeyCandidate(secret, "填写的 sk- Key"))
+            }
+        }
+        if (apiKeys.isEmpty() && secret.isBlank()) {
+            return@withContext BalanceResult.Failure(
+                if (account.isBlank()) {
+                    "未配置账号密码/Token，供应商也没有 API Key，无法查询"
+                } else {
+                    "只填了账号，未填密码/Token，供应商也没有 API Key，无法查询"
+                },
+            )
         }
 
-        val attempts = Attempts()
+        // 诊断脱敏名单：服务端 message 里若回显了这些值，一律抹掉。
+        val attempts = Attempts(sensitive = listOf(secret, providerApiKey))
         try {
-            fetchTokenUsage(base, token, attempts)?.let { return@withContext it }
-            fetchNewApi(base, account, token, credential?.secret?.trim(), attempts)?.let { return@withContext it }
-            fetchDeepSeek(base, token, attempts)?.let { return@withContext it }
-            fetchOpenRouter(base, token, attempts)?.let { return@withContext it }
-            fetchOpenAiBilling(base, token, attempts)?.let { return@withContext it }
+            val status = probeStatus(base, attempts)
+            val quotaPerUnit = status.quotaPerUnit ?: NEW_API_QUOTA_PER_UNIT
+            fetchTokenUsage(base, apiKeys, quotaPerUnit, attempts)?.let { return@withContext it }
+            fetchNewApi(base, account, secret, quotaPerUnit, attempts)?.let { return@withContext it }
+            if (status.isNewApi) {
+                // 已确认 new-api，其余风格的接口不会存在，跳过并记录原因。
+                attempts.skipped("DeepSeek 余额", "/user/balance", "已确认该站为 new-api，跳过无关探测")
+                attempts.skipped("OpenRouter 余额", "/api/v1/auth/key", "已确认该站为 new-api，跳过无关探测")
+                attempts.skipped(
+                    "OpenAI 计费", "/v1/dashboard/billing/subscription",
+                    "已确认该站为 new-api，跳过无关探测",
+                )
+            } else {
+                fetchDeepSeek(base, apiKeys, attempts)?.let { return@withContext it }
+                fetchOpenRouter(base, apiKeys, attempts)?.let { return@withContext it }
+                fetchOpenAiBilling(base, apiKeys, attempts)?.let { return@withContext it }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -104,117 +137,263 @@ internal object ProviderBalanceFetcher {
         BalanceResult.Failure(attempts.failureReason())
     }
 
-    /** 记录尝试过的接口与最后状态，用于生成明确的失败原因。 */
-    private class Attempts {
-        var lastHttpCode: Int? = null
-        var sawNetworkError: Boolean = false
-        var sawUnauthorized: Boolean = false
+    /** API Key 候选及其来源说明（只用于诊断标签，绝不回显 Key 本身）。 */
+    private data class ApiKeyCandidate(val value: String, val sourceLabel: String)
 
-        fun failureReason(): String = when {
-            sawUnauthorized ->
-                "查询失败：凭据被拒绝（HTTP 401/403），请检查账号、密码/Token 是否正确"
-            lastHttpCode != null ->
-                "查询失败：该地址的常见余额接口均未返回余额（最后响应 HTTP $lastHttpCode）。" +
-                    "中转站请确认地址填站点根地址、密码/Token 填访问令牌或账号密码"
-            sawNetworkError ->
-                "查询失败：网络错误或超时，请检查地址与网络后重试"
-            else ->
-                "查询失败：该地址的常见余额接口均未返回余额"
+    /**
+     * 逐条诊断记录：每条为「标签 路径：结果」。结果只含状态码、服务端
+     * message（截断 120 字并脱敏）或跳过/网络错误原因，
+     * 绝不含密码、token、cookie、请求头，也不回显 HTML 原文。
+     */
+    private class Attempts(sensitive: List<String>) {
+        private val entries = mutableListOf<String>()
+        private val sensitiveValues = sensitive.filter { it.isNotBlank() }.toMutableList()
+
+        /** 登录换到的 token/cookie 也加入脱敏名单，防止服务端 message 回显。 */
+        fun addSensitive(value: String?) {
+            if (!value.isNullOrBlank()) sensitiveValues += value
         }
+
+        fun entry(label: String, path: String, detail: String) {
+            entries += "· $label $path：${sanitize(detail)}"
+        }
+
+        fun skipped(label: String, path: String, reason: String) {
+            entry(label, path, "已跳过，$reason")
+        }
+
+        /** 非 2xx：HTML 标注疑似 WAF/人机验证不回显原文；JSON 只取 message。 */
+        fun httpFailure(label: String, path: String, code: Int, root: JsonObject?, isHtml: Boolean) {
+            val detail = when {
+                isHtml -> "HTTP $code，返回 HTML 页面，疑似 WAF/人机验证拦截（未回显原文）"
+                root != null -> "HTTP $code${messageSuffix(root)}"
+                else -> "HTTP $code"
+            }
+            entry(label, path, detail)
+        }
+
+        /** 2xx 但没有可用的余额字段（含 success=false）。 */
+        fun unusable(label: String, path: String, code: Int, root: JsonObject, expectation: String) {
+            val failed = booleanField(root, "success") == false || booleanField(root, "code") == false
+            val detail = if (failed) {
+                "HTTP $code，success=false${messageSuffix(root)}"
+            } else {
+                "HTTP $code，但未返回$expectation${messageSuffix(root)}"
+            }
+            entry(label, path, detail)
+        }
+
+        fun networkError(label: String, path: String, error: IOException) {
+            entry(label, path, "网络错误或超时（${error.javaClass.simpleName}）")
+        }
+
+        fun failureReason(): String = buildString {
+            append("查询失败，未能获取余额。逐条诊断：")
+            if (entries.isEmpty()) append("\n· 无可用接口可尝试")
+            entries.forEach { append('\n').append(it) }
+            append(
+                "\n提示：中转站地址请填站点根地址；令牌用量只需供应商 sk- API Key；" +
+                    "账号+密码用于登录查询；访问令牌需配纯数字用户 ID。",
+            )
+        }
+
+        /** 服务端 message 后缀：脱敏、去换行、截断到 120 字。 */
+        fun messageSuffix(root: JsonObject): String {
+            val message = extractMessage(root) ?: return ""
+            val cleaned = sanitize(message)
+            if (cleaned.isBlank()) return ""
+            val truncated = if (cleaned.length > 120) cleaned.take(120) + "…" else cleaned
+            return "，服务端 message：$truncated"
+        }
+
+        // 以下两个小工具自包含实现，不依赖外层 object 的成员扩展，避免嵌套类接收者问题。
+        private fun booleanField(root: JsonObject, key: String): Boolean? =
+            (root[key] as? JsonPrimitive)?.booleanOrNull
+
+        private fun stringField(root: JsonObject, key: String): String? =
+            (root[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+        private fun extractMessage(root: JsonObject): String? =
+            stringField(root, "message")
+                ?: stringField(root, "msg")
+                ?: (root["error"] as? JsonObject)?.let { stringField(it, "message") }
+                ?: stringField(root, "error")
+                ?: stringField(root, "detail")
+
+        private fun sanitize(text: String): String {
+            var result = text
+            // 长的先替换，避免短值先把长值切碎后残留片段。
+            for (value in sensitiveValues.sortedByDescending { it.length }) {
+                result = result.replace(value, "***")
+            }
+            return result.replace(Regex("\\s+"), " ").trim()
+        }
+    }
+
+    // ---- 站点探测 ----
+
+    private data class StatusProbe(val isNewApi: Boolean, val quotaPerUnit: Double?)
+
+    /**
+     * `GET /api/status`（公开接口，不带任何凭据）：读到 quota_per_unit，
+     * 或同时有 system_name 与 version，即确认 new-api 并用其额度换算率。
+     * 探测失败不阻断后续接口，只在诊断里留一条。
+     */
+    private fun probeStatus(base: String, attempts: Attempts): StatusProbe {
+        val label = "站点状态探测"
+        val path = "/api/status"
+        val response = getJson(label, "${rootOf(base)}$path", token = null, emptyMap(), attempts)
+            ?: return StatusProbe(isNewApi = false, quotaPerUnit = null)
+        val data = response.root.obj("data")
+        val quotaPerUnit = data?.double("quota_per_unit")?.takeIf { it > 0 }
+        val isNewApi = quotaPerUnit != null ||
+            (data?.string("system_name") != null && data?.string("version") != null)
+        if (isNewApi) {
+            val rate = quotaPerUnit?.let { "，quota_per_unit=${formatQuota(it)}" }.orEmpty()
+            attempts.entry(label, path, "HTTP ${response.code}，识别为 new-api$rate")
+        } else {
+            attempts.entry(
+                label, path,
+                "HTTP ${response.code}，未识别为 new-api，继续其它接口探测" +
+                    attempts.messageSuffix(response.root),
+            )
+        }
+        return StatusProbe(isNewApi = isNewApi, quotaPerUnit = quotaPerUnit)
     }
 
     // ---- 各接口实现 ----
 
     /**
-     * new-api/one-api 令牌用量接口：Bearer sk- Key 即可，返回额度单位的
-     * total_granted / total_used / total_available（500000 额度 = 1 美元）。
-     * unlimited_quota 为 true 时如实显示不限额，不编造数字。
+     * new-api/one-api 令牌用量接口：只用 API Key（绝不用账号密码），返回
+     * 额度单位的 total_granted / total_used / total_available。
+     * 优先 `data.user_quota.total_available`（账号可用额度）；
+     * `unlimited_quota` 只表示该 Key 本身不限额，不代表账号余额无限。
      */
     private fun fetchTokenUsage(
         base: String,
-        token: String?,
+        apiKeys: List<ApiKeyCandidate>,
+        quotaPerUnit: Double,
         attempts: Attempts,
     ): BalanceResult.Success? {
-        if (token.isNullOrBlank()) return null
-        val root = getJson("${rootOf(base)}/api/usage/token/", token, emptyMap(), attempts)
-            ?: return null
-        if (root.boolean("success") == false || root.boolean("code") == false) return null
-        val data = root.obj("data") ?: return null
-        val used = data.double("total_used")
-        if (data.boolean("unlimited_quota") == true) {
-            val detail = buildString {
-                append("该 Key 不限额")
-                if (used != null) append("，已用 \$${formatMoney(used / NEW_API_QUOTA_PER_UNIT)}")
-                append("，来源 /api/usage/token/")
+        val path = "/api/usage/token/"
+        if (apiKeys.isEmpty()) {
+            attempts.skipped("令牌用量", path, "无供应商 API Key（账号密码不能用于此接口）")
+            return null
+        }
+        for (candidate in apiKeys) {
+            val label = "令牌用量（${candidate.sourceLabel}）"
+            val response = getJson(label, "${rootOf(base)}$path", candidate.value, emptyMap(), attempts)
+                ?: continue
+            val root = response.root
+            val data = root.obj("data")
+            if (data == null || root.boolean("success") == false || root.boolean("code") == false) {
+                attempts.unusable(label, path, response.code, root, "data 余额字段")
+                continue
             }
-            return BalanceResult.Success(displayText = "不限额", detailText = detail)
-        }
-        val available = data.double("total_available") ?: return null
-        val dollars = available / NEW_API_QUOTA_PER_UNIT
-        val detail = buildString {
-            append("余额 \$${formatMoney(dollars)}（可用额度 ${formatQuota(available)}")
-            if (used != null) append("，已用额度 ${formatQuota(used)}")
-            append("，来源 /api/usage/token/）")
-        }
-        return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
-    }
-
-    private fun fetchNewApi(
-        base: String,
-        account: String,
-        token: String?,
-        password: String?,
-        attempts: Attempts,
-    ): BalanceResult.Success? {
-        val url = "${rootOf(base)}/api/user/self"
-        // new-api 用 access token 访问时要求 New-Api-User 头带用户 ID（数字）。
-        val extraHeaders = if (account.isNotEmpty() && account.all(Char::isDigit)) {
-            mapOf("New-Api-User" to account)
-        } else {
-            emptyMap()
-        }
-        getJson(url, token, extraHeaders, attempts)?.let { root ->
-            parseNewApiSelf(root)?.let { return it }
-        }
-        // Bearer 没查到且填了账号+密码：尝试登录换会话再查（典型中转站只有账号密码）。
-        if (account.isNotBlank() && !password.isNullOrBlank()) {
-            val session = loginNewApi(base, account, password, attempts)
-            if (session != null) {
-                val headers = buildMap {
-                    put("Cookie", session.cookie)
-                    // new-api 部分版本会话查询也要求 New-Api-User 带用户 ID。
-                    session.userId?.let { put("New-Api-User", it) }
+            val userQuota = data.obj("user_quota")
+            val available = userQuota?.double("total_available") ?: data.double("total_available")
+            val used = userQuota?.double("total_used") ?: data.double("total_used")
+            val unlimited = data.boolean("unlimited_quota") == true
+            if (available != null) {
+                val dollars = available / quotaPerUnit
+                val detail = buildString {
+                    append("余额 \$${formatMoney(dollars)}（可用额度 ${formatQuota(available)}")
+                    if (used != null) append("，已用额度 ${formatQuota(used)}")
+                    if (userQuota?.double("total_available") != null) append("，账号额度 user_quota")
+                    if (unlimited) append("；该 Key 本身不限额（unlimited_quota），此处为账号可用额度")
+                    append(rateSuffix(quotaPerUnit))
+                    append("，来源 $path）")
                 }
-                getJson(url, token = null, extraHeaders = headers, attempts = attempts)
-                    ?.let { root -> parseNewApiSelf(root)?.let { return it } }
+                return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
             }
+            if (unlimited) {
+                val detail = buildString {
+                    append("该 Key 不限额（unlimited_quota，指 Key 本身不限额，不代表账号余额无限）")
+                    if (used != null) append("，已用 \$${formatMoney(used / quotaPerUnit)}")
+                    append("，来源 $path")
+                }
+                return BalanceResult.Success(displayText = "不限额", detailText = detail)
+            }
+            attempts.unusable(
+                label, path, response.code, root,
+                "total_available / user_quota.total_available",
+            )
         }
         return null
     }
 
-    private fun parseNewApiSelf(root: JsonObject): BalanceResult.Success? {
-        if (root.boolean("success") == false) return null
-        val data = root.obj("data") ?: return null
-        val quota = data.double("quota") ?: return null
-        val used = data.double("used_quota")
-        val dollars = quota / NEW_API_QUOTA_PER_UNIT
-        val detail = buildString {
-            append("余额 \$${formatMoney(dollars)}（额度 ${formatQuota(quota)}")
-            if (used != null) append("，已用额度 ${formatQuota(used)}")
-            append("，来源 /api/user/self）")
+    /**
+     * new-api 账号余额：secret 像访问令牌时先 Bearer 查 /api/user/self；
+     * 填了账号+密码时再登录换会话/token 查。密码只进登录请求体，
+     * 绝不进 Authorization 头。
+     */
+    private fun fetchNewApi(
+        base: String,
+        account: String,
+        secret: String,
+        quotaPerUnit: Double,
+        attempts: Attempts,
+    ): BalanceResult.Success? {
+        val selfPath = "/api/user/self"
+        val selfUrl = "${rootOf(base)}$selfPath"
+        val secretIsApiKey = secret.startsWith("sk-")
+
+        // 1) 访问令牌路径：仅当 secret 像令牌、且账号为空或纯数字 ID。
+        val bearerSkipReason = when {
+            secret.isBlank() -> "未填写密码/Token"
+            secretIsApiKey -> "填写的是 sk- API Key，不用于此接口（已用于令牌用量）"
+            !looksLikeAccessToken(secret) -> "secret 不像访问令牌，按登录密码处理，未放入 Authorization 头"
+            account.isNotEmpty() && !account.all(Char::isDigit) ->
+                "账号不是纯数字用户 ID，无法带 New-Api-User 头，secret 按登录密码处理"
+            else -> null
         }
-        return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
+        if (bearerSkipReason == null) {
+            val label = "账号余额（访问令牌）"
+            // new-api 用 access token 访问时要求 New-Api-User 头带用户 ID（数字）。
+            val extraHeaders = if (account.isNotEmpty()) {
+                mapOf("New-Api-User" to account)
+            } else {
+                emptyMap()
+            }
+            getJson(label, selfUrl, secret, extraHeaders, attempts)?.let { response ->
+                parseNewApiSelf(response.root, quotaPerUnit)?.let { return it }
+                attempts.unusable(label, selfPath, response.code, response.root, "data.quota")
+            }
+        } else {
+            attempts.skipped("账号余额（访问令牌）", selfPath, bearerSkipReason)
+        }
+
+        // 2) 账号+密码登录路径。
+        val loginSkipReason = when {
+            account.isBlank() -> "未填写账号"
+            secret.isBlank() -> "未填写密码"
+            secretIsApiKey -> "填写的是 sk- API Key，不是登录密码"
+            else -> null
+        }
+        if (loginSkipReason != null) {
+            attempts.skipped("登录", "/api/user/login", loginSkipReason)
+            return null
+        }
+        return loginAndFetch(base, account, secret, quotaPerUnit, attempts)
     }
 
-    private data class NewApiSession(val cookie: String, val userId: String?)
-
-    /** new-api 登录：成功返回会话 Cookie 与响应里的用户 ID，失败返回 null。 */
-    private fun loginNewApi(
+    /**
+     * `POST /api/user/login` 多形态兼容，依次处理：
+     * require_2fa 明确记录；`data.quota` / `data.user.quota` 直接返回余额；
+     * `data.token` / `data.access_token` 带 Bearer + New-Api-User 查 self；
+     * session cookie 带 Cookie（+ New-Api-User）查 self。
+     * 登录失败读响应体 message 记录，绝不回显密码/token/cookie。
+     */
+    private fun loginAndFetch(
         base: String,
         account: String,
         password: String,
+        quotaPerUnit: Double,
         attempts: Attempts,
-    ): NewApiSession? {
+    ): BalanceResult.Success? {
+        val label = "登录"
+        val path = "/api/user/login"
+        val root = rootOf(base)
         val body = buildString {
             append("{\"username\":")
             append(JsonPrimitive(account).toString())
@@ -222,128 +401,307 @@ internal object ProviderBalanceFetcher {
             append(JsonPrimitive(password).toString())
             append('}')
         }
-        val request = Request.Builder()
-            .url("${rootOf(base)}/api/user/login")
-            .header("Accept", "application/json")
-            .post(body.toRequestBody(jsonMediaType))
-            .build()
-        return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    attempts.record(response.code)
-                    return null
-                }
-                val text = readBounded(response)
-                val root = parseObject(text) ?: return null
-                if (root.boolean("success") == false) return null
-                val cookies = response.headers("Set-Cookie")
-                    .map { it.substringBefore(';').trim() }
-                    .filter { it.contains('=') }
-                val cookie = cookies.takeIf { it.isNotEmpty() }?.joinToString("; ")
-                    ?: return null
-                val userId = root.obj("data")?.double("id")?.toLong()?.toString()
-                NewApiSession(cookie = cookie, userId = userId)
-            }
-        } catch (_: IOException) {
-            attempts.sawNetworkError = true
-            null
+        val request = try {
+            Request.Builder()
+                .url("$root$path")
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+                // 部分站点校验来源，带站点根的 Origin/Referer 模拟网页登录。
+                .header("Origin", originOf(base))
+                .header("Referer", "${originOf(base)}/")
+                .post(body.toRequestBody(jsonMediaType))
+                .build()
         } catch (_: IllegalArgumentException) {
-            null
+            attempts.entry(label, path, "地址无效，未发出请求")
+            return null
         }
-    }
-
-    private fun fetchDeepSeek(base: String, token: String?, attempts: Attempts): BalanceResult.Success? {
-        val root = getJson("${rootOf(base)}/user/balance", token, emptyMap(), attempts) ?: return null
-        val infos = root.array("balance_infos") ?: return null
-        val first = infos.firstOrNull() as? JsonObject ?: return null
-        val total = first.double("total_balance") ?: return null
-        val currency = first.string("currency")?.uppercase(Locale.US).orEmpty()
-        val symbol = when (currency) {
-            "CNY", "RMB" -> "¥"
-            "USD" -> "\$"
-            else -> if (currency.isBlank()) "" else "$currency "
-        }
-        val granted = first.double("granted_balance")
-        val toppedUp = first.double("topped_up_balance")
-        val detail = buildString {
-            append("余额 $symbol${formatMoney(total)}")
-            if (granted != null || toppedUp != null) {
-                append("（赠送 $symbol${formatMoney(granted ?: 0.0)}，充值 $symbol${formatMoney(toppedUp ?: 0.0)}）")
+        val login = try {
+            client.newCall(request).execute().use { response ->
+                val text = readBounded(response)
+                val parsed = parseObject(text)
+                LoginResponse(
+                    code = response.code,
+                    isSuccessful = response.isSuccessful,
+                    isHtml = isHtml(response.header("Content-Type"), text),
+                    root = parsed,
+                    cookies = response.headers("Set-Cookie")
+                        .map { it.substringBefore(';').trim() }
+                        .filter { it.contains('=') },
+                )
             }
-            append("，来源 /user/balance")
+        } catch (error: IOException) {
+            attempts.networkError(label, path, error)
+            return null
         }
-        return BalanceResult.Success(displayText = "$symbol${formatMoney(total)}", detailText = detail)
-    }
 
-    private fun fetchOpenRouter(base: String, token: String?, attempts: Attempts): BalanceResult.Success? {
-        val url = if (base.endsWith("/api/v1")) {
-            "$base/auth/key"
-        } else {
-            "${rootOf(base)}/api/v1/auth/key"
+        if (login.isHtml) {
+            attempts.httpFailure(label, path, login.code, root = null, isHtml = true)
+            return null
         }
-        val root = getJson(url, token, emptyMap(), attempts) ?: return null
-        val data = root.obj("data") ?: return null
-        val usage = data.double("usage")
-        val remaining = data.double("limit_remaining")
-        if (remaining != null) {
-            val detail = buildString {
-                append("余额 \$${formatMoney(remaining)}")
-                if (usage != null) append("（已用 \$${formatMoney(usage)}）")
-                append("，来源 /api/v1/auth/key")
+        val rootJson = login.root
+        if (rootJson == null) {
+            attempts.entry(label, path, "HTTP ${login.code}，返回非 JSON 内容")
+            return null
+        }
+        val data = rootJson.obj("data")
+        // 两步验证：明确记录原因，不再笼统报凭据被拒绝。
+        val message = serverMessage(rootJson).orEmpty()
+        val require2fa = data?.boolean("require_2fa") == true ||
+            rootJson.boolean("require_2fa") == true ||
+            message.contains("2fa", ignoreCase = true) ||
+            message.contains("两步验证") || message.contains("二次验证")
+        if (require2fa) {
+            attempts.entry(
+                label, path,
+                "HTTP ${login.code}，站点要求两步验证（require_2fa），无法自动登录，" +
+                    "请改用访问令牌（配纯数字用户 ID）或供应商 API Key 查询" +
+                    attempts.messageSuffix(rootJson),
+            )
+            return null
+        }
+        if (!login.isSuccessful || rootJson.boolean("success") == false) {
+            attempts.httpFailure(label, path, login.code, rootJson, isHtml = false)
+            return null
+        }
+
+        // 形态一：登录响应直接带额度。
+        val directQuota = data?.double("quota") ?: data?.obj("user")?.double("quota")
+        if (directQuota != null) {
+            val used = data?.double("used_quota") ?: data?.obj("user")?.double("used_quota")
+            return quotaBalance(directQuota, used, quotaPerUnit, source = path)
+        }
+
+        val userId = data?.double("id")?.toLong()?.toString()
+            ?: data?.obj("user")?.double("id")?.toLong()?.toString()
+            ?: account.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+        val selfPath = "/api/user/self"
+        val selfUrl = "$root$selfPath"
+
+        // 形态二：登录返回 token，带 Bearer + New-Api-User 查 self。
+        val loginToken = data?.string("token")?.takeIf { it.isNotBlank() }
+            ?: data?.string("access_token")?.takeIf { it.isNotBlank() }
+        if (loginToken != null) {
+            attempts.addSensitive(loginToken)
+            val tokenLabel = "账号余额（登录令牌）"
+            val headers = userId?.let { mapOf("New-Api-User" to it) } ?: emptyMap()
+            getJson(tokenLabel, selfUrl, loginToken, headers, attempts)?.let { response ->
+                parseNewApiSelf(response.root, quotaPerUnit)?.let { return it }
+                attempts.unusable(tokenLabel, selfPath, response.code, response.root, "data.quota")
             }
-            return BalanceResult.Success(displayText = "\$${formatMoney(remaining)}", detailText = detail)
         }
-        // limit 为 null 且有 usage：不限额的 Key，如实说明而不是编造余额。
-        if (usage != null && data["limit"] is JsonNull) {
-            return BalanceResult.Success(
-                displayText = "不限额",
-                detailText = "该 Key 不限额，已用 \$${formatMoney(usage)}，来源 /api/v1/auth/key",
+
+        // 形态三：session cookie，带 Cookie（部分版本还要 New-Api-User）查 self。
+        val cookie = login.cookies.takeIf { it.isNotEmpty() }?.joinToString("; ")
+        if (cookie != null) {
+            attempts.addSensitive(cookie)
+            login.cookies.forEach { attempts.addSensitive(it.substringAfter('=', "")) }
+            val cookieLabel = "账号余额（登录会话）"
+            val headers = buildMap {
+                put("Cookie", cookie)
+                userId?.let { put("New-Api-User", it) }
+            }
+            getJson(cookieLabel, selfUrl, token = null, extraHeaders = headers, attempts)
+                ?.let { response ->
+                    parseNewApiSelf(response.root, quotaPerUnit)?.let { return it }
+                    attempts.unusable(cookieLabel, selfPath, response.code, response.root, "data.quota")
+                }
+            return null
+        }
+
+        if (loginToken == null) {
+            attempts.entry(
+                label, path,
+                "HTTP ${login.code}，登录响应未返回 quota、token 或 session cookie" +
+                    attempts.messageSuffix(rootJson),
             )
         }
         return null
     }
 
-    private fun fetchOpenAiBilling(base: String, token: String?, attempts: Attempts): BalanceResult.Success? {
+    private data class LoginResponse(
+        val code: Int,
+        val isSuccessful: Boolean,
+        val isHtml: Boolean,
+        val root: JsonObject?,
+        val cookies: List<String>,
+    )
+
+    private fun parseNewApiSelf(root: JsonObject, quotaPerUnit: Double): BalanceResult.Success? {
+        if (root.boolean("success") == false) return null
+        val data = root.obj("data") ?: return null
+        val quota = data.double("quota") ?: data.obj("user")?.double("quota") ?: return null
+        val used = data.double("used_quota") ?: data.obj("user")?.double("used_quota")
+        return quotaBalance(quota, used, quotaPerUnit, source = "/api/user/self")
+    }
+
+    private fun quotaBalance(
+        quota: Double,
+        used: Double?,
+        quotaPerUnit: Double,
+        source: String,
+    ): BalanceResult.Success {
+        val dollars = quota / quotaPerUnit
+        val detail = buildString {
+            append("余额 \$${formatMoney(dollars)}（额度 ${formatQuota(quota)}")
+            if (used != null) append("，已用额度 ${formatQuota(used)}")
+            append(rateSuffix(quotaPerUnit))
+            append("，来源 $source）")
+        }
+        return BalanceResult.Success(displayText = "\$${formatMoney(dollars)}", detailText = detail)
+    }
+
+    /** 换算率与默认值不同时在详情里注明，避免数字对不上时无从解释。 */
+    private fun rateSuffix(quotaPerUnit: Double): String =
+        if (quotaPerUnit != NEW_API_QUOTA_PER_UNIT) {
+            "，按 quota_per_unit=${formatQuota(quotaPerUnit)} 换算"
+        } else {
+            ""
+        }
+
+    private fun fetchDeepSeek(
+        base: String,
+        apiKeys: List<ApiKeyCandidate>,
+        attempts: Attempts,
+    ): BalanceResult.Success? {
+        val path = "/user/balance"
+        if (apiKeys.isEmpty()) {
+            attempts.skipped("DeepSeek 余额", path, "无 API Key（账号密码不用于此接口）")
+            return null
+        }
+        for (candidate in apiKeys) {
+            val label = "DeepSeek 余额（${candidate.sourceLabel}）"
+            val response = getJson(label, "${rootOf(base)}$path", candidate.value, emptyMap(), attempts)
+                ?: continue
+            val root = response.root
+            val first = root.array("balance_infos")?.firstOrNull() as? JsonObject
+            val total = first?.double("total_balance")
+            if (first == null || total == null) {
+                attempts.unusable(label, path, response.code, root, "balance_infos[].total_balance")
+                continue
+            }
+            val currency = first.string("currency")?.uppercase(Locale.US).orEmpty()
+            val symbol = when (currency) {
+                "CNY", "RMB" -> "¥"
+                "USD" -> "\$"
+                else -> if (currency.isBlank()) "" else "$currency "
+            }
+            val granted = first.double("granted_balance")
+            val toppedUp = first.double("topped_up_balance")
+            val detail = buildString {
+                append("余额 $symbol${formatMoney(total)}")
+                if (granted != null || toppedUp != null) {
+                    append("（赠送 $symbol${formatMoney(granted ?: 0.0)}，充值 $symbol${formatMoney(toppedUp ?: 0.0)}）")
+                }
+                append("，来源 $path")
+            }
+            return BalanceResult.Success(displayText = "$symbol${formatMoney(total)}", detailText = detail)
+        }
+        return null
+    }
+
+    private fun fetchOpenRouter(
+        base: String,
+        apiKeys: List<ApiKeyCandidate>,
+        attempts: Attempts,
+    ): BalanceResult.Success? {
+        val path = "/api/v1/auth/key"
+        if (apiKeys.isEmpty()) {
+            attempts.skipped("OpenRouter 余额", path, "无 API Key（账号密码不用于此接口）")
+            return null
+        }
+        val url = if (base.endsWith("/api/v1")) "$base/auth/key" else "${rootOf(base)}$path"
+        for (candidate in apiKeys) {
+            val label = "OpenRouter 余额（${candidate.sourceLabel}）"
+            val response = getJson(label, url, candidate.value, emptyMap(), attempts) ?: continue
+            val root = response.root
+            val data = root.obj("data")
+            val usage = data?.double("usage")
+            val remaining = data?.double("limit_remaining")
+            if (remaining != null) {
+                val detail = buildString {
+                    append("余额 \$${formatMoney(remaining)}")
+                    if (usage != null) append("（已用 \$${formatMoney(usage)}）")
+                    append("，来源 $path")
+                }
+                return BalanceResult.Success(displayText = "\$${formatMoney(remaining)}", detailText = detail)
+            }
+            // limit 为 null 且有 usage：不限额的 Key，如实说明而不是编造余额。
+            if (data != null && usage != null && data["limit"] is JsonNull) {
+                return BalanceResult.Success(
+                    displayText = "不限额",
+                    detailText = "该 Key 不限额（指 Key 本身不限额），已用 \$${formatMoney(usage)}，来源 $path",
+                )
+            }
+            attempts.unusable(label, path, response.code, root, "data.limit_remaining")
+        }
+        return null
+    }
+
+    private fun fetchOpenAiBilling(
+        base: String,
+        apiKeys: List<ApiKeyCandidate>,
+        attempts: Attempts,
+    ): BalanceResult.Success? {
+        val subscriptionPath = "/v1/dashboard/billing/subscription"
+        val usagePath = "/v1/dashboard/billing/usage"
+        if (apiKeys.isEmpty()) {
+            attempts.skipped("OpenAI 计费", subscriptionPath, "无 API Key（账号密码不用于此接口）")
+            return null
+        }
         val v1Base = if (base.endsWith("/v1")) base else "${rootOf(base)}/v1"
-        val subscription = getJson(
-            "$v1Base/dashboard/billing/subscription", token, emptyMap(), attempts,
-        ) ?: return null
-        val hardLimit = subscription.double("hard_limit_usd")
-            ?: subscription.double("system_hard_limit_usd")
-            ?: return null
-        val today = LocalDate.now()
-        val usageUrl = "$v1Base/dashboard/billing/usage" +
-            "?start_date=${today.withDayOfMonth(1)}&end_date=${today.plusDays(1)}"
-        val usage = getJson(usageUrl, token, emptyMap(), attempts) ?: return null
-        // total_usage 单位为美分。
-        val usedCents = usage.double("total_usage") ?: return null
-        val used = usedCents / 100.0
-        val remaining = hardLimit - used
-        return BalanceResult.Success(
-            displayText = "\$${formatMoney(remaining)}",
-            detailText = "余额 \$${formatMoney(remaining)}（总额度 \$${formatMoney(hardLimit)}，" +
-                "本月已用 \$${formatMoney(used)}，来源 /v1/dashboard/billing）",
-        )
+        for (candidate in apiKeys) {
+            val label = "OpenAI 计费（${candidate.sourceLabel}）"
+            val subscription = getJson(
+                label, "$v1Base/dashboard/billing/subscription", candidate.value, emptyMap(), attempts,
+            ) ?: continue
+            val hardLimit = subscription.root.double("hard_limit_usd")
+                ?: subscription.root.double("system_hard_limit_usd")
+            if (hardLimit == null) {
+                attempts.unusable(label, subscriptionPath, subscription.code, subscription.root, "hard_limit_usd")
+                continue
+            }
+            val today = LocalDate.now()
+            val usageUrl = "$v1Base/dashboard/billing/usage" +
+                "?start_date=${today.withDayOfMonth(1)}&end_date=${today.plusDays(1)}"
+            val usage = getJson(label, usageUrl, candidate.value, emptyMap(), attempts) ?: continue
+            // total_usage 单位为美分。
+            val usedCents = usage.root.double("total_usage")
+            if (usedCents == null) {
+                attempts.unusable(label, usagePath, usage.code, usage.root, "total_usage")
+                continue
+            }
+            val used = usedCents / 100.0
+            val remaining = hardLimit - used
+            return BalanceResult.Success(
+                displayText = "\$${formatMoney(remaining)}",
+                detailText = "余额 \$${formatMoney(remaining)}（总额度 \$${formatMoney(hardLimit)}，" +
+                    "本月已用 \$${formatMoney(used)}，来源 /v1/dashboard/billing）",
+            )
+        }
+        return null
     }
 
     // ---- HTTP 与解析工具 ----
 
-    private fun Attempts.record(code: Int) {
-        lastHttpCode = code
-        if (code == 401 || code == 403) sawUnauthorized = true
-    }
+    private data class JsonResponse(val root: JsonObject, val code: Int)
 
-    /** GET JSON；非 2xx、网络错误、非 JSON 对象一律返回 null 并记录状态。 */
+    /**
+     * GET JSON；非 2xx、网络错误、HTML/非 JSON 一律返回 null 并逐条记录。
+     * [token] 只应传 API Key / 访问令牌 / 登录令牌，绝不传登录密码。
+     */
     private fun getJson(
+        label: String,
         url: String,
         token: String?,
         extraHeaders: Map<String, String>,
         attempts: Attempts,
-    ): JsonObject? {
+    ): JsonResponse? {
+        val path = pathOf(url)
         val request = try {
             Request.Builder()
                 .url(url)
                 .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
                 .apply {
                     if (!token.isNullOrBlank()) header("Authorization", "Bearer $token")
                     extraHeaders.forEach { (name, value) -> header(name, value) }
@@ -351,20 +709,59 @@ internal object ProviderBalanceFetcher {
                 .get()
                 .build()
         } catch (_: IllegalArgumentException) {
+            attempts.entry(label, path, "地址无效，未发出请求")
             return null
         }
         return try {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    attempts.record(response.code)
-                    return null
+                val text = readBounded(response)
+                val root = parseObject(text)
+                when {
+                    isHtml(response.header("Content-Type"), text) -> {
+                        attempts.httpFailure(label, path, response.code, root = null, isHtml = true)
+                        null
+                    }
+                    !response.isSuccessful -> {
+                        attempts.httpFailure(label, path, response.code, root, isHtml = false)
+                        null
+                    }
+                    root == null -> {
+                        attempts.entry(label, path, "HTTP ${response.code}，返回非 JSON 内容")
+                        null
+                    }
+                    else -> JsonResponse(root = root, code = response.code)
                 }
-                parseObject(readBounded(response))
             }
-        } catch (_: IOException) {
-            attempts.sawNetworkError = true
+        } catch (error: IOException) {
+            attempts.networkError(label, path, error)
             null
         }
+    }
+
+    /** HTML 判定：Content-Type 或正文以 `<` 开头（JSON 不会如此）。 */
+    private fun isHtml(contentType: String?, text: String): Boolean =
+        contentType?.contains("text/html", ignoreCase = true) == true ||
+            text.trimStart().startsWith("<")
+
+    /** 服务端 message：兼容 message / msg / error.message / error 字符串 / detail。 */
+    private fun serverMessage(root: JsonObject): String? =
+        root.string("message")?.takeIf { it.isNotBlank() }
+            ?: root.string("msg")?.takeIf { it.isNotBlank() }
+            ?: root.obj("error")?.string("message")?.takeIf { it.isNotBlank() }
+            ?: root.string("error")?.takeIf { it.isNotBlank() }
+            ?: root.string("detail")?.takeIf { it.isNotBlank() }
+
+    /**
+     * secret 是否像访问令牌：至少 16 字符、无空白、令牌字符集，且含
+     * 字母+数字混合或为 JWT 形态（两个 `.`）。普通登录密码多半不满足，
+     * 不满足时只走登录路径，绝不把密码放进 Authorization 头。
+     */
+    private fun looksLikeAccessToken(secret: String): Boolean {
+        if (secret.length < 16) return false
+        if (secret.any { it.isWhitespace() }) return false
+        if (!secret.all { it.isLetterOrDigit() || it in "._~+/=-" }) return false
+        val mixed = secret.any(Char::isDigit) && secret.any(Char::isLetter)
+        return mixed || secret.count { it == '.' } >= 2
     }
 
     private fun readBounded(response: okhttp3.Response): String {
@@ -414,6 +811,21 @@ internal object ProviderBalanceFetcher {
             root.endsWith("/api") -> root.removeSuffix("/api")
             else -> root
         }
+    }
+
+    /** 站点根 Origin：scheme://host[:port]，不带路径。 */
+    private fun originOf(base: String): String {
+        val scheme = base.substringBefore("://", missingDelimiterValue = "https")
+        val authority = base.substringAfter("://", missingDelimiterValue = base).substringBefore('/')
+        return "$scheme://$authority"
+    }
+
+    /** 诊断里只显示路径，不显示完整 URL 与查询串。 */
+    private fun pathOf(url: String): String {
+        val afterAuthority = url.substringAfter("://", missingDelimiterValue = url)
+            .substringAfter('/', missingDelimiterValue = "")
+        val path = "/$afterAuthority".substringBefore('?')
+        return path.ifBlank { "/" }
     }
 
     private fun formatMoney(value: Double): String =
