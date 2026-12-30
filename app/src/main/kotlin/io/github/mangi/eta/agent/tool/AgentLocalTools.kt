@@ -26,6 +26,8 @@ import io.github.mangi.eta.agent.runtime.AgentAppContext
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
+import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
+import io.github.mangi.eta.agent.spaces.SpaceTools
 import io.github.mangi.eta.agent.skill.SkillIndexService
 import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
@@ -191,6 +193,7 @@ internal class AgentLocalTools(
         isClosed = closed::get,
     )
     private val githubConnectorTools = GitHubConnectorTools(context)
+    private val spaceTools = SpaceTools(context)
     private val mindTools = MindToolsExecutor(
         context = context,
         memoryToolsEnabled = memoryToolsEnabled,
@@ -364,6 +367,7 @@ internal class AgentLocalTools(
                 "skills_inspect_github" -> textResult(skillTools.inspectGitHub(args))
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
                 in AgentGitHubToolCatalog.names -> textResult(githubConnectorTools.execute(effectiveName, args))
+                in SpaceToolCatalog.names -> textResult(spaceTools.execute(effectiveName, args).toString())
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",

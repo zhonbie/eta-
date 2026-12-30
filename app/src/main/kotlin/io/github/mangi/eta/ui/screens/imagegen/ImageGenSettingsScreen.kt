@@ -138,6 +138,7 @@ internal fun ImageGenSettingsScreen(
                     ImageGenBackend.DOUBAO -> c.copy(doubaoApiKey = "")
                     ImageGenBackend.QWEN -> c.copy(qwenApiKey = "")
                     ImageGenBackend.SILICONFLOW -> c.copy(siliconFlowApiKey = "")
+                    ImageGenBackend.COMFYUI -> c.copy(comfyUiSecret = "")
                 },
                 saveImmediately = true,
             )
@@ -149,6 +150,7 @@ internal fun ImageGenSettingsScreen(
             ImageGenBackend.DOUBAO -> settings.copy(doubao = settings.doubao.copy(linkedProviderId = id))
             ImageGenBackend.QWEN -> settings.copy(qwen = settings.qwen.copy(linkedProviderId = id))
             ImageGenBackend.SILICONFLOW -> settings.copy(siliconFlow = settings.siliconFlow.copy(linkedProviderId = id))
+            ImageGenBackend.COMFYUI -> settings.copy(comfyUi = settings.comfyUi.copy(linkedProviderId = id))
         }
         store.edit(nextSettings, saveImmediately = true)
     }
@@ -160,6 +162,7 @@ internal fun ImageGenSettingsScreen(
         ImageGenBackend.DOUBAO -> settings.doubao.model
         ImageGenBackend.QWEN -> settings.qwen.model
         ImageGenBackend.SILICONFLOW -> settings.siliconFlow.model
+        ImageGenBackend.COMFYUI -> settings.comfyUi.model
     }
     val effectiveBaseUrlForCapability = when {
         usingLinkedProvider -> resolvedLink.baseUrl
@@ -192,6 +195,7 @@ internal fun ImageGenSettingsScreen(
             ImageGenBackend.DOUBAO -> settings.copy(doubao = settings.doubao.copy(model = value))
             ImageGenBackend.QWEN -> settings.copy(qwen = settings.qwen.copy(model = value))
             ImageGenBackend.SILICONFLOW -> settings.copy(siliconFlow = settings.siliconFlow.copy(model = value))
+            ImageGenBackend.COMFYUI -> settings.copy(comfyUi = settings.comfyUi.copy(model = value))
         }.copy(defaultResolution = clampedRes)
         store.edit(updated, saveImmediately = immediate)
     }
@@ -206,6 +210,7 @@ internal fun ImageGenSettingsScreen(
                 ImageGenBackend.DOUBAO -> c.copy(doubaoApiKey = value)
                 ImageGenBackend.QWEN -> c.copy(qwenApiKey = value)
                 ImageGenBackend.SILICONFLOW -> c.copy(siliconFlowApiKey = value)
+                ImageGenBackend.COMFYUI -> c.copy(comfyUiSecret = value)
             },
         )
     }
@@ -317,6 +322,7 @@ internal fun ImageGenSettingsScreen(
                                 ImageGenBackend.DOUBAO -> settings.doubao.model
                                 ImageGenBackend.QWEN -> settings.qwen.model
                                 ImageGenBackend.SILICONFLOW -> settings.siliconFlow.model
+                                ImageGenBackend.COMFYUI -> settings.comfyUi.model
                             }
                             val nextCap = ImageGenModelCapability.resolve(nextBackend, nextModel)
                             store.edit(
@@ -329,6 +335,7 @@ internal fun ImageGenSettingsScreen(
                         },
                         backdrop = currentGlassOverlayBackdrop(),
                     )
+                    if (backend != ImageGenBackend.COMFYUI) {
                     GlassDropdownPreference(
                         title = stringResource(R.string.imagegen_credential_source),
                         items = linkChoiceLabels,
@@ -343,6 +350,7 @@ internal fun ImageGenSettingsScreen(
                         onSelectedIndexChange = onSelectPreset,
                         backdrop = currentGlassOverlayBackdrop(),
                     )
+                    }
                 }
                 if (usingLinkedProvider) {
                     FooterHint(
@@ -377,6 +385,7 @@ internal fun ImageGenSettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            if (backend != ImageGenBackend.COMFYUI) {
                             TextField(
                                 state = modelField,
                                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -388,6 +397,7 @@ internal fun ImageGenSettingsScreen(
                                     },
                                 ),
                             )
+                            }
 
                             if (!usingLinkedProvider) {
                                 when (backend) {
@@ -502,11 +512,25 @@ internal fun ImageGenSettingsScreen(
                                             label = stringResource(R.string.imagegen_field_siliconflow_base_url),
                                         )
                                     }
+
+                                    ImageGenBackend.COMFYUI -> {
+                                        ComfyUiSettingsSection(
+                                            settings = settings,
+                                            secret = store.credentials.comfyUiSecret,
+                                            onSettingsChange = { store.edit(it, saveImmediately = true) },
+                                        )
+                                    }
                                 }
 
                                 SecureTextField(
                                     state = apiKeyField,
-                                    label = stringResource(R.string.imagegen_field_api_key),
+                                    label = stringResource(
+                                        if (backend == ImageGenBackend.COMFYUI) {
+                                            R.string.imagegen_comfyui_secret_label
+                                        } else {
+                                            R.string.imagegen_field_api_key
+                                        },
+                                    ),
                                     visible = apiKeyVisible,
                                     trailingIcon = {
                                         IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {

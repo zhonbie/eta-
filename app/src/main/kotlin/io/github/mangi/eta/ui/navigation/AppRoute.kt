@@ -46,6 +46,12 @@ sealed interface AppRoute : NavKey {
     data object Subagents : AppRoute
 
     @Serializable
+    data object Spaces : AppRoute
+
+    @Serializable
+    data class SpaceDetail(val spaceId: String) : AppRoute
+
+    @Serializable
     data object CustomExecutionPrompt : AppRoute
 
     @Serializable

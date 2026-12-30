@@ -3,6 +3,8 @@ package io.github.mangi.eta.agent.imagegen
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.imagegen.comfyui.ComfyUiClient
+import io.github.mangi.eta.agent.imagegen.comfyui.ComfyUiWorkflowEngine
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.model.provider.CustomHeaderFilter
 import io.github.mangi.eta.agent.model.provider.ProviderUrls
@@ -47,6 +49,11 @@ internal data class ImageGenRequest(
     val resolution: ImageGenResolution = ImageGenResolution.R_1K,
     val count: Int = 1,
     val referenceImages: List<ImageGenInputImage> = emptyList(),
+    /** 以下为 ComfyUI 等支持的渠道可选参数，其它渠道忽略。 */
+    val negativePrompt: String? = null,
+    val seed: Long? = null,
+    val width: Int? = null,
+    val height: Int? = null,
 )
 
 internal data class ImageGenOutputImage(
@@ -114,7 +121,8 @@ internal object ImageGenClient {
         imageDownloadClient: OkHttpClient = if (httpClient === authHttpClient) downloadHttpClient else httpClient,
     ): List<ImageGenOutputImage> {
         runController?.throwIfCancelled()
-        if (config.apiKey.isBlank()) {
+        // ComfyUI 连用户自建服务器，凭据可选，不强制 API Key。
+        if (config.backend != ImageGenBackend.COMFYUI && config.apiKey.isBlank()) {
             throw ImageGenException(
                 "IMAGE_GEN_MISSING_API_KEY",
                 AppStrings.get(
@@ -123,7 +131,7 @@ internal object ImageGenClient {
                 ),
             )
         }
-        if (config.model.isBlank()) {
+        if (config.backend != ImageGenBackend.COMFYUI && config.model.isBlank()) {
             throw ImageGenException(
                 "IMAGE_GEN_MISSING_MODEL",
                 AppStrings.get(
@@ -180,7 +188,42 @@ internal object ImageGenClient {
             ImageGenBackend.DOUBAO -> generateDoubao(config, normalizedRequest, runController, httpClient, imageDownloadClient)
             ImageGenBackend.QWEN -> generateQwen(config, normalizedRequest, runController, httpClient, imageDownloadClient)
             ImageGenBackend.SILICONFLOW -> generateSiliconFlow(config, normalizedRequest, runController, httpClient, imageDownloadClient)
+            ImageGenBackend.COMFYUI -> generateComfyUi(config, normalizedRequest, runController)
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // ComfyUI（用户自建服务器，工作流驱动；失败直接报错，绝不回退云端渠道）
+    // -------------------------------------------------------------------------
+
+    private fun generateComfyUi(
+        config: ImageGenRuntimeConfig,
+        request: ImageGenRequest,
+        runController: AgentRunController?,
+    ): List<ImageGenOutputImage> {
+        val comfy = config.comfyUi
+            ?: throw ImageGenException("COMFYUI_NOT_CONFIGURED", "ComfyUI 还没配置，请前往「设置 → AI 生图」选择 ComfyUI 并导入工作流")
+        val workflow = comfy.selectedWorkflow()
+            ?: throw ImageGenException("COMFYUI_NO_WORKFLOW", "ComfyUI 还没导入工作流，请前往「设置 → AI 生图 → ComfyUI」粘贴 API 格式工作流 JSON")
+        val size = if (request.width != null || request.height != null) {
+            (request.width ?: 1024) to (request.height ?: 1024)
+        } else {
+            ImageGenSizeMapper.comfyUiSize(request.aspectRatio, request.resolution)
+        }
+        return ComfyUiClient.generate(
+            config = ComfyUiClient.connectionOf(comfy, config.apiKey),
+            workflow = workflow,
+            params = ComfyUiWorkflowEngine.ApplyParams(
+                prompt = request.prompt,
+                negativePrompt = request.negativePrompt,
+                seed = request.seed,
+                width = size?.first,
+                height = size?.second,
+                count = request.count,
+            ),
+            referenceImage = request.referenceImages.firstOrNull(),
+            runController = runController,
+        )
     }
 
     // -------------------------------------------------------------------------

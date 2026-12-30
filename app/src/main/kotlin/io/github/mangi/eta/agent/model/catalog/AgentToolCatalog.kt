@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
@@ -53,6 +54,8 @@ internal object AgentToolCatalog {
             if (githubConnectorTools) {
                 AgentGitHubToolCatalog.appendTo(tools)
             }
+            // 空间：本地 HTML 小应用，权限档位在目录过滤与执行入口统一拦截。
+            SpaceToolCatalog.appendTo(tools)
             if (terminalTools) {
                 AgentFileVisionToolCatalog.appendTo(tools)
                 AgentTerminalToolCatalog.appendTo(tools)

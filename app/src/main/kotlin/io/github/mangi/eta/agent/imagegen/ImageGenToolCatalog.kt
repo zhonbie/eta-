@@ -48,6 +48,34 @@ internal object ImageGenToolCatalog {
                     .put("description", "生成张数，默认 1，最多 4。"),
             )
             .put(
+                "negative_prompt",
+                JSONObject()
+                    .put("type", "string")
+                    .put("description", "负面提示词（可选，仅 ComfyUI 等支持的渠道生效）。"),
+            )
+            .put(
+                "seed",
+                JSONObject()
+                    .put("type", "integer")
+                    .put("description", "随机种子（可选，仅 ComfyUI 等支持的渠道生效）；不传用工作流自带值。"),
+            )
+            .put(
+                "width",
+                JSONObject()
+                    .put("type", "integer")
+                    .put("minimum", 64)
+                    .put("maximum", 4096)
+                    .put("description", "输出宽度像素（可选，仅 ComfyUI 生效）。"),
+            )
+            .put(
+                "height",
+                JSONObject()
+                    .put("type", "integer")
+                    .put("minimum", 64)
+                    .put("maximum", 4096)
+                    .put("description", "输出高度像素（可选，仅 ComfyUI 生效）。"),
+            )
+            .put(
                 "reference_images",
                 JSONObject()
                     .put("type", "array")

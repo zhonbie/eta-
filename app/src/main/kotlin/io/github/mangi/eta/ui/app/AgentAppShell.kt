@@ -580,6 +580,8 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
         if (route.taskId.isNullOrBlank()) R.string.route_scheduled_task_new else R.string.route_scheduled_task_edit,
     )
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
+    AppRoute.Spaces -> "空间"
+    is AppRoute.SpaceDetail -> "空间"
     is AppRoute.CustomExecutionPrompt -> "自定义提示词"
     is AppRoute.CustomExecutionPromptEditor -> when (route.id) {
         "legacy" -> "自定义执行提示词"

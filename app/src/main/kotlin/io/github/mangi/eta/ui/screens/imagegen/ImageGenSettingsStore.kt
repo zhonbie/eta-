@@ -148,7 +148,7 @@ internal class ImageGenSettingsStore(
                 )
                 val normalized = draftSettings.copy(defaultResolution = resolved.effectiveDefaultResolution)
                 if (draftSettings.enabled) {
-                    if (resolved.apiKey.isBlank() || resolved.model.isBlank()) return@launch
+                    if (resolved.backend != ImageGenBackend.COMFYUI && (resolved.apiKey.isBlank() || resolved.model.isBlank())) return@launch
                     if (ImageGenSettingsRepository.validateEndpointUrl(resolved.baseUrl) != null) return@launch
                 }
                 ImageGenSettingsRepository.saveCredentials(context.applicationContext, draftCredentials)
@@ -186,6 +186,7 @@ internal class ImageGenSettingsStore(
         ImageGenBackend.DOUBAO -> settings.doubao.linkedProviderId
         ImageGenBackend.QWEN -> settings.qwen.linkedProviderId
         ImageGenBackend.SILICONFLOW -> settings.siliconFlow.linkedProviderId
+        ImageGenBackend.COMFYUI -> settings.comfyUi.linkedProviderId
     }
 
     fun currentApiKey(backend: ImageGenBackend): String = when (backend) {
@@ -195,6 +196,7 @@ internal class ImageGenSettingsStore(
         ImageGenBackend.DOUBAO -> credentials.doubaoApiKey
         ImageGenBackend.QWEN -> credentials.qwenApiKey
         ImageGenBackend.SILICONFLOW -> credentials.siliconFlowApiKey
+        ImageGenBackend.COMFYUI -> credentials.comfyUiSecret
     }
 
     fun save() {
@@ -224,13 +226,13 @@ internal class ImageGenSettingsStore(
                 defaultResolution = resolved.effectiveDefaultResolution,
             )
             if (draftSettings.enabled) {
-                if (resolved.apiKey.isBlank()) {
+                if (resolved.backend != ImageGenBackend.COMFYUI && resolved.apiKey.isBlank()) {
                     if (!silent) {
                         errorMessage = context.getString(R.string.imagegen_error_enable_requires_api_key)
                     }
                     return
                 }
-                if (resolved.model.isBlank()) {
+                if (resolved.backend != ImageGenBackend.COMFYUI && resolved.model.isBlank()) {
                     if (!silent) {
                         errorMessage = context.getString(R.string.imagegen_error_model_id_empty)
                     }
@@ -282,7 +284,7 @@ internal class ImageGenSettingsStore(
                     settingsOverride = draftSettings,
                     credentialsOverride = draftCredentials,
                 )
-                if (resolved.apiKey.isBlank()) {
+                if (resolved.backend != ImageGenBackend.COMFYUI && resolved.apiKey.isBlank()) {
                     errorMessage = context.getString(R.string.imagegen_error_test_requires_api_key)
                     return@launch
                 }
@@ -346,6 +348,7 @@ internal fun ImageGenBackend.displayName(): String = stringResource(
         ImageGenBackend.DOUBAO -> R.string.imagegen_backend_doubao
         ImageGenBackend.QWEN -> R.string.imagegen_backend_qwen
         ImageGenBackend.SILICONFLOW -> R.string.imagegen_backend_siliconflow
+        ImageGenBackend.COMFYUI -> R.string.imagegen_backend_comfyui
     },
 )
 
@@ -358,6 +361,7 @@ internal fun ImageGenBackend.shortName(): String = stringResource(
         ImageGenBackend.DOUBAO -> R.string.imagegen_backend_short_doubao
         ImageGenBackend.QWEN -> R.string.imagegen_backend_short_qwen
         ImageGenBackend.SILICONFLOW -> R.string.imagegen_backend_short_siliconflow
+        ImageGenBackend.COMFYUI -> R.string.imagegen_backend_short_comfyui
     },
 )
 

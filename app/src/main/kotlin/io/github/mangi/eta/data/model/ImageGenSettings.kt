@@ -12,7 +12,8 @@ internal enum class ImageGenBackend(val wireValue: String) {
     XAI("xai"),
     DOUBAO("doubao"),
     QWEN("qwen"),
-    SILICONFLOW("siliconflow");
+    SILICONFLOW("siliconflow"),
+    COMFYUI("comfyui");
 
     companion object {
         fun fromWireValue(value: String?): ImageGenBackend =
@@ -253,6 +254,8 @@ internal object ImageGenModelPresets {
         ImageGenBackend.DOUBAO -> DOUBAO
         ImageGenBackend.QWEN -> QWEN
         ImageGenBackend.SILICONFLOW -> SILICONFLOW
+        // ComfyUI 用用户导入的工作流，没有模型预设。
+        ImageGenBackend.COMFYUI -> emptyList()
     }
 }
 
@@ -351,6 +354,7 @@ internal data class ImageGenSettings(
     val doubao: DoubaoImageConfig = DoubaoImageConfig(),
     val qwen: QwenImageConfig = QwenImageConfig(),
     val siliconFlow: SiliconFlowImageConfig = SiliconFlowImageConfig(),
+    val comfyUi: ComfyUiImageConfig = ComfyUiImageConfig(),
 ) {
     companion object {
         const val STANDALONE_LINK_ID = "__standalone__"
@@ -366,6 +370,8 @@ internal data class ImageGenCredentials(
     val doubaoApiKey: String = "",
     val qwenApiKey: String = "",
     val siliconFlowApiKey: String = "",
+    /** ComfyUI 可选凭据：Bearer Token 或 Basic 密码。 */
+    val comfyUiSecret: String = "",
 ) {
     override fun toString(): String = "ImageGenCredentials(redacted)"
 }

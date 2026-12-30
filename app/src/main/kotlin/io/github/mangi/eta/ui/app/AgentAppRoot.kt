@@ -67,6 +67,8 @@ import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.terminal.shellQuote
+import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
+import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
@@ -722,6 +724,12 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.Subagents>(swipeDismiss, showTopBarBackButton) {
             SubagentSettingsScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.Spaces>(swipeDismiss, showTopBarBackButton) {
+            SpacesScreen(onBack = onPop, onOpenSpace = { onPush(AppRoute.SpaceDetail(it)) })
+        }
+        secondaryEntry<AppRoute.SpaceDetail>(swipeDismiss, showTopBarBackButton) { route ->
+            SpaceDetailScreen(spaceId = route.spaceId, onBack = onPop)
         }
         secondaryEntry<AppRoute.CustomExecutionPrompt>(swipeDismiss, showTopBarBackButton) {
             CustomExecutionPromptScreen(onBack = onPop, onEdit = { onPush(AppRoute.CustomExecutionPromptEditor(it)) })

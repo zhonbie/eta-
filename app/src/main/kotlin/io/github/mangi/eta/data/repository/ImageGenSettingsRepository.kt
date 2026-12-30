@@ -7,6 +7,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.ImageGenRuntimeConfig
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.datastore.SettingsDataStore
+import io.github.mangi.eta.data.model.ComfyUiImageConfig
 import io.github.mangi.eta.data.model.CustomProviderSetting
 import io.github.mangi.eta.data.model.DoubaoImageConfig
 import io.github.mangi.eta.data.model.GeminiEndpointMode
@@ -122,6 +123,8 @@ internal object ImageGenSettingsRepository {
                             ImageGenBackend.SILICONFLOW ->
                                 ProviderSourceRegistry.resolve(provider) == ProviderSourceTypes.SILICONFLOW ||
                                     provider.baseUrl.contains("siliconflow", ignoreCase = true)
+                            // ComfyUI 连用户自建服务器，不关联模型服务商。
+                            ImageGenBackend.COMFYUI -> false
                         }
                     }
                     .map { provider ->
@@ -162,6 +165,7 @@ internal object ImageGenSettingsRepository {
         ImageGenBackend.DOUBAO -> resolveDoubao(settings, credentials, allProviders)
         ImageGenBackend.QWEN -> resolveQwen(settings, credentials, allProviders)
         ImageGenBackend.SILICONFLOW -> resolveSiliconFlow(settings, credentials, allProviders)
+        ImageGenBackend.COMFYUI -> resolveComfyUi(settings, credentials)
     }
 
     private fun resolveGemini(
@@ -386,6 +390,23 @@ internal object ImageGenSettingsRepository {
             defaultAspectRatio = settings.defaultAspectRatio,
             defaultResolution = settings.defaultResolution,
             customHeaders = linked?.customHeaders.orEmpty(),
+        )
+    }
+
+    private fun resolveComfyUi(
+        settings: ImageGenSettings,
+        credentials: ImageGenCredentials,
+    ): ImageGenRuntimeConfig {
+        val cfg = settings.comfyUi
+        return ImageGenRuntimeConfig(
+            enabled = settings.enabled,
+            backend = ImageGenBackend.COMFYUI,
+            model = cfg.selectedWorkflow()?.name ?: cfg.model.trim().ifEmpty { ComfyUiImageConfig.DEFAULT_MODEL },
+            baseUrl = cfg.baseUrl.trim().ifEmpty { ComfyUiImageConfig.DEFAULT_BASE_URL },
+            apiKey = credentials.comfyUiSecret,
+            defaultAspectRatio = settings.defaultAspectRatio,
+            defaultResolution = settings.defaultResolution,
+            comfyUi = cfg,
         )
     }
 

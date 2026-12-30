@@ -591,6 +591,12 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
                 ArrowPreference(
+                    title = "空间",
+                    summary = "白泽生成的本地 HTML 小工具，数据只存本机",
+                    onClick = { onNavigate(AppRoute.Spaces) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Spaces),
+                )
+                ArrowPreference(
                     title = "原词",
                     summary = "两条自定义指令，开关控制是否注入，合并上限4000字符",
                     onClick = { onNavigate(AppRoute.CustomExecutionPrompt) },
@@ -936,6 +942,10 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.McpServers
 
     AppRoute.Subagents -> AppRoute.Subagents
+    AppRoute.Spaces,
+    is AppRoute.SpaceDetail,
+    -> AppRoute.Spaces
+
     AppRoute.CustomExecutionPrompt -> AppRoute.CustomExecutionPrompt
     is AppRoute.CustomExecutionPromptEditor -> null
 

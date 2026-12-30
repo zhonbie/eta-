@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.imagegen
 
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.model.ComfyUiImageConfig
 import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.GeminiEndpointMode
 import io.github.mangi.eta.data.model.GeminiProviderSetting
@@ -148,6 +149,18 @@ internal data class ImageGenModelCapability(
                     supportsEdit = true,
                 )
 
+                // ComfyUI：尺寸由工作流决定，比例/分辨率只作默认宽高映射；支持 1 张参考图图生图。
+                ImageGenBackend.COMFYUI -> ImageGenModelCapability(
+                    supportedResolutions = listOf(
+                        ImageGenResolution.R_1K,
+                        ImageGenResolution.R_2K,
+                        ImageGenResolution.R_4K,
+                    ),
+                    sendsResolutionParam = false,
+                    maxReferenceImages = 1,
+                    supportsEdit = true,
+                )
+
                 ImageGenBackend.SILICONFLOW -> {
                     val isSchnell = lower.contains("flux.1-schnell") || lower.contains("flux-1-schnell")
                     val isKolors = lower.contains("kolors")
@@ -189,6 +202,8 @@ internal data class ImageGenRuntimeConfig(
     val openAiQuality: String = "auto",
     val watermark: Boolean = false,
     val promptExtend: Boolean = true,
+    /** ComfyUI 渠道配置（含工作流）；凭据在 apiKey 字段（可选）。 */
+    val comfyUi: ComfyUiImageConfig? = null,
 ) {
     val capability: ImageGenModelCapability
         get() = ImageGenModelCapability.resolve(backend, model, baseUrl)
@@ -197,7 +212,11 @@ internal data class ImageGenRuntimeConfig(
         get() = capability.clampResolution(defaultResolution)
 
     val isReady: Boolean
-        get() = enabled && apiKey.isNotBlank() && model.isNotBlank() && baseUrl.isNotBlank()
+        get() = if (backend == ImageGenBackend.COMFYUI) {
+            enabled && baseUrl.isNotBlank() && comfyUi?.selectedWorkflow() != null
+        } else {
+            enabled && apiKey.isNotBlank() && model.isNotBlank() && baseUrl.isNotBlank()
+        }
 
     override fun toString(): String =
         "ImageGenRuntimeConfig(enabled=$enabled, backend=${backend.wireValue}, model=$model, ready=$isReady)"
@@ -408,5 +427,30 @@ internal object ImageGenSizeMapper {
                 ImageGenAspectRatio.AUTO -> null
             }
         }
+    }
+
+    /** ComfyUI 默认宽高：AUTO 时不覆盖工作流自带尺寸（返回 null）。 */
+    fun comfyUiSize(
+        aspectRatio: ImageGenAspectRatio,
+        resolution: ImageGenResolution,
+    ): Pair<Int, Int>? {
+        if (aspectRatio == ImageGenAspectRatio.AUTO) return null
+        val longEdge = when (resolution) {
+            ImageGenResolution.R_1K -> 1024
+            ImageGenResolution.R_2K -> 1536
+            else -> 2048
+        }
+        val (w, h) = when (aspectRatio) {
+            ImageGenAspectRatio.RATIO_1_1 -> longEdge to longEdge
+            ImageGenAspectRatio.RATIO_16_9 -> longEdge to longEdge * 9 / 16
+            ImageGenAspectRatio.RATIO_9_16 -> longEdge * 9 / 16 to longEdge
+            ImageGenAspectRatio.RATIO_4_3 -> longEdge to longEdge * 3 / 4
+            ImageGenAspectRatio.RATIO_3_4 -> longEdge * 3 / 4 to longEdge
+            ImageGenAspectRatio.RATIO_3_2 -> longEdge to longEdge * 2 / 3
+            ImageGenAspectRatio.RATIO_2_3 -> longEdge * 2 / 3 to longEdge
+            ImageGenAspectRatio.AUTO -> longEdge to longEdge
+        }
+        fun align8(v: Int) = (v / 8 * 8).coerceAtLeast(64)
+        return align8(w) to align8(h)
     }
 }
