@@ -194,6 +194,8 @@
   <string name="appearance_chat_background_clear">Clear</string>
   <string name="appearance_card_alpha">Card Opacity</string>
   <string name="appearance_card_alpha_summary">Glass card opacity (20% - 100%); higher is more solid, less background shows through</string>
+  <string name="appearance_background_scrim">Background Dimming</string>
+  <string name="appearance_background_scrim_summary">Scrim over the background image (0% - 50%); lower is clearer, raise it if text is hard to read</string>
   <string name="appearance_blur_style">Top bar blur style</string>
   <string name="appearance_blur_style_gaussian">Gradient band</string>
   <string name="appearance_blur_style_progressive">Progressive blur</string>
@@ -1608,6 +1610,10 @@
   <string name="subagent_usage_output">Out %1$s</string>
   <string name="subagent_settings_group_general">General &amp; Model</string>
   <string name="subagent_settings_enable">Enable Subagent</string>
+  <string name="subagent_settings_commander">Commander Mode</string>
+  <string name="subagent_settings_commander_summary">The main agent splits tasks, subagents run in parallel, then results are summarized; can combine with Teaching Mode</string>
+  <string name="subagent_settings_teaching">Teaching Mode</string>
+  <string name="subagent_settings_teaching_summary">Before changing or building things, explain the plan and wait for confirmation, narrate each step, and show how to do it yourself next time</string>
   <string name="subagent_settings_model">Subagent model</string>
   <string name="subagent_settings_follow_primary">Follow main model</string>
   <string name="subagent_settings_follow_primary_named">Follow main model (%1$s)</string>

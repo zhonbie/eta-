@@ -670,6 +670,7 @@ internal object ScheduledTaskRunner {
             globalDeviceSensitiveReadTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS),
             globalDeviceSensitiveActionTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
             globalSubagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            globalCommanderMode = Prefs.isEnabled(Prefs.Keys.AGENT_COMMANDER_ENABLED),
         )
     }
 
@@ -689,6 +690,7 @@ internal object ScheduledTaskRunner {
         globalDeviceSensitiveReadTools: Boolean,
         globalDeviceSensitiveActionTools: Boolean,
         globalSubagentTools: Boolean,
+        globalCommanderMode: Boolean = false,
     ): AgentModelClient.ModelConfig {
         val requestedEffort = task.resolvedReasoningEffort ?: defaultReasoningEffort
         val capabilities = base.reasoningCapabilities
@@ -707,6 +709,9 @@ internal object ScheduledTaskRunner {
             deviceSensitiveReadTools = globalDeviceSensitiveReadTools && task.capabilities.deviceReadTools,
             deviceSensitiveActionTools = globalDeviceSensitiveActionTools && task.capabilities.deviceActionTools,
             subagentTools = globalSubagentTools,
+            commanderMode = globalCommanderMode && globalSubagentTools,
+            // 定时任务无人值守，教学模式的等确认不适用，强制关闭。
+            teachingMode = false,
         )
     }
 

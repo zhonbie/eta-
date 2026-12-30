@@ -26,7 +26,7 @@ internal data class SubagentSettings(
         get() = maxSteps.coerceIn(MIN_MAX_STEPS, MAX_MAX_STEPS)
 
     companion object {
-        const val DEFAULT_MAX_CONCURRENT = 4
+        const val DEFAULT_MAX_CONCURRENT = 3
         const val MIN_MAX_CONCURRENT = 1
         const val MAX_MAX_CONCURRENT = 8
 

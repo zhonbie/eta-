@@ -2768,6 +2768,8 @@ internal class AgentAppState(
                 deviceSensitiveActionTools =
                     agentBooleanForUi(Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS),
                 subagentTools = agentBooleanForUi(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                commanderMode = agentBooleanForUi(Prefs.Keys.AGENT_COMMANDER_ENABLED),
+                teachingMode = agentBooleanForUi(Prefs.Keys.AGENT_TEACHING_ENABLED),
                 thinkingEnabled = runReasoningEffort.enablesReasoning,
                 reasoningEffort = runReasoningEffort,
             )

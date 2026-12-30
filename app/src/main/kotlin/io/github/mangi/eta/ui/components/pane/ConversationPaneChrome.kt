@@ -148,7 +148,7 @@ internal fun conversationPaneContainerColor(): Color {
     return if (LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()) {
         base
     } else {
-        base.copy(alpha = 0.82f)
+        base.copy(alpha = 0.55f)
     }
 }
 

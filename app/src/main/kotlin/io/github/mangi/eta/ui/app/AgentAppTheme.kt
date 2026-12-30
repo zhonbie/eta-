@@ -178,6 +178,7 @@ fun AgentAppTheme(
                                             path = appearance.chatBackgroundImagePath,
                                             isDark = isDark,
                                             modifier = Modifier.fillMaxSize(),
+                                            scrimAlpha = appearance.backgroundScrimAlpha,
                                         )
                                     }
                                     content()

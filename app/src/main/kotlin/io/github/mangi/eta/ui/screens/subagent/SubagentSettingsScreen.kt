@@ -45,6 +45,14 @@ internal fun SubagentSettingsScreen(
     var subagentEnabled by remember(agentPrefs) {
         mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, defaultEnabled) ?: defaultEnabled)
     }
+    val commanderDefault = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_COMMANDER_ENABLED)
+    var commanderEnabled by remember(agentPrefs) {
+        mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_COMMANDER_ENABLED, commanderDefault) ?: commanderDefault)
+    }
+    val teachingDefault = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_TEACHING_ENABLED)
+    var teachingEnabled by remember(agentPrefs) {
+        mutableStateOf(agentPrefs?.getBoolean(Prefs.Keys.AGENT_TEACHING_ENABLED, teachingDefault) ?: teachingDefault)
+    }
 
     val providers by ProviderRepository.providersFlow().collectAsStateWithLifecycle(initialValue = emptyList())
     val primaryProviderId by RuntimeConfigRepository.selectedProviderIdFlow().collectAsStateWithLifecycle(initialValue = null)
@@ -123,15 +131,19 @@ internal fun SubagentSettingsScreen(
 
     var showModelSheet by remember { mutableStateOf(false) }
 
-    val onToggleSubagent: (Boolean) -> Unit = { checked ->
+    fun toggleAgentSwitch(key: String, checked: Boolean, apply: (Boolean) -> Unit) {
         val targetPrefs = agentPrefs
-        if (targetPrefs != null && targetPrefs.edit().putBoolean(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked).commit()) {
-            subagentEnabled = checked
+        if (targetPrefs != null && targetPrefs.edit().putBoolean(key, checked).commit()) {
+            apply(checked)
             Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
             scope.launch {
                 RuntimeConfigRepository.syncToRemotePreferences(EtaApp.serviceInstance)
             }
         }
+    }
+
+    val onToggleSubagent: (Boolean) -> Unit = { checked ->
+        toggleAgentSwitch(Prefs.Keys.AGENT_SUBAGENT_ENABLED, checked) { subagentEnabled = it }
     }
 
     val onSelectModel: (String?) -> Unit = { modelId ->
@@ -199,6 +211,28 @@ internal fun SubagentSettingsScreen(
                     checked = subagentEnabled,
                     enabled = agentPrefs != null,
                     onCheckedChange = onToggleSubagent,
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.subagent_settings_commander),
+                    summary = stringResource(R.string.subagent_settings_commander_summary),
+                    checked = commanderEnabled,
+                    enabled = agentPrefs != null && subagentEnabled,
+                    onCheckedChange = { checked ->
+                        toggleAgentSwitch(Prefs.Keys.AGENT_COMMANDER_ENABLED, checked) {
+                            commanderEnabled = it
+                        }
+                    },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.subagent_settings_teaching),
+                    summary = stringResource(R.string.subagent_settings_teaching_summary),
+                    checked = teachingEnabled,
+                    enabled = agentPrefs != null,
+                    onCheckedChange = { checked ->
+                        toggleAgentSwitch(Prefs.Keys.AGENT_TEACHING_ENABLED, checked) {
+                            teachingEnabled = it
+                        }
+                    },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.subagent_settings_model),

@@ -23,6 +23,19 @@ fun normalizeAppearanceCardAlpha(value: Float): Float {
     return (clamped * 100f).roundToInt() / 100f
 }
 
+const val MIN_APPEARANCE_BACKGROUND_SCRIM_ALPHA = 0f
+const val MAX_APPEARANCE_BACKGROUND_SCRIM_ALPHA = 0.5f
+const val DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA = 0.08f
+
+fun normalizeAppearanceBackgroundScrimAlpha(value: Float): Float {
+    if (!value.isFinite()) return DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA
+    val clamped = value.coerceIn(
+        MIN_APPEARANCE_BACKGROUND_SCRIM_ALPHA,
+        MAX_APPEARANCE_BACKGROUND_SCRIM_ALPHA,
+    )
+    return (clamped * 100f).roundToInt() / 100f
+}
+
 @Serializable
 data class AppearanceSettings(
     val themeMode: AppearanceThemeMode = AppearanceThemeMode.SYSTEM,
@@ -40,6 +53,8 @@ data class AppearanceSettings(
     val chatBackgroundImagePath: String? = null,
     // 玻璃卡片不透明度（0.2~1.0，默认 0.65 让全局背景透出来），消费端在 GlassSurface 中乘到卡片背景色上。
     val cardAlpha: Float = DEFAULT_APPEARANCE_CARD_ALPHA,
+    // 背景图暗化强度（0~0.5，默认 0.08 只留很薄一层保文字可读），外观设置可调。
+    val backgroundScrimAlpha: Float = DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA,
 )
 
 @Serializable

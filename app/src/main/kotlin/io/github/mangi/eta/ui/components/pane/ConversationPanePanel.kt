@@ -348,7 +348,7 @@ internal fun ConversationPanePanel(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(containerColor)
+                            // 外框已垫 containerColor，内框不再叠一层，避免多层 alpha 叠加把背景盖实。
                             .then(bodyCaptureModifier),
                     ) {
                         LazyColumn(

@@ -210,6 +210,8 @@
   <string name="appearance_chat_background_clear">清除</string>
   <string name="appearance_card_alpha">卡片不透明度</string>
   <string name="appearance_card_alpha_summary">玻璃卡片不透明度（20% - 100%），数值越大卡片越实、背景透得越少</string>
+  <string name="appearance_background_scrim">背景图暗化</string>
+  <string name="appearance_background_scrim_summary">背景图上的遮罩强度（0% - 50%），数值越小图片越清楚，文字看不清时调大</string>
   <string name="appearance_blur_style">顶栏模糊样式</string>
   <string name="appearance_blur_style_gaussian">渐变遮罩</string>
   <string name="appearance_blur_style_progressive">渐进模糊</string>
@@ -1596,6 +1598,10 @@
   <string name="subagent_usage_output">输出 %1$s</string>
   <string name="subagent_settings_group_general">通用与模型</string>
   <string name="subagent_settings_enable">启用 Subagent</string>
+  <string name="subagent_settings_commander">指挥官模式</string>
+  <string name="subagent_settings_commander_summary">主智能体拆任务，多个子智能体并行执行后汇总；与教学模式可同时开启</string>
+  <string name="subagent_settings_teaching">教学模式</string>
+  <string name="subagent_settings_teaching_summary">改东西/做东西时先报计划等确认，边做边讲解，完成后告诉你下次自己怎么操作</string>
   <string name="subagent_settings_model">Subagent 模型</string>
   <string name="subagent_settings_follow_primary">跟随主模型</string>
   <string name="subagent_settings_follow_primary_named">跟随主模型 (%1$s)</string>

@@ -75,6 +75,8 @@ internal object AgentModelClient {
                     reasoningEffort = effort,
                     autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
                     subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                    commanderMode = Prefs.isEnabled(Prefs.Keys.AGENT_COMMANDER_ENABLED),
+                    teachingMode = Prefs.isEnabled(Prefs.Keys.AGENT_TEACHING_ENABLED),
                 )
             }
         }
@@ -95,6 +97,8 @@ internal object AgentModelClient {
             systemPrompt = BuiltinProviders.DEFAULT_SYSTEM_PROMPT,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            commanderMode = Prefs.isEnabled(Prefs.Keys.AGENT_COMMANDER_ENABLED),
+            teachingMode = Prefs.isEnabled(Prefs.Keys.AGENT_TEACHING_ENABLED),
             terminalTools = Prefs.isEnabled(Prefs.Keys.AGENT_TERMINAL_TOOLS),
             browserTools = Prefs.isEnabled(Prefs.Keys.AGENT_BROWSER_TOOLS),
             deviceDirectTools = Prefs.isEnabled(Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS),
@@ -434,6 +438,10 @@ internal object AgentModelClient {
         val customBody: List<CustomBody> = emptyList(),
         val autoCompactionEnabled: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+        // 指挥官模式（主智能体拆任务多子代理并行）与教学模式（一半做一半教）：
+        // 两开关独立、互不排斥，可同时开启；子智能体自身运行时强制关闭，避免递归指挥/向用户等确认。
+        val commanderMode: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_COMMANDER_ENABLED),
+        val teachingMode: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_TEACHING_ENABLED),
         val authMode: String = ProviderAuthModes.API_KEY,
     ) {
         val usesHostedWebSearch: Boolean

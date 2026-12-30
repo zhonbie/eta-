@@ -167,6 +167,8 @@ internal object RuntimeConfigRepository {
             deviceSensitiveReadTools = false,
             deviceSensitiveActionTools = false,
             subagentTools = false,
+            commanderMode = false,
+            teachingMode = false,
             hostedWebSearchEnabled = false,
             autoCompactionEnabled = false,
             thinkingEnabled = effort.enablesReasoning,
@@ -205,7 +207,7 @@ internal object RuntimeConfigRepository {
         forked: Boolean = false,
         resolveModel: (String) -> Pair<ProviderSetting, Model>?,
     ): AgentModelClient.ModelConfig {
-        if (forked) return primaryConfig
+        if (forked) return primaryConfig.copy(commanderMode = false, teachingMode = false)
         val chosenPair = settings.modelId?.takeIf { it.isNotBlank() }?.let(resolveModel)
         val base = chosenPair?.let { (provider, model) ->
             buildRuntimeConfig(provider, model)
@@ -233,6 +235,8 @@ internal object RuntimeConfigRepository {
             deviceSensitiveReadTools = primaryConfig.deviceSensitiveReadTools,
             deviceSensitiveActionTools = primaryConfig.deviceSensitiveActionTools,
             subagentTools = primaryConfig.subagentTools,
+            commanderMode = false,
+            teachingMode = false,
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
             autoCompactionEnabled = primaryConfig.autoCompactionEnabled,
@@ -341,6 +345,8 @@ internal object RuntimeConfigRepository {
             reasoningReplayField = model.normalizedReasoningField,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+            commanderMode = Prefs.isEnabled(Prefs.Keys.AGENT_COMMANDER_ENABLED),
+            teachingMode = Prefs.isEnabled(Prefs.Keys.AGENT_TEACHING_ENABLED),
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion
                 ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,

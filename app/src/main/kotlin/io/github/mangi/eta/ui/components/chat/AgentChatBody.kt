@@ -1614,6 +1614,7 @@ internal fun AgentChatBottomBar(
     placeholderOverride: String? = null,
 ) {
     val surface = MiuixTheme.colorScheme.surface
+    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
     // 横向安全区统一由内层 horizontalCutoutPadding 按当前窗格归属侧消费，底部 Insets 仅取底边以避免三键横屏重复留白。
     val bottomBarInsets = bottomBarInsetsOverride ?: rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
@@ -1660,9 +1661,10 @@ internal fun AgentChatBottomBar(
                     .background(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.26f to surface.copy(alpha = 0.86f),
-                            0.55f to surface.copy(alpha = 0.98f),
-                            1.0f to surface,
+                            // 有背景图时底部渐变只留薄层承接输入胶囊，不再整带实色盖图。
+                            0.26f to surface.copy(alpha = if (hasBackgroundImage) 0.30f else 0.86f),
+                            0.55f to surface.copy(alpha = if (hasBackgroundImage) 0.38f else 0.98f),
+                            1.0f to if (hasBackgroundImage) surface.copy(alpha = 0.45f) else surface,
                         ),
                     ),
             )

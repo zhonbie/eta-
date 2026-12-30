@@ -19,6 +19,7 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
+import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA
 import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_CARD_ALPHA
 import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_DENSITY_SCALE
 import io.github.mangi.eta.data.model.ImageGenSettings
@@ -26,6 +27,7 @@ import io.github.mangi.eta.data.model.SpeechSettings
 import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.SubagentSettings
 import io.github.mangi.eta.data.model.WebToolsSettings
+import io.github.mangi.eta.data.model.normalizeAppearanceBackgroundScrimAlpha
 import io.github.mangi.eta.data.model.normalizeAppearanceCardAlpha
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
 import kotlinx.serialization.json.Json
@@ -269,6 +271,8 @@ internal object SettingsDataStore {
         stringPreferencesKey("appearance_chat_background_image_path")
     private val APPEARANCE_CARD_ALPHA =
         floatPreferencesKey("appearance_card_alpha")
+    private val APPEARANCE_BACKGROUND_SCRIM_ALPHA =
+        floatPreferencesKey("appearance_background_scrim_alpha")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -477,6 +481,10 @@ internal object SettingsDataStore {
             cardAlpha = normalizeAppearanceCardAlpha(
                 this[APPEARANCE_CARD_ALPHA] ?: DEFAULT_APPEARANCE_CARD_ALPHA,
             ),
+            backgroundScrimAlpha = normalizeAppearanceBackgroundScrimAlpha(
+                this[APPEARANCE_BACKGROUND_SCRIM_ALPHA]
+                    ?: DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA,
+            ),
         ),
     )
 
@@ -493,5 +501,7 @@ internal object SettingsDataStore {
         this[APPEARANCE_DENSITY_SCALE] = normalizeAppearanceDensityScale(settings.densityScale)
         putOrRemove(APPEARANCE_CHAT_BACKGROUND_IMAGE_PATH, settings.chatBackgroundImagePath)
         this[APPEARANCE_CARD_ALPHA] = normalizeAppearanceCardAlpha(settings.cardAlpha)
+        this[APPEARANCE_BACKGROUND_SCRIM_ALPHA] =
+            normalizeAppearanceBackgroundScrimAlpha(settings.backgroundScrimAlpha)
     }
 }

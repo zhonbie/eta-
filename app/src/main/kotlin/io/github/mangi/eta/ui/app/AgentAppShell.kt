@@ -349,7 +349,14 @@ private fun HomeTopBar(
     onEditCurrentProject: (() -> Unit)? = null,
     centerContent: @Composable (Backdrop?) -> Unit,
 ) {
-    val surfaceColor = MiuixTheme.colorScheme.surface
+    // 有背景图时顶栏带只留薄色，背景图透出；无图保持原实色带。
+    val surfaceColor = MiuixTheme.colorScheme.surface.let { base ->
+        if (LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()) {
+            base
+        } else {
+            base.copy(alpha = 0.35f)
+        }
+    }
     val horizontalCutoutSides = LocalHorizontalCutoutSides.current
     val sidebarIconTint by animateColorAsState(
         targetValue = if (isDockedSidebarExpanded) {

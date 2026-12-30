@@ -145,7 +145,7 @@ private fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {
 }
 
 /**
- * 全局背景层：全屏 Crop 垫图 + 一层轻微遮罩（深色黑 15%、浅色白 15%）保证文字可读又不压暗背景。
+ * 全局背景层：全屏 Crop 垫图 + 一层可调薄遮罩（默认 8%，外观设置可调）保证文字可读又不压暗背景。
  * 无图、文件不存在或解码失败时不绘制任何内容，保持原有界面。
  * 由根层 AgentAppTheme 统一铺设在所有主要页面之下，并录制为背景专用
  * backdrop 供气泡/卡片/胶囊采样做真实模糊。
@@ -155,6 +155,7 @@ internal fun ChatBackgroundLayer(
     path: String?,
     isDark: Boolean,
     modifier: Modifier = Modifier,
+    scrimAlpha: Float = 0.08f,
 ) {
     if (path.isNullOrBlank()) return
     // 每次重组都取文件戳：覆盖换图后路径不变，靠戳变化触发重新解码。
@@ -179,9 +180,9 @@ internal fun ChatBackgroundLayer(
                 .fillMaxSize()
                 .background(
                     if (isDark) {
-                        Color.Black.copy(alpha = 0.15f)
+                        Color.Black.copy(alpha = scrimAlpha.coerceIn(0f, 0.5f))
                     } else {
-                        Color.White.copy(alpha = 0.15f)
+                        Color.White.copy(alpha = scrimAlpha.coerceIn(0f, 0.5f))
                     },
                 ),
         )

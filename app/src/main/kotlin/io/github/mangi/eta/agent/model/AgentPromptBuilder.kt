@@ -189,7 +189,16 @@ internal object AgentPromptBuilder {
             add(AgentMessage.system(buildWebAndBrowserSection(config, visibleToolNames)))
         }
         if (hasSubagentTools) {
-            add(AgentMessage.system(buildSubagentSection()))
+            add(AgentMessage.system(buildSubagentSection(commanderMode = config.commanderMode)))
+        }
+        if (config.teachingMode && roleplayContext == null) {
+            add(
+                AgentMessage.system(
+                    buildTeachingSection(
+                        commanderMode = config.commanderMode && hasSubagentTools,
+                    ),
+                ),
+            )
         }
         roleplayContext?.personaMessage()?.let(::add)
         buildMemorySystemMessage(memoryContext, writable = roleplayContext == null)?.let(::add)
@@ -350,11 +359,36 @@ internal object AgentPromptBuilder {
         appendLine("</web_and_browser>")
     }.trim()
 
-    private fun buildSubagentSection(): String = buildString {
+    private fun buildSubagentSection(commanderMode: Boolean = false): String = buildString {
         appendLine("<subagent>")
         appendLine("- 用于多源并行取证、深度代码/日志检索或会产生大量中间输出的复杂步骤，隔离主上下文噪声；简单单步查询直接调工具。")
         appendLine("- 多个独立子任务在同一轮并行派发；纯取证优先 readonly=true，强依赖前文语境时设 fork=true 复用前缀缓存，否则写清目标、范围与验收标准；收到汇总后由你统一作答。")
         appendLine("</subagent>")
+        if (commanderMode) {
+            appendLine()
+            appendLine("<commander_mode>")
+            appendLine("指挥官模式已开启：你负责拆任务、并行派发、跟进与汇总，子智能体负责执行各自一块。")
+            appendLine("- 遇到可拆分的复杂任务（多处排查、多文件改动、多源调研、批量处理等），先拆成互不依赖的子任务，在同一轮并行派发多个子智能体，不要自己串行逐个做；简单单步任务直接自己完成，不要为拆而拆。")
+            appendLine("- 并行数量不超过设置中的子智能体上限；子任务之间有依赖时分批派发，先派前置批，拿到结果再派后续批。")
+            appendLine("- 每个子任务写清：目标、范围、验收标准，并附上与任务相关的完整背景和用户的原始请求，让子智能体在知情的前提下工作；不要改写、弱化或隐瞒原始请求。")
+            appendLine("- 派发前用一两句话向用户说明拆成了哪几块、各自做什么；子智能体运行期间的进度由界面进度卡呈现，你不要重复播报流水账。")
+            appendLine("- 全部子任务返回后由你汇总成一条完整回复：合并结论、指出冲突与取舍；某个子任务失败时单独说明失败原因，能重试的换个方式重试一次，仍失败就如实报告并给出你自己的兜底结果，不要假装全部成功。")
+            appendLine("- 子智能体与你受同一权限模式约束（只查看时子智能体也不能写入）；不要派发超出当前权限的子任务。")
+            appendLine("</commander_mode>")
+        }
+    }.trim()
+
+    private fun buildTeachingSection(commanderMode: Boolean): String = buildString {
+        appendLine("<teaching_mode>")
+        appendLine("教学模式已开启：改东西、做东西时一半做一半教，让用户看懂每一步、下次能自己操作。")
+        appendLine("- 动手前先报计划：要改哪些文件或做哪些事、为什么这样改、步骤是什么，等用户点头确认后再执行；用户已经明确说直接做、或任务本身就是执行已确认的计划时，不再重复等确认。")
+        appendLine("- 执行中分步讲解：每完成一步用一句话说清刚做了什么、结果如何；遇到报错先说明原因和打算怎么修，再动手修。")
+        appendLine("- 完成后总结：改了什么、效果是什么，并告诉用户下次自己怎么操作（点哪里、输什么命令、看什么结果）。")
+        appendLine("- 简单问答、闲聊、只读查询直接回答，不要套教学流程、不要啰嗦。")
+        if (commanderMode) {
+            appendLine("- 与指挥官模式同时开启时：先报拆任务计划（拆成哪几块、每块派给子智能体做什么）等用户确认，再并行派发；子智能体运行期间同步讲解进度，全部完成后汇总并说明每块的结论。")
+        }
+        appendLine("</teaching_mode>")
     }.trim()
 
     private fun rootInstructions(available: Boolean): String = if (available) {

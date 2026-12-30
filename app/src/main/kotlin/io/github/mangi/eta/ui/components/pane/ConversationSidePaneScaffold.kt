@@ -48,6 +48,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalHorizontalCutoutSides
 import io.github.mangi.eta.ui.app.LocalPlatformDensity
 import io.github.mangi.eta.ui.app.LocalTopLayer
@@ -199,8 +200,16 @@ fun ConversationSidePaneScaffold(
             )
 
             val dividerBaseColor = MiuixTheme.colorScheme.dividerLine
-            val chatCanvasColor = MiuixTheme.colorScheme.surface
-            val isDark = chatCanvasColor.luminance() < 0.5f
+            // 有全局背景图时聊天画布与外层容器全透明，图片直接做全界面底图；
+            // 此前 chatCanvasColor 无条件实色 surface，全屏盖死根层背景图（聊天页背景不生效的元凶）。
+            val hasBackgroundImage =
+                !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+            val chatCanvasColor = if (hasBackgroundImage) {
+                Color.Transparent
+            } else {
+                MiuixTheme.colorScheme.surface
+            }
+            val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
             val contentHorizontalCutoutSides = if (isDockedRevealed) {
                 WindowInsetsSides.End
             } else {
@@ -211,7 +220,10 @@ fun ConversationSidePaneScaffold(
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
-                    .background(conversationPaneContainerColor())
+                    .background(
+                        if (hasBackgroundImage) Color.Transparent
+                        else conversationPaneContainerColor(),
+                    )
                     // 仅窄屏抽屉启用全容器横向拖拽；停靠分栏模式放行主舞台内的代码块与表格横向滚动手势。
                     .anchoredDraggable(
                         state = paneState.dragState,

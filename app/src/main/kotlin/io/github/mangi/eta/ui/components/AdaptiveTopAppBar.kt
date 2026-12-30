@@ -34,7 +34,13 @@ fun AdaptiveTopAppBar(
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
 ) {
-    val surfaceColor = MiuixTheme.colorScheme.surface
+    val surfaceColor = MiuixTheme.colorScheme.surface.let { base ->
+        if (LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()) {
+            base
+        } else {
+            base.copy(alpha = 0.35f)
+        }
+    }
     val bandBrush = remember(surfaceColor) { GlassTopAppBarDefaults.bandBrush(surfaceColor) }
     val horizontalCutoutSides = LocalHorizontalCutoutSides.current
     val overrideHorizontalInsets = horizontalCutoutSides != WindowInsetsSides.Horizontal

@@ -65,6 +65,7 @@ import io.github.mangi.eta.data.model.MAX_APPEARANCE_CARD_ALPHA
 import io.github.mangi.eta.data.model.MAX_APPEARANCE_DENSITY_SCALE
 import io.github.mangi.eta.data.model.MIN_APPEARANCE_CARD_ALPHA
 import io.github.mangi.eta.data.model.MIN_APPEARANCE_DENSITY_SCALE
+import io.github.mangi.eta.data.model.normalizeAppearanceBackgroundScrimAlpha
 import io.github.mangi.eta.data.model.normalizeAppearanceCardAlpha
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
@@ -132,6 +133,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         cardAlphaDraft = (appearance.cardAlpha * 100f).roundToInt().toFloat()
     }
 
+    var backgroundScrimDraft by remember {
+        mutableFloatStateOf((appearance.backgroundScrimAlpha * 100f).roundToInt().toFloat())
+    }
+
+    LaunchedEffect(appearance.backgroundScrimAlpha) {
+        backgroundScrimDraft = (appearance.backgroundScrimAlpha * 100f).roundToInt().toFloat()
+    }
+
     fun update(transform: (AppearanceSettings) -> AppearanceSettings) {
         coroutineScope.launch {
             AppearanceSettingsRepository.update(transform)
@@ -161,6 +170,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         val normalizedAlpha = normalizeAppearanceCardAlpha(clampedPercent / 100f)
         cardAlphaDraft = (normalizedAlpha * 100f).roundToInt().toFloat()
         update { current -> current.copy(cardAlpha = normalizedAlpha) }
+    }
+
+    fun commitBackgroundScrim(percent: Float) {
+        val normalized = normalizeAppearanceBackgroundScrimAlpha(
+            percent.roundToInt().coerceIn(0, 50) / 100f,
+        )
+        backgroundScrimDraft = (normalized * 100f).roundToInt().toFloat()
+        update { current -> current.copy(backgroundScrimAlpha = normalized) }
     }
 
     fun openCardAlphaDialog() {
@@ -433,6 +450,31 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     },
                     onClick = ::openCardAlphaDialog,
                     holdDownState = showCardAlphaDialog,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.appearance_background_scrim),
+                    summary = stringResource(R.string.appearance_background_scrim_summary),
+                    endActions = {
+                        Text(
+                            text = formatPercent(backgroundScrimDraft),
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    },
+                    bottomAction = {
+                        Slider(
+                            value = backgroundScrimDraft.coerceIn(0f, 50f),
+                            onValueChange = { value -> backgroundScrimDraft = value },
+                            modifier = Modifier.fillMaxWidth(),
+                            valueRange = 0f..50f,
+                            onValueChangeFinished = { commitBackgroundScrim(backgroundScrimDraft) },
+                            showKeyPoints = true,
+                            keyPoints = listOf(0f, 10f, 25f, 50f),
+                            magnetThreshold = 0.01f,
+                            hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                        )
+                    },
+                    onClick = {},
                 )
                 ArrowPreference(
                     title = stringResource(R.string.appearance_density_scale),
