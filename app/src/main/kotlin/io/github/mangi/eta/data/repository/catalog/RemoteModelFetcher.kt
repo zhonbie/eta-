@@ -62,7 +62,8 @@ internal object RemoteModelFetcher {
         provider: GeminiProviderSetting,
         client: OkHttpClient = AgentHttpClient.client,
         preferredModelId: String? = null,
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<String> = withTimeoutOrNull(FETCH_CATALOG_TIMEOUT_MS) {
+        withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             val controller = AgentRunController()
             continuation.invokeOnCancellation { controller.cancel() }
@@ -87,7 +88,10 @@ internal object RemoteModelFetcher {
                 continuation.resume(Result.failure(failure))
             }
         }
-    }
+        }
+    } ?: Result.failure(
+        IllegalStateException("连接测试超时，请检查网络或服务商地址后重试"),
+    )
 
     internal suspend fun fetchCatalog(
         provider: ProviderSetting,

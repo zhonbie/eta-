@@ -64,6 +64,10 @@ import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.mangi.eta.ui.navigation.NewProviderType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -125,31 +129,24 @@ internal fun ModelProviderDetailScreen(
         }
     }
 
+    var providersLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
-    }
-
-    if (provider == null && draft == null) {
-        ScaffoldPage(
-            title = stringResource(R.string.route_provider_details),
-            onBack = onBack,
-        ) {
-            item(key = "missing_provider") {
-                Column(
-                    modifier = Modifier.fillParentMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(stringResource(R.string.ui_provider_does_not_exist_83cee6))
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TextButton(text = stringResource(R.string.ui_return_11d024), onClick = onBack)
-                }
-            }
+        // 初始化失败只兜底不闪退；详情页每次进入都会跑，任一步异常不能带崩页面。
+        try {
+            RuntimeConfigRepository.ensureDefaults(EtaApp.serviceInstance)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
         }
-        return
+    }
+    LaunchedEffect(Unit) {
+        runCatching { ProviderRepository.providersFlow().first() }
+        providersLoaded = true
     }
 
-    val initial = provider ?: draft!!
+    // 所有钩子都在条件 return 之前：数据未到时用占位 initial，到了再填充草稿，
+    // 避免组合结构突变导致槽位错位闪退。
+    val initial: ProviderSetting = provider ?: draft ?: AnthropicProviderSetting(id = "", name = "", baseUrl = "")
     val isNew = provider == null
     val providerDisplayName = BuiltinProviders.defaultNameRes(initial.id, initial.name)?.let { stringResource(it) } ?: initial.name
     var currentTab by remember { mutableIntStateOf(0) }
@@ -166,13 +163,31 @@ internal fun ModelProviderDetailScreen(
             },
         )
     }
+    var draftInitializedFor by rememberSaveable(providerId, newType) {
+        mutableStateOf(if (draft != null) "new" else null)
+    }
+    LaunchedEffect(provider?.id) {
+        val loaded = provider ?: return@LaunchedEffect
+        if (draftInitializedFor != loaded.id) {
+            if (createdId == loaded.id) {
+                // 刚创建成功：保留用户刚填的草稿，只标记已初始化。
+                draftInitializedFor = loaded.id
+            } else {
+                configDraft = ProviderConfigDraft.from(loaded).copy(name = providerDisplayName)
+                draftInitializedFor = loaded.id
+            }
+        } else if (configDraft.apiKey.isBlank() && loaded.apiKey.isNotBlank()) {
+            // 草稿恢复不含 API Key（不进 savedState），从供应商数据补回。
+            configDraft = configDraft.copy(apiKey = loaded.apiKey)
+        }
+    }
     val title = if (isNew) stringResource(R.string.page_create_new_provider_36cab9) else providerDisplayName
     val tabs = listOf(
         stringResource(R.string.page_configuration_d7d7ce),
         stringResource(R.string.page_model_98fd0c),
     )
 
-    val pagerState = rememberPagerState(initialPage = currentTab, pageCount = { if (isNew) 1 else tabs.size })
+    val pagerState = rememberPagerState(initialPage = currentTab, pageCount = { tabs.size })
     val currentPage by remember { derivedStateOf { pagerState.currentPage } }
     val configListState = rememberLazyListState()
     val modelsListState = rememberLazyListState()
@@ -191,6 +206,30 @@ internal fun ModelProviderDetailScreen(
                 scrollBehavior.state.overscrollOffset < -1f
         }
     }
+    if (provider == null && draft == null) {
+        ScaffoldPage(
+            title = stringResource(R.string.route_provider_details),
+            onBack = onBack,
+        ) {
+            item(key = "missing_provider") {
+                Column(
+                    modifier = Modifier.fillParentMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (!providersLoaded) {
+                        Text("加载中…")
+                    } else {
+                        Text(stringResource(R.string.ui_provider_does_not_exist_83cee6))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TextButton(text = stringResource(R.string.ui_return_11d024), onClick = onBack)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     PageScaffold(
         title = title,
         onBack = onBack,
@@ -198,7 +237,7 @@ internal fun ModelProviderDetailScreen(
         isContentScrolled = isContentScrolled,
         topBarBottomContent = { backdrop ->
             val fallbackBackdrop = rememberLayerBackdrop()
-            if (!isNew) {
+            run {
                 GlassSegmentedTabRow(
                     tabs = tabs,
                     selectedIndex = pagerState.targetPage,
@@ -222,43 +261,41 @@ internal fun ModelProviderDetailScreen(
                 .fillMaxSize()
                 .horizontalCutoutPadding(),
         ) {
-            if (isNew) {
-                ProviderConfigTab(
-                    provider = initial,
-                    draft = configDraft,
-                    onDraftChange = { configDraft = it },
-                    scope = scope,
-                    isNew = true,
-                    scrollBehavior = configScrollBehavior,
-                    contentSidePadding = sidePadding,
-                    contentTopPadding = topPadding,
-                    listState = configListState,
-                    onCreated = { id -> createdId = id },
-                    onDeleted = onBack,
-                )
-            } else {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = false,
-                    beyondViewportPageCount = 1,
-                    key = { it },
-                ) { page ->
-                    when (page) {
-                        0 -> ProviderConfigTab(
-                            provider = initial,
-                            draft = configDraft,
-                            onDraftChange = { configDraft = it },
-                            scope = scope,
-                            isNew = false,
-                            scrollBehavior = configScrollBehavior,
-                            contentSidePadding = sidePadding,
-                            contentTopPadding = topPadding,
-                            listState = configListState,
-                            onCreated = { id -> createdId = id },
-                            onDeleted = onBack,
-                        )
-                        1 -> ProviderModelsTab(
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = false,
+                // 不预加载模型页：配置页打字/滚动时模型页不组合、不录制玻璃 backdrop。
+                beyondViewportPageCount = 0,
+                key = { it },
+            ) { page ->
+                when (page) {
+                    0 -> ProviderConfigTab(
+                        provider = initial,
+                        draft = configDraft,
+                        onDraftChange = { configDraft = it },
+                        scope = scope,
+                        isNew = isNew,
+                        scrollBehavior = configScrollBehavior,
+                        contentSidePadding = sidePadding,
+                        contentTopPadding = topPadding,
+                        listState = configListState,
+                        onCreated = { id ->
+                            createdId = id
+                            draftInitializedFor = id
+                        },
+                        onDeleted = onBack,
+                    )
+                    1 -> if (isNew) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text("创建供应商后可在这里添加模型")
+                        }
+                    } else {
+                        ProviderModelsTab(
                             provider = initial,
                             scope = scope,
                             scrollBehavior = modelsScrollBehavior,
@@ -296,6 +333,7 @@ private fun ProviderConfigTab(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var isWorking by remember { mutableStateOf(false) }
+    var testJob by remember { mutableStateOf<Job?>(null) }
     var creationCommitted by remember { mutableStateOf(false) }
     var loginInProgress by rememberSaveable(provider.id) { mutableStateOf(false) }
     var pendingInterruption by remember(provider.id) { mutableStateOf(loginInProgress) }
@@ -320,13 +358,16 @@ private fun ProviderConfigTab(
         if (prompt != null && prompt.userCode == null) openBrowser()
     }
     val onTestConnection: () -> Unit = {
+        if (testJob?.isActive == true) {
+            testJob?.cancel()
+        } else {
         // 校验与构建都在 try 内：任一异常只显示失败原因，绝不闪退。
         val validationError = runCatching { validateProviderDraft(context, draft) }
             .getOrElse { it.message ?: context.getString(R.string.provider_save_failed) }
         if (validationError != null) {
             testStatus = context.getString(R.string.provider_error, validationError)
         } else {
-            scope.launch {
+            testJob = scope.launch {
                 isWorking = true
                 testStatus = context.getString(R.string.page_testing_f43705)
                 try {
@@ -334,8 +375,8 @@ private fun ProviderConfigTab(
                         context,
                         draft.toProvider(provider),
                     )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
+                } catch (_: CancellationException) {
+                    testStatus = "连接测试已取消"
                 } catch (throwable: Throwable) {
                     testStatus = context.getString(
                         R.string.provider_error,
@@ -343,8 +384,10 @@ private fun ProviderConfigTab(
                     )
                 } finally {
                     isWorking = false
+                    testJob = null
                 }
             }
+        }
         }
     }
     val onSaveOrCreate: () -> Unit = {
@@ -358,6 +401,7 @@ private fun ProviderConfigTab(
             scope.launch {
                 isWorking = true
                 try {
+                    withTimeout(20_000) {
                     val built = draft.toProvider(provider)
                     if (isNew) {
                         val seeded = if (built is GeminiProviderSetting && built.isVertexAi && built.models.isEmpty()) {
@@ -393,6 +437,12 @@ private fun ProviderConfigTab(
                             else -> context.getString(R.string.capability_provider_saved)
                         }
                     }
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    status = context.getString(
+                        R.string.provider_error,
+                        "保存超时，请检查后重试",
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (throwable: Throwable) {
@@ -435,7 +485,7 @@ private fun ProviderConfigTab(
                     draft = draft,
                     onDraftChange = onDraftChange,
                     loginState = loginState,
-                    enabled = !isWorking && !loginState.isBusy,
+                    enabled = !loginState.isBusy,
                     browserError = browserError,
                     onOpenBrowser = openBrowser,
                     onManageUsage = { browserError = openProviderAccountLink(context, "https://chatgpt.com/codex/settings/usage") },
@@ -458,10 +508,11 @@ private fun ProviderConfigTab(
                     onDisconnect = loginStore::disconnect,
                     onCancel = loginStore::cancel,
                 )
+                val testConnectionTitle = stringResource(R.string.ui_test_connection_10b7d8)
                 BasicComponent(
-                    title = stringResource(R.string.ui_test_connection_10b7d8),
+                    title = if (testJob?.isActive == true) "取消测试连接" else testConnectionTitle,
                     summary = testStatus,
-                    enabled = !isWorking && !loginState.isBusy,
+                    enabled = !loginState.isBusy && (!isWorking || testJob?.isActive == true),
                     onClick = onTestConnection,
                 )
             }

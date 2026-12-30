@@ -74,7 +74,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
             "customBodyJson" to draft.customBodyJson,
             "name" to draft.name,
             "baseUrl" to draft.baseUrl,
-            "apiKey" to draft.apiKey,
+            // API Key 不进 savedState，避免明文落盘；恢复后由详情页从供应商数据补回。
             "authMode" to draft.authMode,
             "systemPrompt" to draft.systemPrompt,
             "isEnabled" to draft.isEnabled,
@@ -87,19 +87,23 @@ internal val ProviderConfigDraftSaver = mapSaver(
     },
     restore = { state ->
         ProviderConfigDraft(
-            headers = (state["headers"] as? List<*>)?.chunked(3)?.map {
-                ProviderHeaderDraft(it[0] as String, CustomHeader(it[1] as String, it[2] as String))
+            headers = (state["headers"] as? List<*>)?.chunked(3)?.mapNotNull { parts ->
+                val id = parts.getOrNull(0) as? String ?: return@mapNotNull null
+                val name = parts.getOrNull(1) as? String ?: return@mapNotNull null
+                val value = parts.getOrNull(2) as? String ?: return@mapNotNull null
+                ProviderHeaderDraft(id, CustomHeader(name, value))
             }.orEmpty(),
             customBodyJson = state["customBodyJson"] as? String ?: "",
-            name = state.getValue("name") as String,
-            baseUrl = state.getValue("baseUrl") as String,
-            apiKey = state.getValue("apiKey") as String,
+            name = state["name"] as? String ?: "",
+            baseUrl = state["baseUrl"] as? String ?: "",
+            apiKey = state["apiKey"] as? String ?: "",
             authMode = state["authMode"] as? String ?: ProviderAuthModes.API_KEY,
-            systemPrompt = state.getValue("systemPrompt") as String,
-            isEnabled = state.getValue("isEnabled") as Boolean,
+            systemPrompt = state["systemPrompt"] as? String ?: "",
+            isEnabled = state["isEnabled"] as? Boolean ?: true,
             protocol = ApiProtocol.fromWire(state["protocol"] as? String) ?: ApiProtocol.ANTHROPIC_MESSAGES,
-            hostedWebSearchEnabled = state.getValue("hostedWebSearchEnabled") as Boolean,
-            anthropicVersion = state.getValue("anthropicVersion") as String,
+            hostedWebSearchEnabled = state["hostedWebSearchEnabled"] as? Boolean ?: false,
+            anthropicVersion = state["anthropicVersion"] as? String
+                ?: AnthropicProviderSetting.DEFAULT_ANTHROPIC_VERSION,
             vertexProject = state["vertexProject"] as? String ?: "",
             vertexLocation = (state["vertexLocation"] as? String)
                 ?.takeIf(String::isNotBlank)
@@ -328,9 +332,13 @@ internal fun ProviderConfigDraft.withAuthMode(mode: String, provider: ProviderSe
         baseUrl = original.baseUrl,
         protocol = original.protocol,
     )
-    val apiProvider = checkNotNull(BuiltinProviders.providerById(
+    val apiProvider = BuiltinProviders.providerById(
         if (authMode == ProviderAuthModes.XAI_GROK) BuiltinProviders.XAI_ID else BuiltinProviders.OPENAI_ID,
-    ))
+    ) ?: return copy(
+        authMode = mode,
+        baseUrl = original.baseUrl,
+        protocol = original.protocol,
+    )
     return copy(
         authMode = mode,
         baseUrl = apiProvider.baseUrl,
