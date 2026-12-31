@@ -15,6 +15,24 @@ internal object CodingAgentModels {
     fun get(agent: CodingAgentBackend): String =
         Prefs.localAgentPreferences()?.getString("coding_model_${agent.id}", "").orEmpty()
 
+    fun options(agent: CodingAgentBackend, rootfs: String?): List<CodingAcpModel> {
+        val saved = Prefs.localAgentPreferences()?.getString(optionsKey(agent, rootfs), null) ?: return emptyList()
+        val data = runCatching { JSONArray(saved) }.getOrNull() ?: return emptyList()
+        return (0 until data.length()).mapNotNull { index ->
+            val row = data.optJSONObject(index) ?: return@mapNotNull null
+            CodingAcpModel(row.optString("id"), row.optString("name"))
+        }
+    }
+
+    fun rememberOptions(agent: CodingAgentBackend, rootfs: String?, options: List<CodingAcpModel>) {
+        val data = JSONArray()
+        options.forEach { data.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        Prefs.localAgentPreferences()?.edit()?.putString(optionsKey(agent, rootfs), data.toString())?.apply()
+    }
+
+    private fun optionsKey(agent: CodingAgentBackend, rootfs: String?): String =
+        "coding_models_${agent.id}_${rootfs.orEmpty()}"
+
     fun save(agent: CodingAgentBackend, model: String) {
         Prefs.localAgentPreferences()?.edit()?.putString("coding_model_${agent.id}", model.trim())?.apply()
     }

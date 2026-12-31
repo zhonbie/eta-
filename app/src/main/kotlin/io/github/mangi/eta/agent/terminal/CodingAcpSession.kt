@@ -8,10 +8,10 @@ import org.json.JSONObject
 internal class CodingAcpSession(
     context: Context,
     process: Process,
-    agent: CodingAgentBackend,
+    private val agent: CodingAgentBackend,
     conversationId: String,
     private val cwd: String,
-    rootfs: String?,
+    private val rootfs: String?,
     private val model: String,
     private val onText: (String) -> Unit,
     private val onTool: (String, String, String) -> Unit,
@@ -23,6 +23,7 @@ internal class CodingAcpSession(
     private var nextId = 0
     private var streaming = false
     private var activeSession: String? = null
+    private var modelSelection: CodingAcpModelSelection? = null
     private val text = StringBuilder()
 
     fun prompt(current: String, withHistory: String): String {
@@ -31,18 +32,33 @@ internal class CodingAcpSession(
         val capabilities = init.optJSONObject("agentCapabilities")
         val params = JSONObject().put("cwd", cwd).put("mcpServers", JSONArray())
         val previousId = preferences.getString(key, null)
-        val resumed = previousId != null && capabilities?.optBoolean("loadSession") == true &&
-            runCatching { request("session/load", JSONObject(params.toString()).put("sessionId", previousId)) }.isSuccess
-        val sessionId = if (resumed) checkNotNull(previousId) else request("session/new", params).getString("sessionId")
+        val loaded = if (previousId != null && capabilities?.optBoolean("loadSession") == true) {
+            activeSession = previousId
+            runCatching { request("session/load", JSONObject(params.toString()).put("sessionId", previousId)) }.getOrNull()
+                .also { if (it == null) modelSelection = null }
+        } else null
+        val resumed = loaded != null
+        val state = loaded ?: request("session/new", params)
+        val sessionId = if (resumed) checkNotNull(previousId) else state.getString("sessionId")
         activeSession = sessionId
-        if (model.isNotBlank()) {
-            request("session/set_model", JSONObject().put("sessionId", sessionId).put("modelId", model))
+        updateModels(state)
+        if (modelSelection == null) CodingAgentModels.rememberOptions(agent, rootfs, emptyList())
+        if (model.isNotBlank() && model != modelSelection?.current) {
+            val selection = modelSelection ?: CodingAcpModelSelection(null, "", emptyList())
+            val updated = request(selection.method(), selection.parameters(sessionId, model))
+            updateModels(updated)
         }
         streaming = true
         val content = JSONObject().put("type", "text").put("text", if (resumed) current else withHistory)
         request("session/prompt", JSONObject().put("sessionId", sessionId).put("prompt", JSONArray().put(content)))
         if (text.isNotBlank()) preferences.edit().putString(key, sessionId).apply()
         return text.toString()
+    }
+
+    private fun updateModels(state: JSONObject) {
+        val selection = acpModelSelection(state) ?: return
+        modelSelection = selection
+        CodingAgentModels.rememberOptions(agent, rootfs, selection.options)
     }
 
     private fun request(method: String, params: JSONObject): JSONObject {
@@ -77,10 +93,12 @@ internal class CodingAcpSession(
             send(response)
             return
         }
-        if (!streaming || method != "session/update") return
+        if (method != "session/update") return
         val params = message.optJSONObject("params") ?: return
         if (params.optString("sessionId") != activeSession) return
         val update = params.optJSONObject("update") ?: return
+        if (update.optString("sessionUpdate") == "config_option_update") updateModels(update)
+        if (!streaming) return
         when (update.optString("sessionUpdate")) {
             "agent_message_chunk" -> {
                 val delta = update.optJSONObject("content")?.optString("text").orEmpty()

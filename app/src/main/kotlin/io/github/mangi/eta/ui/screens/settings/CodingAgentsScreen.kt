@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -24,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.mangi.eta.agent.terminal.CodingAcpModel
 import io.github.mangi.eta.agent.terminal.CodingAgentAuth
 import io.github.mangi.eta.agent.terminal.CodingAgentBackend
 import io.github.mangi.eta.agent.terminal.CodingAgentInstaller
@@ -32,7 +36,9 @@ import io.github.mangi.eta.agent.terminal.CodingInstallProgress
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.ui.app.launchForegroundExecution
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.pane.CodingAgentSelection
@@ -182,7 +188,10 @@ internal fun CodingAgentsScreen(
     val requestNotifications = rememberExecutionNotificationRequest()
     val operation by CodingAgentOperations.state.collectAsState()
     val installed = CodingAgentSelection.installed
-    LifecycleResumeEffect(appContext) {
+    var availableModels by remember { mutableStateOf(emptyMap<CodingAgentBackend, List<CodingAcpModel>>()) }
+    LifecycleResumeEffect(appContext, CodingAgentSelection.revision) {
+        val rootfs = TerminalExecutionContext.capture(appContext).linuxRootfsPath
+        availableModels = CodingAgentBackend.entries.associateWith { CodingAgentModels.options(it, rootfs) }
         val probe = scope.launch { CodingAgentSelection.refresh(appContext) }
         onPauseOrDispose { probe.cancel() }
     }
@@ -276,6 +285,19 @@ internal fun CodingAgentsScreen(
                     )
                     if (version != null) {
                         val model = rememberTextFieldState(CodingAgentModels.get(agent))
+                        val options = availableModels[agent].orEmpty()
+                        if (options.isNotEmpty()) {
+                            GlassDropdownPreference(
+                                title = "代理提供的模型",
+                                summary = "从最近一次连接读取",
+                                items = listOf("默认或手动填写") + options.map { it.name },
+                                selectedIndex = options.indexOfFirst { it.id == model.text.toString() } + 1,
+                                onSelectedIndexChange = { index ->
+                                    model.setTextAndPlaceCursorAtEnd(options.getOrNull(index - 1)?.id.orEmpty())
+                                },
+                                backdrop = currentGlassOverlayBackdrop(),
+                            )
+                        }
                         GlassTextField(
                             state = model,
                             label = "模型 ID（留空使用代理默认值）",
