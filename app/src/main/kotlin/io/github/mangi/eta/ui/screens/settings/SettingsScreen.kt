@@ -1,5 +1,13 @@
 package io.github.mangi.eta.ui.screens.settings
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.*
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -66,6 +74,16 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.setValue
+
+@Composable
+private fun SettingsIcon(symbol: VariableSymbol, color: Color) {
+    Image(
+        painter = rememberSymbolPainter(symbol),
+        contentDescription = null,
+        modifier = Modifier.padding(end = 12.dp).size(22.dp),
+        colorFilter = ColorFilter.tint(color),
+    )
+}
 
 @Composable
 private fun SettingsGroupCard(content: @Composable () -> Unit) {
@@ -463,18 +481,21 @@ private fun SettingsPageContent(
         item(key = "section_agent") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Processor, Color(0xFF197DEB)) },
                     title = stringResource(R.string.ui_model_provider_e8c7f5),
                     summary = providerSummary,
                     onClick = { onNavigate(AppRoute.ModelProviders) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ModelProviders),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.DigitalStatistics, Color(0xFF16A15A)) },
                     title = "Token 与性能监控",
                     summary = "用量、缓存命中率与输出速率",
                     onClick = { onNavigate(AppRoute.TokenUsage) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.TokenUsage),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Store, Color(0xFFEF851C)) },
                     title = "中转站余额",
                     summary = "中转站账号配置与余额查询",
                     onClick = { onNavigate(AppRoute.BalanceOverlaySettings) },
@@ -482,6 +503,7 @@ private fun SettingsPageContent(
                 )
                 if (effortOptions.size > 1) {
                     GlassDropdownPreference(
+                        startAction = { SettingsIcon(MiuixIcons.Symbol.Ai, Color(0xFF865ADB)) },
                         title = defaultEffortTitle,
                         items = effortLabels,
                         selectedIndex = selectedEffortIndex,
@@ -491,6 +513,7 @@ private fun SettingsPageContent(
                     )
                 } else {
                     BasicComponent(
+                        startAction = { SettingsIcon(MiuixIcons.Symbol.Ai, Color(0xFF865ADB)) },
                         title = defaultEffortTitle,
                         summary = defaultEffortUnsupported,
                         enabled = false,
@@ -505,6 +528,7 @@ private fun SettingsPageContent(
         item(key = "section_conversation_memory") {
             SettingsGroupCard {
                 GlassDropdownPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.NewMessage, Color(0xFF168CAA)) },
                     title = stringResource(R.string.settings_startup_conversation),
                     items = startupConversationItems,
                     selectedIndex = startupConversationModes.indexOf(startupConversationMode).coerceAtLeast(0),
@@ -520,11 +544,13 @@ private fun SettingsPageContent(
                     history = enhancementHistory,
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Edit, Color(0xFF197DEB)) },
                     title = stringResource(R.string.conversation_title_settings_title),
                     onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ConversationTitleSettings),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.MemoryFunction, Color(0xFF16A15A)) },
                     title = stringResource(R.string.mind_studio_title),
                     summary = stringResource(R.string.mind_settings_entry_summary),
                     endActions = {
@@ -548,30 +574,35 @@ private fun SettingsPageContent(
         item(key = "section_extensions") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.BookCourseSchedule, Color(0xFFEF851C)) },
                     title = stringResource(R.string.route_skills),
                     summary = stringResource(R.string.settings_skills_summary),
                     onClick = { onNavigate(AppRoute.Skills) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Skills),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Link, Color(0xFF865ADB)) },
                     title = "连接器与插件",
                     summary = "连接 GitHub 等外部服务（只读）",
                     onClick = { onNavigate(AppRoute.Connectors) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Connectors),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Router, Color(0xFF865ADB)) },
                     title = stringResource(R.string.route_mcp_servers),
                     summary = stringResource(R.string.settings_mcp_servers_summary),
                     onClick = { onNavigate(AppRoute.McpServers) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.McpServers),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Contacts, Color(0xFF168CAA)) },
                     title = stringResource(R.string.conversation_dock_characters),
                     summary = stringResource(R.string.settings_characters_summary),
                     onClick = { onNavigate(AppRoute.Characters) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Characters),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Alarm, Color(0xFF197DEB)) },
                     title = stringResource(R.string.route_scheduled_tasks),
                     onClick = { onNavigate(AppRoute.ScheduledTasks) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ScheduledTasks),
@@ -585,18 +616,21 @@ private fun SettingsPageContent(
         item(key = "section_builtin_features") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.SharedMembers, Color(0xFF16A15A)) },
                     title = stringResource(R.string.ui_misc_route_subagents),
                     summary = stringResource(R.string.settings_subagents_summary),
                     onClick = { onNavigate(AppRoute.Subagents) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.GridView, Color(0xFFEF851C)) },
                     title = "空间",
                     summary = "白泽生成的本地 HTML 小工具，数据只存本机",
                     onClick = { onNavigate(AppRoute.Spaces) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Spaces),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Notes, Color(0xFF865ADB)) },
                     title = "原词",
                     summary = "两条自定义指令，开关控制是否注入，合并上限4000字符",
                     onClick = { onNavigate(AppRoute.CustomExecutionPrompt) },
@@ -611,16 +645,19 @@ private fun SettingsPageContent(
         item(key = "section_tools") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Maintenance, Color(0xFF865ADB)) },
                     title = stringResource(R.string.settings_tools_list),
                     onClick = { onNavigate(AppRoute.Tools) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Tools),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Wlan, Color(0xFF168CAA)) },
                     title = stringResource(R.string.web_tools_settings_title),
                     onClick = { onNavigate(AppRoute.WebToolsSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.WebToolsSettings),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Image, Color(0xFF197DEB)) },
                     title = stringResource(R.string.image_gen_settings_title),
                     onClick = { onNavigate(AppRoute.ImageGenSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ImageGenSettings),
@@ -634,6 +671,7 @@ private fun SettingsPageContent(
                     history = enhancementHistory,
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Computer, Color(0xFF16A15A)) },
                     title = stringResource(R.string.ui_linux_tool_environment_314d22),
                     onClick = { onNavigate(AppRoute.LinuxEnvironment) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.LinuxEnvironment),
@@ -647,17 +685,19 @@ private fun SettingsPageContent(
         item(key = "section_general") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Tune, Color(0xFFEF851C)) },
                     title = stringResource(R.string.appearance_title),
                     summary = stringResource(R.string.appearance_summary),
                     onClick = { onNavigate(AppRoute.AppearanceSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.AppearanceSettings),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Mic, Color(0xFF865ADB)) },
                     title = stringResource(R.string.speech_settings_title),
                     onClick = { onNavigate(AppRoute.SpeechSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SpeechSettings),
                 )
-                LanguagePreference()
+                LanguagePreference(startAction = { SettingsIcon(MiuixIcons.Symbol.GlobalVpn, Color(0xFF168CAA)) })
                 SwitchPref(
                     context = context,
                     prefs = agentPrefs,
@@ -666,6 +706,7 @@ private fun SettingsPageContent(
                     history = enhancementHistory,
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Download, Color(0xFF865ADB)) },
                     title = stringResource(R.string.data_backup_title),
                     onClick = { onNavigate(AppRoute.DataBackup) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.DataBackup),
@@ -679,16 +720,19 @@ private fun SettingsPageContent(
         item(key = "section_assistant_takeover") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Ai, Color(0xFF168CAA)) },
                     title = stringResource(R.string.ui_eta_system_assistant_003e9b),
                     onClick = openAssistantSettings,
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.SmallWindow, Color(0xFF197DEB)) },
                     title = stringResource(R.string.assistant_overlay_settings_title),
                     onClick = { onNavigate(AppRoute.AssistantOverlaySettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.AssistantOverlaySettings),
                 )
                 if (prefs != null || hasConnectedFramework) {
                     GlassDropdownPreference(
+                        startAction = { SettingsIcon(MiuixIcons.Symbol.MyDevice, Color(0xFF16A15A)) },
                         title = stringResource(R.string.ui_long_press_the_power_button_1958d0),
                         items = powerAssistantItems,
                         selectedIndex = powerAssistantTargets.indexOf(powerAssistantTarget),
@@ -743,11 +787,13 @@ private fun SettingsPageContent(
         item(key = "section_permissions") {
             SettingsGroupCard {
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Security2, Color(0xFFEF851C)) },
                     title = stringResource(R.string.ui_permission_health_3048bb),
                     onClick = { onNavigate(AppRoute.Permissions) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Permissions),
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.HapticIntensity, Color(0xFF865ADB)) },
                     title = stringResource(R.string.ui_accessibility_enhancement_tools_8fd257),
                     endActions = {
                         val enabled = accessibilityGranted || AgentAccessibilityService.isAvailable()
@@ -773,6 +819,7 @@ private fun SettingsPageContent(
                 )
                 if (prefs != null || hasConnectedFramework) {
                     SwitchPreference(
+                        startAction = { SettingsIcon(MiuixIcons.Symbol.Lock, Color(0xFF865ADB)) },
                         title = stringResource(R.string.ui_enforce_accessibility_55e838),
                         summary = stringResource(R.string.settings_enforce_accessibility_summary),
                         checked = accessibilityProtectionEnabled,
@@ -781,6 +828,7 @@ private fun SettingsPageContent(
                     )
                 }
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Rocket, Color(0xFF168CAA)) },
                     title = stringResource(R.string.capability_enhancements),
                     onClick = { onNavigate(AppRoute.SystemEnhance) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SystemEnhance),
@@ -794,14 +842,17 @@ private fun SettingsPageContent(
         item(key = "section_about") {
             SettingsGroupCard {
                 BasicComponent(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Info, Color(0xFF197DEB)) },
                     title = stringResource(R.string.ui_about_app_name),
                     summary = stringResource(R.string.ui_about_app_summary),
                 )
                 BasicComponent(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Document, Color(0xFF16A15A)) },
                     title = stringResource(R.string.ui_about_version_title),
                     summary = appVersionSummary,
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Refresh, Color(0xFFEF851C)) },
                     title = stringResource(R.string.ui_about_update_title),
                     summary = if (checkingUpdate) {
                         stringResource(R.string.ui_about_update_checking)
@@ -812,10 +863,12 @@ private fun SettingsPageContent(
                     onClick = checkForUpdate,
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Feedback2, Color(0xFF865ADB)) },
                     title = stringResource(R.string.ui_about_feedback_title),
                     onClick = { openUrl("https://github.com/Mangi-11/Eta/issues") },
                 )
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.FavoritesFill, Color(0xFF865ADB)) },
                     title = stringResource(R.string.ui_about_github_star_title),
                     summary = stringResource(R.string.ui_about_github_star_hint),
                     onClick = { openUrl("https://github.com/Mangi-11/Eta") },
@@ -873,6 +926,7 @@ private fun SwitchPref(
     }
 
     SwitchPreference(
+        startAction = { SettingsIcon(MiuixIcons.Symbol.Settings, Color(0xFF168CAA)) },
         title = title,
         summary = summary,
         checked = checked,
