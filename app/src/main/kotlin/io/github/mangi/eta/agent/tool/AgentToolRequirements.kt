@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
@@ -67,6 +68,7 @@ internal object AgentToolRequirements {
             "search_recording_summaries", "search_system_memories", "search_saved_places",
             "search_qq_chat_images", "search_wechat_chat_images",
         )
+        register(RootRequirement.NONE, *SpaceToolCatalog.names.toTypedArray())
         PersonalSearchTools.names.forEach { put(it, LocalToolRequirement(RootRequirement.REQUIRED, colorOs = true)) }
         AgentPhoneToolCatalog.entries.forEach { entry ->
             put(entry.name, LocalToolRequirement(entry.root, colorOs = entry.colorOs,

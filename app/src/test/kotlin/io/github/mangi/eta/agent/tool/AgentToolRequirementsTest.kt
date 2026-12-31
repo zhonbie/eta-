@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.tool
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
+import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -23,6 +24,13 @@ class AgentToolRequirementsTest {
         executionOnly.forEach { name -> assertFalse("$name 仅保留执行兼容，不再向模型暴露", name in tools.names()) }
         assertEquals(tools.length(), tools.names().size)
         assertFalse(tools.toString().contains("rootRequirement"))
+    }
+
+    @Test
+    fun spaceToolsAreAvailableWithAndWithoutRoot() {
+        for (root in listOf(false, true)) {
+            assertTrue(catalog(root).names().containsAll(SpaceToolCatalog.names))
+        }
     }
 
     @Test
@@ -124,7 +132,7 @@ class AgentToolRequirementsTest {
     private fun catalog(root: Boolean) = AgentToolCatalog.build(
         terminalTools = true, browserTools = true, deviceDirectTools = true,
         deviceSensitiveReadTools = true, deviceSensitiveActionTools = true,
-        skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true,
+        skillGitHubDiscovery = true, skillGitHubInstall = true, memoryTools = true, githubConnectorTools = true,
         capabilities = AgentToolCapabilities(rootAvailable = root),
     )
 

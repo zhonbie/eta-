@@ -2812,7 +2812,7 @@ internal class AgentAppState(
                 return@launch
             }
             val normalizedDirectives = directives.normalized()
-            val codingAgent = io.github.mangi.eta.ui.components.pane.CodingAgentSelection.current
+            val codingAgent = io.github.mangi.eta.ui.components.pane.CodingAgentSelection.forChat(appContext)
             val handoffPayload = if (normalizedDirectives.isEmpty && codingAgent == "Eta") {
                 conversationId
             } else {
