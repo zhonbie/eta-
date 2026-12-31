@@ -1,6 +1,8 @@
 package io.github.mangi.eta.ui.screens.settings
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -24,6 +26,7 @@ import io.github.mangi.eta.agent.terminal.CodingAgentBackend
 import io.github.mangi.eta.agent.terminal.CodingAgentInstaller
 import io.github.mangi.eta.agent.terminal.CodingAgentModels
 import io.github.mangi.eta.agent.terminal.CodingInstallProgress
+import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.ui.app.launchForegroundExecution
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
 import io.github.mangi.eta.ui.components.GlassCard
@@ -59,12 +62,17 @@ private object CodingAgentOperations {
     val state = MutableStateFlow<CodingAgentOperation?>(null)
     private var job: Job? = null
 
-    fun start(context: Context, agent: CodingAgentBackend, remove: Boolean) {
+    fun start(context: Context, agent: CodingAgentBackend, remove: Boolean, login: Boolean = false) {
         if (state.value?.running == true) return
-        state.value = CodingAgentOperation(agent, if (remove) "卸载" else "安装")
+        state.value = CodingAgentOperation(agent, when { login -> "登录"; remove -> "卸载"; else -> "安装" })
         val block: suspend () -> Unit = {
             try {
-                if (remove) {
+                if (login) {
+                    val terminal = TerminalExecutionContext.capture(context)
+                    val result = CodingAgentInstaller.execute(terminal, "codex login --device-auth", 900, ::log)
+                    check(result.exitCode == 0) { "Codex 登录失败（退出码 ${result.exitCode}）" }
+                    state.update { it?.copy(lines = emptyList()) }
+                } else if (remove) {
                     CodingAgentInstaller.uninstall(context, agent, ::log)
                     if (CodingAgentSelection.current == agent.id) CodingAgentSelection.select("Eta")
                 } else {
@@ -73,7 +81,7 @@ private object CodingAgentOperations {
                     }, ::log)
                     CodingAgentSelection.select(agent.id)
                 }
-                finish(if (remove) "已卸载" else "安装完成")
+                finish(when { login -> "登录完成"; remove -> "已卸载"; else -> "安装完成" })
             } catch (cancelled: CancellationException) {
                 finish("任务已取消")
                 throw cancelled
@@ -155,6 +163,13 @@ internal fun CodingAgentsScreen(
                             Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(MiuixTheme.colorScheme.primary))
                         }
                     }
+                    if (task.title == "登录" && task.running && task.lines.any { "auth.openai.com/codex/device" in it }) {
+                        TextButton(text = "打开 Codex 授权页面", onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://auth.openai.com/codex/device")))
+                            }.onFailure { Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show() }
+                        })
+                    }
                     if (task.lines.isNotEmpty()) SelectionContainer {
                         Text(task.lines.joinToString("\n"), Modifier.padding(16.dp), fontFamily = FontFamily.Monospace)
                     }
@@ -191,6 +206,12 @@ internal fun CodingAgentsScreen(
                             CodingAgentModels.save(agent, model.text.toString())
                             Toast.makeText(context, "模型已保存", Toast.LENGTH_SHORT).show()
                         })
+                        if (agent == CodingAgentBackend.CODEX) {
+                            TextButton(text = "设备码登录", enabled = operation?.running != true, onClick = {
+                                requestNotifications()
+                                CodingAgentOperations.start(appContext, agent, remove = false, login = true)
+                            })
+                        }
                         BasicComponent(title = "在 Linux 终端登录", summary = "打开代理自带的登录流程", onClick = {
                             val command = if (agent == CodingAgentBackend.PI) "pi" else agent.executable
                             Toast.makeText(context, "在终端运行 $command", Toast.LENGTH_LONG).show()

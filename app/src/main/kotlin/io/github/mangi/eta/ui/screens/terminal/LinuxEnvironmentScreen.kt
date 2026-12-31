@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,12 +55,15 @@ import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.navigation.AppRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private enum class InstallTarget {
@@ -148,6 +152,11 @@ internal fun LinuxEnvironmentScreen(
     }
     var status by remember(installer) { mutableStateOf(installer.status()) }
     var debianStatus by remember(debianInstaller) { mutableStateOf(debianInstaller.status()) }
+    val installLog = remember { MutableStateFlow(emptyList<String>()) }
+    val installLines by installLog.collectAsStateWithLifecycle()
+    val onInstallerOutput: (String) -> Unit = { line ->
+        if (line.isNotBlank()) installLog.update { (it + line.take(480)).takeLast(25) }
+    }
     var installationJob by remember { mutableStateOf<Job?>(null) }
     var busyTarget by remember { mutableStateOf<InstallTarget?>(null) }
     var progress by remember { mutableStateOf<AlpineInstallProgress?>(null) }
@@ -179,6 +188,7 @@ internal fun LinuxEnvironmentScreen(
     }
 
     fun launchInstallation(block: suspend () -> Unit) {
+        installLog.value = emptyList()
         val operation: suspend () -> Unit = {
             try {
                 block()
@@ -235,10 +245,10 @@ internal fun LinuxEnvironmentScreen(
         resultMessage = null
         launchInstallation {
             resultMessage = when (selectedDistribution) {
-                LinuxDistribution.ALPINE -> installer.installTools { update ->
+                LinuxDistribution.ALPINE -> installer.installTools(onOutput = onInstallerOutput) { update ->
                     withContext(Dispatchers.Main.immediate) { progress = update }
                 }.toMessage(context)
-                LinuxDistribution.DEBIAN -> debianInstaller.installTools { update ->
+                LinuxDistribution.DEBIAN -> debianInstaller.installTools(onOutput = onInstallerOutput) { update ->
                     withContext(Dispatchers.Main.immediate) { debianProgress = update }
                 }.toMessage(context)
             }
@@ -306,6 +316,15 @@ internal fun LinuxEnvironmentScreen(
                     else if (selectedBaseReady) installTools() else installBase()
                 },
             )
+        }
+        if (installLines.isNotEmpty()) {
+            item(key = "install-log") {
+                GlassCard(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    SelectionContainer {
+                        Text(installLines.joinToString("\n"), Modifier.padding(16.dp))
+                    }
+                }
+            }
         }
         item(key = "configuration-title") {
             SmallTitle(stringResource(R.string.linux_environment_configuration))
@@ -552,14 +571,16 @@ private fun AlpineInstallProgress.summary(context: Context): String {
         return stageName
     }
     val percent = (downloadedBytes * 100L / totalBytes).coerceIn(0L, 100L)
-    return context.getString(R.string.linux_progress_percent, stageName, percent)
+    return context.getString(R.string.linux_progress_percent, stageName, percent) +
+        " · ${downloadedBytes.toReadableSize(context)} / ${totalBytes.toReadableSize(context)}"
 }
 
 private fun DebianInstallProgress.summary(context: Context): String {
     val stageName = stage.displayName(context)
     if (stage != DebianInstallStage.DOWNLOADING || totalBytes <= 0L) return stageName
     val percent = (downloadedBytes * 100L / totalBytes).coerceIn(0L, 100L)
-    return context.getString(R.string.linux_progress_percent, stageName, percent)
+    return context.getString(R.string.linux_progress_percent, stageName, percent) +
+        " · ${downloadedBytes.toReadableSize(context)} / ${totalBytes.toReadableSize(context)}"
 }
 
 private fun PackageProfileInstallProgress.summary(context: Context, profileTitle: String): String =

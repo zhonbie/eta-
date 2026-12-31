@@ -2769,7 +2769,15 @@ internal class AgentAppState(
                     return@launch
                 }
             }
-            val config = RuntimeConfigRepository.runtimeConfigFor(runModelId)?.copy(
+            val codingAgent = if (operation == AgentRuntimeWire.OP_CHAT) {
+                io.github.mangi.eta.ui.components.pane.CodingAgentSelection.forChat(appContext)
+            } else "Eta"
+            val baseConfig = if (codingAgent == "Eta") {
+                RuntimeConfigRepository.runtimeConfigFor(runModelId)
+            } else {
+                AgentModelClient.ModelConfig(baseUrl = "", apiKey = "", model = codingAgent, systemPrompt = "")
+            }
+            val config = baseConfig?.copy(
                 terminalTools = agentBooleanForUi(Prefs.Keys.AGENT_TERMINAL_TOOLS),
                 browserTools = agentBooleanForUi(Prefs.Keys.AGENT_BROWSER_TOOLS),
                 deviceDirectTools = agentBooleanForUi(Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS),
@@ -2812,7 +2820,6 @@ internal class AgentAppState(
                 return@launch
             }
             val normalizedDirectives = directives.normalized()
-            val codingAgent = io.github.mangi.eta.ui.components.pane.CodingAgentSelection.forChat(appContext)
             val handoffPayload = if (normalizedDirectives.isEmpty && codingAgent == "Eta") {
                 conversationId
             } else {

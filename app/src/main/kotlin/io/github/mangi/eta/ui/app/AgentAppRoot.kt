@@ -1042,7 +1042,7 @@ fun AgentAppRoot(
         secondaryEntry<AppRoute.CodingAgents>(swipeDismiss, showTopBarBackButton) {
             CodingAgentsScreen(
                 onBack = onPop,
-                onOpenLinux = { pushRoute(AppRoute.LinuxEnvironment) },
+                onOpenLinux = { onPush(AppRoute.LinuxEnvironment) },
                 onOpenTerminal = { openTerminal(null) },
             )
         }

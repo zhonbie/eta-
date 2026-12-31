@@ -11,6 +11,7 @@ internal class CodingAcpSession(
     agent: CodingAgentBackend,
     conversationId: String,
     private val cwd: String,
+    rootfs: String?,
     private val model: String,
     private val onText: (String) -> Unit,
     private val onTool: (String, String, String) -> Unit,
@@ -18,7 +19,7 @@ internal class CodingAcpSession(
     private val input = process.inputStream.bufferedReader()
     private val output = process.outputStream.bufferedWriter()
     private val preferences = context.getSharedPreferences("coding_acp_sessions", Context.MODE_PRIVATE)
-    private val key = "${agent.id}:$cwd:$conversationId"
+    private val key = "${agent.id}:$rootfs:$cwd:$conversationId"
     private var nextId = 0
     private var streaming = false
     private var activeSession: String? = null
