@@ -8,7 +8,7 @@ import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.CodexItem
 import io.github.mangi.eta.agent.terminal.CodexThread
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
-import io.github.mangi.eta.agent.terminal.objects
+import io.github.mangi.eta.agent.terminal.codexObjects
 import io.github.mangi.eta.agent.terminal.string
 import io.github.mangi.eta.ui.app.launchForegroundExecution
 import java.util.concurrent.CompletableFuture
@@ -45,7 +45,7 @@ internal object CodexSessions {
     fun list(context: Context, cursor: String?, archived: Boolean): CodexPage<CodexThread> =
         CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
             val data = server.call("thread/list", CodexAppServer.threadListParams(cursor).put("archived", archived))
-            CodexPage(data.optJSONArray("data").objects().map(CodexThread::parse), data.string("nextCursor").ifBlank { null })
+            CodexPage(data.optJSONArray("data").codexObjects().map(CodexThread::parse), data.string("nextCursor").ifBlank { null })
         }
 
     fun read(context: Context, id: String): CodexThread =
@@ -57,8 +57,8 @@ internal object CodexSessions {
         CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
             val page = server.call("thread/turns/list", JSONObject().put("threadId", id).put("limit", 25)
                 .put("itemsView", "full").put("sortDirection", "desc").apply { cursor?.let { put("cursor", it) } })
-            val items = page.optJSONArray("data").objects().asReversed().flatMap { turn ->
-                turn.optJSONArray("items").objects().mapNotNull { CodexItem.parse(it, turn.getString("id")) }
+            val items = page.optJSONArray("data").codexObjects().asReversed().flatMap { turn ->
+                turn.optJSONArray("items").codexObjects().mapNotNull { CodexItem.parse(it, turn.getString("id")) }
             }
             CodexPage(items, page.string("nextCursor").ifBlank { null })
         }

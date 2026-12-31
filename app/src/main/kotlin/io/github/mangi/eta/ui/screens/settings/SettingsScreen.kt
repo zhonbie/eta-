@@ -1040,7 +1040,13 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.ImageGenGallery,
     -> AppRoute.ImageGenSettings
 
-    AppRoute.CodingAgents, AppRoute.CodexDetails, AppRoute.CodexChannels, is AppRoute.CodexChannelEditor -> AppRoute.CodingAgents
+    AppRoute.CodingAgents,
+    AppRoute.CodexDetails,
+    AppRoute.CodexChannels,
+    is AppRoute.CodexChannelEditor,
+    AppRoute.CodexWorkspace,
+    is AppRoute.CodexConversation,
+    -> AppRoute.CodingAgents
 
     AppRoute.LinuxEnvironment,
     AppRoute.LocalMagpie,

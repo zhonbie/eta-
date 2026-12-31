@@ -39,7 +39,7 @@ import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.CodexDefaults
 import io.github.mangi.eta.agent.terminal.CodexWorkspace
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
-import io.github.mangi.eta.agent.terminal.objects
+import io.github.mangi.eta.agent.terminal.codexObjects
 import io.github.mangi.eta.agent.terminal.string
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
 import io.github.mangi.eta.ui.components.ChoiceChip
@@ -71,7 +71,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.Processor
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.Users
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -117,7 +116,7 @@ internal fun CodingAgentIcon(agent: CodingAgentBackend = CodingAgentBackend.CODE
 @Composable
 internal fun CodexSettingsIcon(kind: String) {
     val icon = when (kind) {
-        "account" -> MiuixIcons.Symbol.Users
+        "account" -> MiuixIcons.Symbol.Info
         "key" -> MiuixIcons.Symbol.Key
         "model" -> MiuixIcons.Symbol.Processor
         "extensions" -> MiuixIcons.Symbol.ExpandList
@@ -199,10 +198,10 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
                     CodexAppServer(terminal).use { server ->
                         if (section == "MCP 服务器") {
                             server.call("mcpServerStatus/list", JSONObject().put("limit", 30), 20)
-                                .optJSONArray("data").objects().joinToString("\n") { it.string("name") }.ifBlank { "尚无 MCP 服务器。" }
+                                .optJSONArray("data").codexObjects().joinToString("\n") { it.string("name") }.ifBlank { "尚无 MCP 服务器。" }
                         } else {
                             val result = server.call("skills/list", JSONObject().put("cwds", JSONArray().put(terminal.linuxWorkspacePath)))
-                            result.optJSONArray("data").objects().flatMap { it.optJSONArray("skills").objects() }
+                            result.optJSONArray("data").codexObjects().flatMap { it.optJSONArray("skills").codexObjects() }
                                 .joinToString("\n") { it.string("name") }.ifBlank { "尚无技能。" }
                         }
                     }
