@@ -151,6 +151,9 @@ sealed interface AppRoute : NavKey {
     data object ModelProviders : AppRoute
 
     @Serializable
+    data object OpenCodeImport : AppRoute
+
+    @Serializable
     data object CommunityCatalog : AppRoute
 
     @Serializable

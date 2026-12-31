@@ -57,6 +57,7 @@ class AppRouteSerializationTest {
             AppRoute.Workspace,
             AppRoute.LinuxFiles("alpine"),
             AppRoute.ModelProviders,
+            AppRoute.OpenCodeImport,
             AppRoute.CommunityCatalog,
             AppRoute.CommunityCatalogProvider("provider"),
             AppRoute.McpServers,

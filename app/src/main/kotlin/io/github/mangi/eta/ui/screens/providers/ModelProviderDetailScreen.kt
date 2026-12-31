@@ -524,6 +524,10 @@ private fun ProviderConfigTab(
             }
         }
 
+        if (!isNew) {
+            item(key = "inference_probe") { ProviderInferenceProbeSection(provider) }
+        }
+
         providerHeadersEditor(
             headers = draft.headers,
             expanded = headersExpanded,

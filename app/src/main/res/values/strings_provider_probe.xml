@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_probe_timeout">The test message timed out. Check your network and provider status.</string>
+    <string name="provider_probe_empty_reply">The model responded without returning any text.</string>
+    <string name="provider_probe_failed">The test message failed. Check the API URL, protocol, and model ID.</string>
+</resources>

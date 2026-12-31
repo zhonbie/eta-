@@ -77,8 +77,6 @@
   <string name="provider_i18n_disabled_count">未启用 (%1$d)</string>
   <string name="provider_i18n_add_custom">添加自定义提供商</string>
   <string name="provider_i18n_add_custom_summary">支持 Messages、Responses、Chat 与 Gemini 协议</string>
-  <string name="provider_i18n_add_codex_responses">添加 Codex Responses 提供商</string>
-  <string name="provider_i18n_add_codex_responses_summary">使用中转地址和 API Key 接入 Responses 协议</string>
   <string name="provider_i18n_model_catalog_url">模型目录地址（可选）</string>
   <string name="provider_i18n_model_catalog_url_invalid">模型目录地址必须和 Base URL 使用相同的协议、主机和端口，且不能包含登录凭据或片段。</string>
   <string name="provider_i18n_api_protocol">API 协议</string>

@@ -79,8 +79,6 @@
   <string name="provider_i18n_disabled_count">Disabled (%1$d)</string>
   <string name="provider_i18n_add_custom">Add custom provider</string>
   <string name="provider_i18n_add_custom_summary">Supports Messages, Responses, Chat, and Gemini APIs</string>
-  <string name="provider_i18n_add_codex_responses">Add Codex Responses provider</string>
-  <string name="provider_i18n_add_codex_responses_summary">Use a gateway URL and API key with the Responses API</string>
   <string name="provider_i18n_model_catalog_url">Model catalog URL (optional)</string>
   <string name="provider_i18n_model_catalog_url_invalid">The model catalog URL must use the same scheme, host, and port as the Base URL, without login credentials or a fragment.</string>
   <string name="provider_i18n_api_protocol">API protocol</string>

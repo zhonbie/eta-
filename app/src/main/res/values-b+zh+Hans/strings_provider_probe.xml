@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_probe_timeout">模型试发超时，请检查网络和服务商状态。</string>
+    <string name="provider_probe_empty_reply">收到模型响应，但没有返回文本。</string>
+    <string name="provider_probe_failed">模型试发失败，请检查接口地址、协议和模型 ID。</string>
+</resources>

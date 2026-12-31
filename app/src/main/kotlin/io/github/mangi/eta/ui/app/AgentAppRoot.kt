@@ -124,6 +124,7 @@ import io.github.mangi.eta.ui.screens.providers.CommunityCatalogProviderScreen
 import io.github.mangi.eta.ui.screens.providers.CommunityCatalogScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderDetailScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
+import io.github.mangi.eta.ui.screens.providers.OpenCodeImportScreen
 import io.github.mangi.eta.ui.screens.providers.ProviderModelEditScreen
 import io.github.mangi.eta.ui.screens.backup.DataBackupScreen
 import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
@@ -1240,6 +1241,12 @@ fun AgentAppRoot(
                 onBack = onPop,
             )
         }
+        secondaryEntry<AppRoute.OpenCodeImport>(swipeDismiss, showTopBarBackButton) {
+            OpenCodeImportScreen(
+                onImported = { providerId -> onReplace(AppRoute.ModelProviderDetail(providerId)) },
+                onBack = onPop,
+            )
+        }
         secondaryEntry<AppRoute.CommunityCatalog>(swipeDismiss, showTopBarBackButton) {
             CommunityCatalogScreen(
                 store = communityCatalogStore,
@@ -2201,6 +2208,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.SharedFolders,
     is AppRoute.LinuxFiles,
     AppRoute.ModelProviders,
+    AppRoute.OpenCodeImport,
     AppRoute.CommunityCatalog,
     is AppRoute.CommunityCatalogProvider,
     AppRoute.McpServers,

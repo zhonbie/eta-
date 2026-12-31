@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="opencode_import_title">Import OpenCode configuration</string>
+    <string name="opencode_import_summary">Choose a local opencode.json or opencode.jsonc file and select models to save.</string>
+    <string name="opencode_import_file_section">Configuration file</string>
+    <string name="opencode_import_choose_file">Choose file</string>
+    <string name="opencode_import_save">Import %1$d models</string>
+    <string name="opencode_import_key_hint">Enter your API key for this provider.</string>
+    <string name="opencode_import_file_error">Could not read the configuration file. Choose a file of 1 MB or less.</string>
+    <string name="opencode_import_invalid_json">Invalid JSON or JSONC. Copy the complete OpenCode configuration and try again.</string>
+    <string name="opencode_import_no_provider">The file contains no supported OpenAI Responses provider.</string>
+    <string name="opencode_import_invalid_provider">Check the provider URL and model definitions in the configuration.</string>
+    <string name="opencode_import_conflicting_model">A model ID appears with different settings. Keep one definition per model.</string>
+    <string name="opencode_import_invalid_headers">The configuration has invalid or reserved HTTP headers. Enter the API key separately.</string>
+    <string name="opencode_import_unsupported_storage">Eta requires store to be false for Responses. Update the configuration and try again.</string>
+    <string name="provider_inference_probe_title">Test a model reply</string>
+    <string name="provider_inference_probe_send">Send test message</string>
+    <string name="provider_inference_probe_cancel">Cancel test message</string>
+    <string name="provider_inference_probe_summary">Sends a short prompt to the saved provider. Usage charges may apply.</string>
+    <string name="provider_inference_probe_success">Received a reply from %1$s.</string>
+    <string name="provider_inference_probe_failure">The model test failed.</string>
+</resources>
