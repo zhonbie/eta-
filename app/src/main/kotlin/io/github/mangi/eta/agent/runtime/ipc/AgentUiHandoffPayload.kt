@@ -7,6 +7,7 @@ import org.json.JSONObject
 
 internal data class AgentUiHandoffPayload(
     val conversationId: String,
+    val codingAgent: String = "Eta",
     val promptSupplement: Supplement? = null,
     val supplements: List<Supplement> = emptyList(),
     val explicitSkillIds: List<String> = emptyList(),
@@ -31,6 +32,7 @@ internal data class AgentUiHandoffPayload(
             .put("type", TYPE)
             .put("version", VERSION)
             .put("conversationId", conversationId)
+            .put("codingAgent", codingAgent)
             .also { json ->
                 promptSupplement?.let { json.put("promptSupplement", it.toJson()) }
             }
@@ -86,6 +88,7 @@ internal data class AgentUiHandoffPayload(
                     .orEmpty()
                 AgentUiHandoffPayload(
                     conversationId = json.optString("conversationId"),
+                    codingAgent = json.optString("codingAgent", "Eta"),
                     promptSupplement = json.optJSONObject("promptSupplement")
                         ?.toSupplement(defaultIndex = 1),
                     supplements = (0 until supplementsJson.length()).mapNotNull { index ->

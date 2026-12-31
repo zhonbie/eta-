@@ -482,6 +482,13 @@ private fun SettingsPageContent(
             }
         },
     ) {
+        item(key = "coding_agents_title") { SmallTitle("编程代理") }
+        item(key = "coding_agents") {
+            SettingsGroupCard {
+                io.github.mangi.eta.ui.components.pane.CodingAgentPicker()
+                BasicComponent(title = "Codex CLI", summary = "在 Eta 的 PRoot Linux 终端安装并登录 codex。聊天使用当前项目目录，以只读沙箱运行。")
+            }
+        }
         item(key = "section_agent_title") {
             SmallTitle(stringResource(R.string.settings_llm_providers))
         }

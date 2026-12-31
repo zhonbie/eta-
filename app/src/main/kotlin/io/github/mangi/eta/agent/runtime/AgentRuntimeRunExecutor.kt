@@ -627,7 +627,17 @@ internal class AgentRuntimeRunExecutor(
                 mcpSnapshot = mcpSnapshot,
                 isRoleplay = roleplayContext != null,
             )
-            val completedResponse = AgentModelClient.complete(
+            val completedResponse = if (uiPayload?.codingAgent == "Codex" && request.operation == AgentRuntimeWire.OP_CHAT) {
+                check(request.config.terminalTools && currentPermissions().terminalTools) { "请先开启终端工具权限" }
+                check(request.images.isEmpty()) { "Codex 入口目前支持文本消息" }
+                check(io.github.mangi.eta.config.Prefs.chatPermissionMode() != io.github.mangi.eta.config.ChatPermissionMode.READ_ONLY) { "当前权限档位禁止调用终端" }
+                val reply = io.github.mangi.eta.agent.terminal.runCodingAgent(
+                    executor.terminalExecutionContext, request.history, effectivePrompt, runController
+                )
+                AgentModelClient.ModelResponse.Text(content = reply, transcript = listOf(
+                    AgentModelClient.ConversationMessage(role = "assistant", content = reply)
+                ))
+            } else AgentModelClient.complete(
                 config = request.config,
                 sessionId = request.effectiveModelSessionId,
                 operationId = request.runId,
