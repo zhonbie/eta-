@@ -371,11 +371,8 @@ class AgentPromptBuilderTest {
         // 清空即恢复默认：不注入，且与从未设置过的系统提示完全一致。
         assertEquals(baseline, contents(""))
 
-        // 超长输入按上限截断，避免异常膨胀系统提示。
-        val limit = Prefs.CUSTOM_EXECUTION_PROMPT_MAX_CHARS
-        val truncated = contents("长".repeat(limit + 50)).last()
-        assertTrue(truncated.contains("长".repeat(limit)))
-        assertFalse(truncated.contains("长".repeat(limit + 1)))
+        val longPrompt = "长".repeat(20000)
+        assertTrue(contents(longPrompt).last().contains(longPrompt))
     }
 
     private fun modelConfig(

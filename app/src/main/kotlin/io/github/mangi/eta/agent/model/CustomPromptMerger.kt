@@ -4,12 +4,13 @@ package io.github.mangi.eta.agent.model
  * Combines the two user-authored custom instructions in stable order.
  *
  * Only enabled instructions are included. Blank instructions are skipped, and the
- * merged result is bounded to [MAX_CHARS] characters.
+ * merged result preserves both texts.
  */
 internal object CustomPromptMerger {
-    const val MAX_CHARS = 4000
+    fun triggers(text: String) = text.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct()
+    fun matches(message: String, words: String) = triggers(words).any { message.contains(it, ignoreCase = true) }
 
-    /** Length of the merged text before the [MAX_CHARS] bound is applied. */
+    /** Length of the merged text. */
     fun combinedLength(
         first: String,
         firstEnabled: Boolean,
@@ -22,7 +23,7 @@ internal object CustomPromptMerger {
         firstEnabled: Boolean,
         second: String,
         secondEnabled: Boolean,
-    ): String = combinedText(first, firstEnabled, second, secondEnabled).take(MAX_CHARS)
+    ): String = combinedText(first, firstEnabled, second, secondEnabled)
 
     private fun combinedText(
         first: String,

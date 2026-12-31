@@ -30,11 +30,11 @@ class CustomPromptMergerTest {
         assertEquals(0, CustomPromptMerger.combinedLength(" one ", false, " two ", false))
     }
 
-    @Test fun combinedOutputIsExactlyBoundedTo4000Characters() {
+    @Test fun combinedOutputPreservesLongInstructions() {
         val atBoundary = CustomPromptMerger.merge("a".repeat(3997), true, "b", true)
         assertEquals(4000, atBoundary.length)
         val overBoundary = CustomPromptMerger.merge("a".repeat(4000), true, "b", true)
-        assertEquals(CustomPromptMerger.MAX_CHARS, overBoundary.length)
+        assertEquals(4003, overBoundary.length)
         // 4000 + 2 separator + 1
         assertEquals(4003, CustomPromptMerger.combinedLength("a".repeat(4000), true, "b", true))
         assertTrue(overBoundary.startsWith("a".repeat(4000)))

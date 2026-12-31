@@ -225,7 +225,7 @@ internal object AgentPromptBuilder {
      * 只补充执行偏好，不覆盖、不放宽、不删除既有的工具、权限与安全边界说明。
      */
     private fun buildCustomExecutionPromptSection(customPrompt: String): String? {
-        val body = customPrompt.trim().take(Prefs.CUSTOM_EXECUTION_PROMPT_MAX_CHARS)
+        val body = customPrompt.trim()
         if (body.isEmpty()) return null
         return buildString {
             appendLine("## 用户自定义执行提示")

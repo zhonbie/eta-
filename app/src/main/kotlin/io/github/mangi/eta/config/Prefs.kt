@@ -32,8 +32,6 @@ internal object Prefs {
     /** 远程配置组名，UI 写入与 Hook 读取必须一致。 */
     const val GROUP = "eta_prefs"
 
-    /** 原词页两条自定义指令的合并长度上限；页面超限时禁止保存，注入时仍兜底截断。 */
-    const val CUSTOM_EXECUTION_PROMPT_MAX_CHARS = 4000
     const val FRAME_PROMPT_MAX_CHARS = 4000
 
     private const val LOCAL_AGENT_GROUP = "eta_agent_preferences"
@@ -483,7 +481,7 @@ internal object Prefs {
 
     /**
      * 用户自定义执行提示词；仅保存在本地 Agent 配置中，默认空串表示不注入。
-     * 读取时统一裁剪首尾空白并按 [CUSTOM_EXECUTION_PROMPT_MAX_CHARS] 截断，兼容历史超长值。
+     * 读取时统一裁剪首尾空白。
      */
     fun customExecutionPrompt(
         preferences: SharedPreferences? = localAgent ?: remote,
@@ -491,13 +489,13 @@ internal object Prefs {
         val raw = runCatching {
             preferences?.getString(Keys.AGENT_CUSTOM_EXECUTION_PROMPT, null)
         }.getOrNull().orEmpty()
-        return raw.trim().take(CUSTOM_EXECUTION_PROMPT_MAX_CHARS)
+        return raw.trim()
     }
 
     /** 写入自定义执行提示词到本地 Agent 配置；传入空串等价于清空并停止注入。 */
     fun setCustomExecutionPrompt(text: String): Boolean {
         val local = localAgent ?: return false
-        val normalized = text.trim().take(CUSTOM_EXECUTION_PROMPT_MAX_CHARS)
+        val normalized = text.trim()
         return runCatching {
             local.edit().putString(Keys.AGENT_CUSTOM_EXECUTION_PROMPT, normalized).commit()
         }.getOrDefault(false)
@@ -526,7 +524,7 @@ internal object Prefs {
     }
 
     fun armorFramePrompt(preferences: SharedPreferences? = localAgent ?: remote): String = readFramePrompt(preferences, Keys.AGENT_ARMOR_FRAME_PROMPT)
-    fun cleanroomFramePrompt(preferences: SharedPreferences? = localAgent ?: remote): String = readFramePrompt(preferences, Keys.AGENT_CLEANROOM_FRAME_PROMPT)
+    fun cleanroomFramePrompt(preferences: SharedPreferences? = localAgent ?: remote): String = preferences?.getString(Keys.AGENT_CLEANROOM_FRAME_PROMPT, "").orEmpty().trim()
     fun setArmorFramePrompt(text: String): Boolean = setFramePrompt(Keys.AGENT_ARMOR_FRAME_PROMPT, text)
     fun setCleanroomFramePrompt(text: String): Boolean = setFramePrompt(Keys.AGENT_CLEANROOM_FRAME_PROMPT, text)
 
@@ -561,11 +559,22 @@ internal object Prefs {
         runCatching { preferences?.getBoolean(key, true) }.getOrNull() ?: true
 
     /**
-     * 实际注入的合并指令：只包含开关开启的指令一与指令二，合并上限 4000 字符。
+     * 实际注入的合并指令：只包含开关开启的指令一与指令二。
      * 旧 armor 存储不再参与合并（数据保留、不删除）。
      */
-    fun mergedCustomExecutionPrompt(preferences: SharedPreferences? = localAgent ?: remote): String =
-        CustomPromptMerger.merge(
+    fun triggerWords(preferences: SharedPreferences? = localAgent ?: remote) =
+        preferences?.getString("agent_prompt_trigger_words", "").orEmpty()
+
+    const val PROMPT_LIMIT = 20000
+
+    fun savePromptFields(first: String, second: String, triggers: String): Boolean =
+        first.length <= PROMPT_LIMIT && second.length <= PROMPT_LIMIT &&
+        localAgent?.edit()?.putString(Keys.AGENT_CUSTOM_EXECUTION_PROMPT, first.trim())
+            ?.putString(Keys.AGENT_CLEANROOM_FRAME_PROMPT, second.trim())
+            ?.putString("agent_prompt_trigger_words", triggers.trim())?.commit() == true
+
+    fun mergedCustomExecutionPrompt(message: String, preferences: SharedPreferences? = localAgent ?: remote): String =
+        if (!CustomPromptMerger.matches(message, triggerWords(preferences))) "" else CustomPromptMerger.merge(
             customExecutionPrompt(preferences),
             customInstructionOneEnabled(preferences),
             cleanroomFramePrompt(preferences),

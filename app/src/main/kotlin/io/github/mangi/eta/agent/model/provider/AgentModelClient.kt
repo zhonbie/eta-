@@ -177,6 +177,7 @@ internal object AgentModelClient {
         }
         val tools = toolsFor(initialCapabilities)
         val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
+        val triggeredPrompt = if (rewriteReply || compactOnly) "" else Prefs.mergedCustomExecutionPrompt(prompt)
         val initialSystemMessages = AgentPromptBuilder.buildSystemMessages(
             config = config,
             skillContext = skillContext,
@@ -187,7 +188,7 @@ internal object AgentModelClient {
             extraSystemContext = extraSystemContext,
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
-            customExecutionPrompt = Prefs.mergedCustomExecutionPrompt(),
+            customExecutionPrompt = triggeredPrompt,
         )
         val messages = buildList {
             addAll(initialSystemMessages)
@@ -244,7 +245,7 @@ internal object AgentModelClient {
                     extraSystemContext,
                     deviceProfile = deviceProfile,
                     visibleToolNames = visibleNames,
-                    customExecutionPrompt = Prefs.mergedCustomExecutionPrompt(),
+                    customExecutionPrompt = triggeredPrompt,
                 )
                 for (index in systemMessages.indices) {
                     if (index < systemCount) messages[index] = systemMessages[index]

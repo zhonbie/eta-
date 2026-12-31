@@ -37,108 +37,18 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 原词页：两条普通自定义指令，开关控制是否在下一次任务开始时注入。
- *
- * 指令一复用既有 customExecutionPrompt 存储，指令二复用既有 cleanroom 存储；
- * 旧 armor 存储不再显示、不再注入，但已存数据不删除。合并上限 4000 字符，
- * 超限时明确提示并禁止保存，避免静默截断。
- */
 @Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun CustomExecutionPromptScreen(onBack: () -> Unit, onEdit: (String) -> Unit) {
     val prefs = remember { Prefs.localAgentPreferences() }
-    var savedOne by remember { mutableStateOf(Prefs.customExecutionPrompt(prefs)) }
-    var savedTwo by remember { mutableStateOf(Prefs.cleanroomFramePrompt(prefs)) }
-    var draftOne by rememberSaveable { mutableStateOf(savedOne) }
-    var draftTwo by rememberSaveable { mutableStateOf(savedTwo) }
+    var draftOne by remember { mutableStateOf(Prefs.customExecutionPrompt(prefs)) }
+    var draftTwo by remember { mutableStateOf(Prefs.cleanroomFramePrompt(prefs)) }
+    var triggers by remember { mutableStateOf(Prefs.triggerWords(prefs)) }
     var oneEnabled by remember { mutableStateOf(Prefs.customInstructionOneEnabled(prefs)) }
     var twoEnabled by remember { mutableStateOf(Prefs.customInstructionTwoEnabled(prefs)) }
     var status by remember { mutableStateOf("") }
-
-    val maxChars = Prefs.CUSTOM_EXECUTION_PROMPT_MAX_CHARS
-    val oneLength = draftOne.trim().length
-    val twoLength = draftTwo.trim().length
     val combinedLength = CustomPromptMerger.combinedLength(draftOne, oneEnabled, draftTwo, twoEnabled)
-    val preview = CustomPromptMerger.merge(draftOne, oneEnabled, draftTwo, twoEnabled)
-    val overCombinedLimit = combinedLength > maxChars
-    val overLimit = overCombinedLimit || oneLength > maxChars || twoLength > maxChars
-    val dirtyOne = draftOne.trim() != savedOne
-    val dirtyTwo = draftTwo.trim() != savedTwo
-    val dirty = dirtyOne || dirtyTwo
-
-    fun toggleOne(enabled: Boolean) {
-        if (Prefs.setCustomInstructionOneEnabled(enabled)) {
-            oneEnabled = enabled
-            status = if (enabled) {
-                "指令一已开启，将在下一次任务开始时注入。"
-            } else {
-                "指令一已关闭，文本保留但不再注入。"
-            }
-        } else {
-            status = "开关保存失败：本地配置尚未就绪。"
-        }
-    }
-
-    fun toggleTwo(enabled: Boolean) {
-        if (Prefs.setCustomInstructionTwoEnabled(enabled)) {
-            twoEnabled = enabled
-            status = if (enabled) {
-                "指令二已开启，将在下一次任务开始时注入。"
-            } else {
-                "指令二已关闭，文本保留但不再注入。"
-            }
-        } else {
-            status = "开关保存失败：本地配置尚未就绪。"
-        }
-    }
-
-    fun clearOne() {
-        if (Prefs.setCustomExecutionPrompt("")) {
-            savedOne = ""
-            draftOne = ""
-            status = "指令一已清空，不再注入。"
-        } else {
-            status = "清空失败：本地配置尚未就绪。"
-        }
-    }
-
-    fun clearTwo() {
-        if (Prefs.setCleanroomFramePrompt("")) {
-            savedTwo = ""
-            draftTwo = ""
-            status = "指令二已清空，不再注入。"
-        } else {
-            status = "清空失败：本地配置尚未就绪。"
-        }
-    }
-
-    fun save() {
-        var failed = false
-        if (dirtyOne) {
-            val normalized = draftOne.trim()
-            if (Prefs.setCustomExecutionPrompt(normalized)) {
-                savedOne = normalized
-                draftOne = normalized
-            } else {
-                failed = true
-            }
-        }
-        if (dirtyTwo) {
-            val normalized = draftTwo.trim()
-            if (Prefs.setCleanroomFramePrompt(normalized)) {
-                savedTwo = normalized
-                draftTwo = normalized
-            } else {
-                failed = true
-            }
-        }
-        status = if (failed) {
-            "保存失败：本地配置尚未就绪，未保存的修改仍在输入框中。"
-        } else {
-            "已保存：将在下一次任务开始时按开关注入。"
-        }
-    }
+    val triggerCount = CustomPromptMerger.triggers(triggers).count()
 
     PageScaffold(title = "原词", onBack = onBack) { paddingValues, _, sidePadding ->
         Column(
@@ -156,92 +66,37 @@ internal fun CustomExecutionPromptScreen(onBack: () -> Unit, onEdit: (String) ->
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             GlassCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 96.dp, max = 200.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                ) {
-                    Text(
-                        text = preview.ifEmpty {
-                            if (!oneEnabled && !twoEnabled && (draftOne.isNotBlank() || draftTwo.isNotBlank())) {
-                                "两个开关都已关闭，当前不会注入任何指令。"
-                            } else {
-                                "暂无注入内容：填写指令并打开开关后，这里会显示实际注入的合并内容。"
-                            }
-                        },
-                        style = MiuixTheme.textStyles.body2,
-                        color = if (preview.isEmpty()) {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        } else {
-                            MiuixTheme.colorScheme.onSurface
-                        },
-                    )
-                }
-            }
-
-            GlassCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
                 SwitchPreference(
-                    title = "指令一",
-                    summary = "开启后注入指令一",
+                    title = "原词提示词",
+                    summary = "开启后注入原词提示词",
                     checked = oneEnabled,
-                    onCheckedChange = ::toggleOne,
+                    onCheckedChange = { enabled ->
+                        if (Prefs.setCustomInstructionOneEnabled(enabled)) oneEnabled = enabled
+                        else status = "开关保存失败"
+                    },
                     enabled = prefs != null,
                 )
                 SwitchPreference(
-                    title = "指令二",
-                    summary = "开启后注入指令二",
+                    title = "天使提示词",
+                    summary = "开启后注入天使提示词",
                     checked = twoEnabled,
-                    onCheckedChange = ::toggleTwo,
+                    onCheckedChange = { enabled ->
+                        if (Prefs.setCustomInstructionTwoEnabled(enabled)) twoEnabled = enabled
+                        else status = "开关保存失败"
+                    },
                     enabled = prefs != null,
                 )
             }
 
             Text(
-                "$combinedLength / $maxChars 字符",
+                "$combinedLength 字符 · $triggerCount 条触发词",
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                style = MiuixTheme.textStyles.footnote2,
-                color = if (overCombinedLimit) {
-                    MiuixTheme.colorScheme.error
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
             )
-            if (overCombinedLimit) {
-                Text(
-                    "合并内容超出上限 ${combinedLength - maxChars} 字符，预览只显示前 $maxChars 字符；删减后才能保存。",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.error,
-                )
-            }
-            if (dirty && !overLimit) {
-                Text(
-                    "预览包含未保存修改，点保存后下一次任务生效。",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-
-            InstructionInput(
-                title = "指令一",
-                draft = draftOne,
-                length = oneLength,
-                maxChars = maxChars,
-                clearEnabled = prefs != null && (draftOne.isNotEmpty() || savedOne.isNotEmpty()),
-                onDraftChange = { draftOne = it; status = "" },
-                onClear = ::clearOne,
-            )
-            InstructionInput(
-                title = "指令二",
-                draft = draftTwo,
-                length = twoLength,
-                maxChars = maxChars,
-                clearEnabled = prefs != null && (draftTwo.isNotEmpty() || savedTwo.isNotEmpty()),
-                onDraftChange = { draftTwo = it; status = "" },
-                onClear = ::clearTwo,
-            )
+            InstructionInput("原词提示词", draftOne, { draftOne = it; status = "" })
+            InstructionInput("天使提示词", draftTwo, { draftTwo = it; status = "" })
+            InstructionInput("触发词（每行一个）", triggers, { triggers = it; status = "" })
+            Text("当前消息包含任一触发词时，使用已开启的提示词。留空不触发。",
+                modifier = Modifier.padding(horizontal = 12.dp))
 
             if (status.isNotEmpty()) {
                 Text(
@@ -257,8 +112,8 @@ internal fun CustomExecutionPromptScreen(onBack: () -> Unit, onEdit: (String) ->
             ) {
                 TextButton(
                     text = "保存",
-                    enabled = prefs != null && dirty && !overLimit,
-                    onClick = ::save,
+                    enabled = prefs != null && draftOne.length <= Prefs.PROMPT_LIMIT && draftTwo.length <= Prefs.PROMPT_LIMIT,
+                    onClick = { status = if (Prefs.savePromptFields(draftOne, draftTwo, triggers)) "已保存" else "保存失败" },
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -270,31 +125,10 @@ internal fun CustomExecutionPromptScreen(onBack: () -> Unit, onEdit: (String) ->
 private fun InstructionInput(
     title: String,
     draft: String,
-    length: Int,
-    maxChars: Int,
-    clearEnabled: Boolean,
     onDraftChange: (String) -> Unit,
-    onClear: () -> Unit,
 ) {
     val focusRequester = remember(title) { FocusRequester() }
-    val exceedsLimit = length > maxChars
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = MiuixTheme.textStyles.body2)
-        Spacer(Modifier.weight(1f))
-        Text(
-            "$length / $maxChars",
-            style = MiuixTheme.textStyles.footnote2,
-            color = if (exceedsLimit) {
-                MiuixTheme.colorScheme.error
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            },
-        )
-        TextButton(text = "清空", enabled = clearEnabled, onClick = onClear)
-    }
+    Text(if (title == "原词提示词" || title == "天使提示词") "$title  ${draft.length} / ${Prefs.PROMPT_LIMIT}" else title, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
     GlassCard(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
         Box(
             Modifier.fillMaxWidth()
@@ -321,14 +155,7 @@ private fun InstructionInput(
             }
         }
     }
-    if (exceedsLimit) {
-        Text(
-            "$title 超出 $maxChars 字符上限，删减后才能保存。",
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.error,
-        )
-    }
+
 }
 
 /** 旧编辑路由兼容：统一进入单页原词，不再按 id 分开编辑。 */

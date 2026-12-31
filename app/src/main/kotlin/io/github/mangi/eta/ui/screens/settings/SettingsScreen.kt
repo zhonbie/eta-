@@ -639,7 +639,7 @@ private fun SettingsPageContent(
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Pen) },
                     title = "原词",
-                    summary = "两条自定义指令，开关控制是否注入，合并上限4000字符",
+                    summary = "设置原词、天使提示词和聊天触发词",
                     onClick = { onNavigate(AppRoute.CustomExecutionPrompt) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.CustomExecutionPrompt),
                 )
