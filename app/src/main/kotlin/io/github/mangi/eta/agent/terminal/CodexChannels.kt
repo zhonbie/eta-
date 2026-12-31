@@ -22,6 +22,7 @@ internal data class CodexChannel(
     val model: String,
     val note: String = "",
     val alternateAddresses: Map<CodexChannelProtocol, String> = emptyMap(),
+    val models: List<String> = listOf(model),
 ) {
     val addresses: Map<CodexChannelProtocol, String>
         get() = buildMap {
@@ -54,15 +55,19 @@ internal class CodexChannels(context: Context) {
         return (0 until data.length()).map { index ->
             val row = data.getJSONObject(index)
             val alternate = row.optJSONObject("alternateAddresses")
+            val model = row.getString("model")
+            val models = row.optJSONArray("models")
             CodexChannel(
                 id = row.getString("id"),
                 name = row.getString("name"),
                 endpoint = row.getString("endpoint"),
-                model = row.getString("model"),
+                model = model,
                 note = row.optString("note"),
                 alternateAddresses = CodexChannelProtocol.entries
                     .filter { it != CodexChannelProtocol.RESPONSES && alternate?.has(it.name) == true }
                     .associateWith { requireNotNull(alternate).getString(it.name) },
+                models = (models?.let { array -> List(array.length()) { array.getString(it) } }.orEmpty() + model)
+                    .distinct(),
             )
         }
     }
@@ -79,16 +84,25 @@ internal class CodexChannels(context: Context) {
         check(preferences.edit().putString("active_channel", id).commit()) { "无法保存渠道选择" }
     }
 
+    fun selectModel(id: String, model: String) = synchronized(channelLock) {
+        val all = list()
+        val channel = requireNotNull(all.find { it.id == id }) { "渠道已删除。" }
+        require(channel.supportsCodex && model in channel.models) { "该模型已不可用。" }
+        write(all.map { if (it.id == id) it.copy(model = model) else it }, id)
+    }
+
     fun save(
         id: String?,
         name: String,
         addresses: Map<CodexChannelProtocol, String>,
-        model: String,
+        models: List<String>,
         note: String,
         key: String,
     ) = synchronized(channelLock) {
-        require(name.trim().length in 1..100 && model.trim().length in 1..200 && note.length <= 200) {
-            "请填写名称和模型 ID，名称最多 100 字，模型 ID 和备注最多 200 字。"
+        val normalizedModels = models.map { it.trim() }.distinct()
+        require(name.trim().length in 1..100 && note.length <= 200 &&
+            normalizedModels.isNotEmpty() && normalizedModels.all { it.length in 1..200 }) {
+            "请填写名称和至少一个模型 ID，名称最多 100 字，每个模型 ID 和备注最多 200 字。"
         }
         require(addresses.isNotEmpty() && addresses.values.all { it.isNotBlank() }) { "请填写接口地址。" }
         val all = list()
@@ -100,9 +114,10 @@ internal class CodexChannels(context: Context) {
             id = existing?.id ?: UUID.randomUUID().toString(),
             name = name.trim(),
             endpoint = normalized[CodexChannelProtocol.RESPONSES].orEmpty(),
-            model = model.trim(),
+            model = existing?.model?.takeIf { it in normalizedModels } ?: normalizedModels.first(),
             note = note.trim(),
             alternateAddresses = normalized - CodexChannelProtocol.RESPONSES,
+            models = normalizedModels,
         )
         val previousKeyId = existing?.let(::keyId)
         val credentialId = keyId(channel)
@@ -159,7 +174,7 @@ internal class CodexChannels(context: Context) {
         val rows = JSONArray()
         channels.forEach {
             rows.put(JSONObject().put("id", it.id).put("name", it.name).put("endpoint", it.endpoint)
-                .put("model", it.model).put("note", it.note)
+                .put("model", it.model).put("models", JSONArray(it.models)).put("note", it.note)
                 .put("alternateAddresses", JSONObject().apply {
                     it.alternateAddresses.forEach { (protocol, address) -> put(protocol.name, address) }
                 }))

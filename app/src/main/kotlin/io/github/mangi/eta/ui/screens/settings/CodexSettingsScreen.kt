@@ -8,12 +8,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -21,7 +27,9 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,11 +38,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
@@ -42,6 +53,7 @@ import io.github.mangi.eta.agent.terminal.CodexAppServer
 import io.github.mangi.eta.agent.terminal.CodexChannel
 import io.github.mangi.eta.agent.terminal.CodexChannelProtocol
 import io.github.mangi.eta.agent.terminal.CodexChannels
+import io.github.mangi.eta.agent.terminal.CodexCliInstaller
 import io.github.mangi.eta.agent.terminal.CodexDefaults
 import io.github.mangi.eta.agent.terminal.CodexWorkspace
 import io.github.mangi.eta.agent.terminal.CodingAgentBackend
@@ -160,6 +172,9 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
     var modelDialog by remember { mutableStateOf(false) }
     var extension by remember { mutableStateOf<String?>(null) }
     var extensionText by remember { mutableStateOf("") }
+    var latestVersion by remember { mutableStateOf<String?>(null) }
+    var checkingVersion by remember { mutableStateOf(false) }
+    var versionCheckFailed by remember { mutableStateOf(false) }
     val version = CodingAgentSelection.installed[CodingAgentBackend.CODEX]
     val idle = operation?.running != true && run?.running != true
     val efforts = listOf("", "minimal", "low", "medium", "high", "xhigh")
@@ -175,7 +190,7 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
             }
             try {
                 val terminal = withContext(Dispatchers.IO) { TerminalExecutionContext.capture(app) }
-                val login = CodingAgentInstaller.execute(terminal, "${CodexWorkspace.HOME} codex login status", 15)
+                val login = CodingAgentInstaller.execute(terminal, "${CodexWorkspace.PREPARE_HOME} codex login status", 15)
                 status = if (login.exitCode == 0) "官方账号可用" else "尚未登录官方账号"
                 path = CodingAgentInstaller.execute(terminal, "command -v codex", 8).output.lineSequence()
                     .firstOrNull { it.startsWith("/") }.orEmpty()
@@ -208,7 +223,7 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
                         val command = if (section == "指令文件")
                             """for f in "${'$'}CODEX_HOME/AGENTS.override.md" "${'$'}CODEX_HOME/AGENTS.md" /workspace/AGENTS.md; do [ ! -f "${'$'}f" ] || printf '%s\n' "${'$'}f"; done; true"""
                         else """for f in "${'$'}CODEX_HOME"/agents/*.toml /workspace/.codex/agents/*.toml; do [ ! -f "${'$'}f" ] || printf '%s\n' "${'$'}f"; done; true"""
-                        return@withContext CodingAgentInstaller.execute(terminal, "${CodexWorkspace.HOME} $command", 10)
+                        return@withContext CodingAgentInstaller.execute(terminal, "${CodexWorkspace.PREPARE_HOME} $command", 10)
                             .output.trim().ifBlank { "未发现文件。项目内的配置会在打开相应目录时由 Codex 加载。" }
                     }
                     CodexAppServer(terminal).use { server ->
@@ -233,6 +248,24 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
     fun manage(remove: Boolean = false, login: Boolean = false, logout: Boolean = false) {
         notify()
         CodingAgentOperations.start(app, CodingAgentBackend.CODEX, remove, login, logout)
+    }
+
+    fun checkVersion() {
+        checkingVersion = true
+        versionCheckFailed = false
+        scope.launch {
+            try {
+                CodingAgentSelection.refresh(app)
+                latestVersion = CodexCliInstaller.latestVersion()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                latestVersion = null
+                versionCheckFailed = true
+            } finally {
+                checkingVersion = false
+            }
+        }
     }
 
     ScaffoldPage(title = "Codex", onBack = onBack, actions = {
@@ -266,9 +299,24 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
         item(key = "defaults") {
             SmallTitle("新对话默认值")
             CodingCard {
-                ArrowPreference(title = "模型", summary = channel?.model ?: defaults.model.ifBlank { "默认" },
-                    onClick = { if (channel == null) modelDialog = true else onOpenChannels() },
-                    startAction = { CodexSettingsIcon("model") })
+                val activeChannel = channel
+                if (activeChannel != null && activeChannel.models.size > 1) {
+                    GlassDropdownPreference(title = "模型", items = activeChannel.models,
+                        selectedIndex = activeChannel.models.indexOf(activeChannel.model).coerceAtLeast(0),
+                        onSelectedIndexChange = { index ->
+                            try {
+                                store.selectModel(activeChannel.id, activeChannel.models[index])
+                                channel = store.active()
+                                error = null
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "无法切换模型。"
+                            }
+                        }, backdrop = currentGlassOverlayBackdrop())
+                } else {
+                    ArrowPreference(title = "模型", summary = activeChannel?.model ?: defaults.model.ifBlank { "默认" },
+                        onClick = { if (activeChannel == null) modelDialog = true else onOpenChannels() },
+                        startAction = { CodexSettingsIcon("model") })
+                }
                 GlassDropdownPreference(title = "思考深度", items = listOf("默认", "最低", "低", "中", "高", "最高"),
                     selectedIndex = efforts.indexOf(defaults.effort).coerceAtLeast(0),
                     onSelectedIndexChange = { update(defaults.copy(effort = efforts[it])) }, backdrop = currentGlassOverlayBackdrop())
@@ -288,13 +336,28 @@ internal fun CodexDetailsScreen(onBack: () -> Unit, onOpenChannels: () -> Unit, 
             }
         }
         item(key = "cli") {
-            CodingCard { BasicComponent(title = "版本", summary = version ?: "未安装", startAction = { CodexSettingsIcon("info") }) }
             SmallTitle("CLI 与路径")
             CodingCard {
+                BasicComponent(title = "当前 CLI 版本", summary = version ?: "未安装",
+                    startAction = { CodexSettingsIcon("info") })
+                BasicComponent(title = "Eta 安装包版本", summary = CodexCliInstaller.VERSION)
+                ArrowPreference(title = "检查 Codex 版本", enabled = !checkingVersion && idle, onClick = ::checkVersion,
+                    summary = when {
+                        checkingVersion -> "正在检查…"
+                        versionCheckFailed -> "无法查询官方版本，请重试。"
+                        latestVersion != null -> "npm 官方最新版本 · $latestVersion"
+                        else -> null
+                    })
                 ArrowPreference(title = "CLI 路径", summary = path.ifBlank { "安装后可用" },
                     onClick = onOpenTerminal, startAction = { CodexSettingsIcon("cli") })
                 Row(Modifier.padding(horizontal = 12.dp)) {
-                    TextButton(if (version == null) "安装 Codex" else "重新安装", enabled = idle, onClick = { manage() })
+                    val installedVersion = version?.removePrefix("codex-cli ")
+                    val installLabel = when {
+                        installedVersion == null -> "安装 Codex"
+                        installedVersion == CodexCliInstaller.VERSION -> "重新安装"
+                        else -> "安装 ${CodexCliInstaller.VERSION}"
+                    }
+                    TextButton(installLabel, enabled = idle, onClick = { manage() })
                     if (version != null) TextButton("卸载 CLI", enabled = idle, onClick = { manage(remove = true) })
                 }
             }
@@ -365,7 +428,9 @@ internal fun CodexChannelsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit) 
             CodingCard {
                 for (channel in channels) {
                     BasicComponent(title = channel.name,
-                        summary = listOf(channel.host, channel.model, channel.addresses.keys.joinToString(" / ") { it.label },
+                        summary = listOf(channel.host, channel.model,
+                            if (channel.models.size > 1) "${channel.models.size} 个模型" else "",
+                            channel.addresses.keys.joinToString(" / ") { it.label },
                             channel.note, if (channel.supportsCodex) "" else "需要 Responses 地址才能用于 Codex")
                             .filter { it.isNotBlank() }.joinToString(" · "),
                         onClick = { if (channel.supportsCodex) select(channel.id) else onEdit(channel.id) },
@@ -374,6 +439,19 @@ internal fun CodexChannelsScreen(onBack: () -> Unit, onEdit: (String?) -> Unit) 
                             TextButton("删除", onClick = { deleting = channel })
                             ChannelMark(active == channel.id)
                         })
+                    if (active == channel.id && channel.models.size > 1) {
+                        GlassDropdownPreference(title = "使用模型", items = channel.models,
+                            selectedIndex = channel.models.indexOf(channel.model).coerceAtLeast(0),
+                            onSelectedIndexChange = { index ->
+                                try {
+                                    store.selectModel(channel.id, channel.models[index])
+                                    channels = store.list()
+                                    error = null
+                                } catch (failure: Exception) {
+                                    error = failure.message ?: "无法切换模型。"
+                                }
+                            }, backdrop = currentGlassOverlayBackdrop())
+                    }
                 }
                 ArrowPreference(title = "添加渠道", onClick = { onEdit(null) }, startAction = { CodexSettingsIcon("add") })
             }
@@ -476,7 +554,8 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val name = rememberTextFieldState(existing?.name.orEmpty())
     val note = rememberTextFieldState(existing?.note.orEmpty())
-    val model = rememberTextFieldState(existing?.model.orEmpty())
+    val manualModel = rememberTextFieldState()
+    var savedModels by rememberSaveable { mutableStateOf(ArrayList(existing?.models.orEmpty())) }
     val initialAddresses = existing?.addresses ?: mapOf(CodexChannelProtocol.RESPONSES to "")
     val addressFields = CodexChannelProtocol.entries.associateWith { protocol ->
         androidx.compose.runtime.key(protocol) { rememberTextFieldState(initialAddresses[protocol].orEmpty()) }
@@ -489,7 +568,16 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
     var fetching by remember { mutableStateOf(false) }
     var addingAddress by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf<List<Model>?>(null) }
+    var selectedModels by remember { mutableStateOf<List<String>>(emptyList()) }
     val modelSearch = rememberTextFieldState()
+    val keyRequester = remember { BringIntoViewRequester() }
+    var keyFocused by remember { mutableStateOf(false) }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    LaunchedEffect(keyFocused, keyboardVisible) {
+        if (keyFocused) keyRequester.bringIntoView()
+    }
     var presetName by rememberSaveable { mutableStateOf("自定义") }
     var catalogName by rememberSaveable { mutableStateOf(protocols.first().name) }
     val catalog = CodexChannelProtocol.valueOf(catalogName).takeIf { it in protocols } ?: protocols.firstOrNull()
@@ -503,13 +591,15 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
         catalogName = (addresses.keys.firstOrNull { it == CodexChannelProtocol.CHAT_COMPLETIONS }
             ?: addresses.keys.first()).name
         name.setTextAndPlaceCursorAtEnd(preset.name)
-        model.setTextAndPlaceCursorAtEnd(preset.model)
+        savedModels = arrayListOf(preset.model)
+        manualModel.setTextAndPlaceCursorAtEnd("")
         key.setTextAndPlaceCursorAtEnd("")
         addressFields.forEach { (protocol, state) -> state.setTextAndPlaceCursorAtEnd(addresses[protocol].orEmpty()) }
         error = null
     }
 
-    ScaffoldPage(title = if (existing == null) "添加渠道" else "编辑渠道", onBack = onBack) {
+    ScaffoldPage(title = if (existing == null) "添加渠道" else "编辑渠道", onBack = onBack,
+        modifier = Modifier.imePadding()) {
         item {
             SmallTitle("基本信息")
             CodingCard {
@@ -549,8 +639,23 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
             SmallTitle("凭据与模型")
             CodingCard {
                 SecureTextField(key, if (existing == null) "API Key" else "API Key（地址不变时可留空）",
-                    Modifier.padding(12.dp))
-                ChannelField(model, "模型 ID")
+                    Modifier.padding(12.dp).bringIntoViewRequester(keyRequester)
+                        .onFocusChanged { keyFocused = it.hasFocus }, enabled = !busy)
+                for (modelId in savedModels) {
+                    BasicComponent(title = modelId, endActions = {
+                        TextButton("移除", enabled = !busy, onClick = {
+                            savedModels = ArrayList(savedModels - modelId)
+                        })
+                    })
+                }
+                ChannelField(manualModel, "手动输入模型 ID")
+                TextButton("添加模型", modifier = Modifier.padding(horizontal = 12.dp),
+                    enabled = !busy && manualModel.text.trim().length in 1..200,
+                    onClick = {
+                        val modelId = manualModel.text.toString().trim()
+                        if (modelId !in savedModels) savedModels = ArrayList(savedModels + modelId)
+                        manualModel.setTextAndPlaceCursorAtEnd("")
+                    })
                 if (protocols.size > 1) {
                     FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -577,6 +682,7 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
                                     if (fetched.isEmpty()) error = "此接口没有返回可选模型，可以手动填写模型 ID。"
                                     else {
                                         modelSearch.setTextAndPlaceCursorAtEnd("")
+                                        selectedModels = savedModels.toList()
                                         models = fetched
                                     }
                                 }
@@ -594,18 +700,19 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
         error?.let { item { CodexNote(it) } }
         item {
             TextButton("保存", modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                enabled = !busy && name.text.isNotBlank() && model.text.isNotBlank() &&
+                enabled = !busy && name.text.isNotBlank() &&
+                    (savedModels.isNotEmpty() || manualModel.text.isNotBlank()) &&
                     protocols.all { addressFields.getValue(it).text.isNotBlank() }, onClick = {
                     val addresses = protocols.associateWith { addressFields.getValue(it).text.toString() }
                     val channelName = name.text.toString()
-                    val modelId = model.text.toString()
+                    val modelIds = savedModels + listOfNotNull(manualModel.text.toString().trim().takeIf { it.isNotEmpty() })
                     val channelNote = note.text.toString()
                     val secret = key.text.toString()
                     saving = true
                     error = null
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { store.save(id, channelName, addresses, modelId, channelNote, secret) }
+                            withContext(Dispatchers.IO) { store.save(id, channelName, addresses, modelIds, channelNote, secret) }
                             onBack()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -638,9 +745,22 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                 items(options.filter { it.modelId.contains(term, true) || it.displayName.contains(term, true) },
                     key = { it.modelId }) { option ->
-                    ArrowPreference(title = option.modelId, summary = option.displayName.takeUnless { it == option.modelId },
-                        onClick = { model.setTextAndPlaceCursorAtEnd(option.modelId); models = null })
+                    val selected = option.modelId in selectedModels
+                    Box(Modifier.fillMaxWidth().toggleable(value = selected, role = Role.Checkbox, onValueChange = { checked ->
+                        selectedModels = if (checked) selectedModels + option.modelId else selectedModels - option.modelId
+                    })) {
+                        BasicComponent(title = option.modelId,
+                            summary = option.displayName.takeUnless { it == option.modelId },
+                            endActions = { ChannelMark(selected) })
+                    }
                 }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton("取消", onClick = { models = null })
+                TextButton("确定（${selectedModels.size}）", onClick = {
+                    savedModels = ArrayList(selectedModels)
+                    models = null
+                })
             }
         }
     }

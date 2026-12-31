@@ -103,7 +103,7 @@ internal object CodingAgentOperations {
                     state.update { it?.copy(progress = CodingInstallProgress(if (logout) "正在退出登录" else "正在启动授权")) }
                     var expectDeviceCode = false
                     val authCommand = if (logout) checkNotNull(auth.logoutCommand) else auth.loginCommand
-                    val command = if (agent == CodingAgentBackend.CODEX) "${CodexWorkspace.HOME} $authCommand" else authCommand
+                    val command = if (agent == CodingAgentBackend.CODEX) "${CodexWorkspace.PREPARE_HOME} $authCommand" else authCommand
                     val result = CodingAgentInstaller.execute(
                         terminal, command,
                         if (logout) 30 else 900,

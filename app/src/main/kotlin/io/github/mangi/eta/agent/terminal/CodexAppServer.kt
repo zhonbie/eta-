@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 /** The workspace has its own native Codex history and login, outside the ordinary chat runtime. */
 internal object CodexWorkspace {
-    const val HOME = """export CODEX_HOME="${'$'}HOME/.eta-codex";"""
+    const val PREPARE_HOME = """export CODEX_HOME="${'$'}HOME/.eta-codex"; mkdir -p -m 700 "${'$'}CODEX_HOME" || exit 1;"""
     const val CLIENT = "eta_codex"
     const val API_KEY_ENV = "ETA_CODEX_CHANNEL_KEY"
 }
@@ -199,7 +199,7 @@ internal class CodexAppServer(
         """.trimIndent()
 
         fun launchCommand(channel: CodexChannel?): String = buildString {
-            append(CodexWorkspace.HOME).append(" ")
+            append(CodexWorkspace.PREPARE_HOME).append(" ")
             if (channel != null) {
                 append("IFS= read -r ${CodexWorkspace.API_KEY_ENV} || exit 1; export ${CodexWorkspace.API_KEY_ENV}; ")
             }

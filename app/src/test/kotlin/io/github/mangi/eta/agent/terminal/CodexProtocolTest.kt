@@ -51,6 +51,7 @@ class CodexProtocolTest {
         listOf("http://example.org", "https://key@example.org/v1", "https://example.org/v1?key=secret")
             .forEach { assertTrue(runCatching { CodexChannel.validateUrl(it) }.isFailure) }
         val args = CodexAppServer.launchCommand(CodexChannel("test", "Name", "https://example.org/v1", "fixture"))
+        assertTrue(args.indexOf("mkdir -p -m 700") in 0 until args.indexOf("exec codex"))
         assertTrue(args.contains("read -r ETA_CODEX_CHANNEL_KEY"))
         assertTrue(args.contains("shell_environment_policy.inherit"))
         assertTrue(args.contains("wire_api"))

@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.terminal
 
 import android.content.Context
 import android.os.Build
+import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.agent.terminal.linux.RootlessLinuxInstaller
 import io.github.mangi.eta.agent.terminal.linux.VerifiedArtifact
 import io.github.mangi.eta.agent.terminal.linux.VerifiedArtifactDownloader
@@ -10,13 +11,29 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
+import okhttp3.Request
+import org.json.JSONObject
 
 internal object CodexCliInstaller {
-    const val VERSION = "0.177.4"
+    const val VERSION = "0.180.0"
     private const val INSTALL_DIRECTORY = "opt/eta/codex"
     private const val ENTRY = "usr/local/bin/codex"
+
+    suspend fun latestVersion(): String = runInterruptible(Dispatchers.IO) {
+        val request = Request.Builder().url("https://registry.npmjs.org/@openai%2Fcodex/latest").build()
+        val call = AgentHttpClient.client.newCall(request)
+        call.timeout().timeout(15, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            check(response.isSuccessful) { "npm HTTP ${response.code}" }
+            JSONObject(checkNotNull(response.body).string()).getString("version")
+                .also { check(it.matches(Regex("""\d+\.\d+\.\d+"""))) }
+        }
+    }
 
     suspend fun install(
         context: Context,
@@ -111,14 +128,14 @@ internal object CodexCliInstaller {
             "arm64-v8a" -> {
                 arch = "arm64"
                 triple = "aarch64-unknown-linux-musl"
-                size = 158_903_045
-                sha256 = "bdc7e9f5645badfaac5af26f147e7c885bab95e98662c4d4d49fccffb0f90b1c"
+                size = 165_824_016
+                sha256 = "c023b0091a4ecbd300f3dccdda38c65b325149569afd3b23878a151ee6372c12"
             }
             "x86_64" -> {
                 arch = "x64"
                 triple = "x86_64-unknown-linux-musl"
-                size = 156_572_468
-                sha256 = "59e1a39c26fefa79dc757aaaa0bdcb5416d68b0cb27f0f810b63f653c3709182"
+                size = 163_489_578
+                sha256 = "237ce4730665925c4d49d870daf3a26605a24fdc60987abc939c47085ab44571"
             }
             else -> return null
         }
