@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,7 +31,6 @@ internal fun ProviderInferenceProbeSection(provider: ProviderSetting) {
     if (provider.authMode != ProviderAuthModes.API_KEY || !provider.effectiveProtocol().isOpenAi) return
     val models = remember(provider.models) { provider.models.filter { it.isEnabled } }
     if (models.isEmpty()) return
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val activeModelId by RuntimeConfigRepository.selectedModelIdFlow().collectAsStateWithLifecycle(initialValue = null)
     var chosenModelId by remember(provider.id) { mutableStateOf<String?>(null) }
@@ -72,12 +70,11 @@ internal fun ProviderInferenceProbeSection(provider: ProviderSetting) {
             },
         )
         result?.let { outcome ->
-            val message = outcome.fold(
-                onSuccess = { context.getString(R.string.provider_inference_probe_success, model.modelId) },
-                onFailure = {
-                    it.message ?: context.getString(R.string.provider_inference_probe_failure)
-                },
-            )
+            val message = if (outcome.isSuccess) {
+                stringResource(R.string.provider_inference_probe_success, model.modelId)
+            } else {
+                outcome.exceptionOrNull()?.message ?: stringResource(R.string.provider_inference_probe_failure)
+            }
             Text(
                 text = message,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

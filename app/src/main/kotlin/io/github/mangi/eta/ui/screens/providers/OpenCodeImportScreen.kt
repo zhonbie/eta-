@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.providers
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,7 +54,7 @@ internal fun OpenCodeImportScreen(onImported: (String) -> Unit, onBack: () -> Un
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var providers by remember { mutableStateOf(emptyList<OpenCodeProviderImport>()) }
-    var providerIndex by remember { mutableStateOf(0) }
+    var providerIndex by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var fileError by remember { mutableStateOf<Int?>(null) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -109,7 +111,15 @@ internal fun OpenCodeImportScreen(onImported: (String) -> Unit, onBack: () -> Un
                     title = stringResource(R.string.opencode_import_choose_file),
                     summary = stringResource(R.string.opencode_import_summary),
                     enabled = !busy,
-                    onClick = { filePicker.launch(arrayOf("*/*")) },
+                    onClick = {
+                        try {
+                            filePicker.launch(arrayOf("*/*"))
+                        } catch (_: ActivityNotFoundException) {
+                            fileError = R.string.opencode_import_picker_error
+                        } catch (_: SecurityException) {
+                            fileError = R.string.opencode_import_picker_error
+                        }
+                    },
                 )
                 fileError?.let { error ->
                     Text(stringResource(error), color = StatusError, modifier = Modifier.padding(16.dp))

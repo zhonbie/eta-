@@ -51,7 +51,13 @@ internal object OpenCodeConfigImport {
     private const val MAX_MODEL_ENTRIES = 1024
     private const val OPENAI_SDK = "@ai-sdk/openai"
     private const val OPENAI_URL = "https://api.openai.com/v1"
-    private val externalReference = Regex("""\{(?:env|file):[^}]*}""")
+
+    // Match OpenCode placeholders without compiling a platform-dependent regex at startup.
+    private fun hasExternalReference(value: String): Boolean {
+        val end = value.lastIndexOf('}')
+        if (end < 0) return false
+        return value.lastIndexOf("{env:", end) >= 0 || value.lastIndexOf("{file:", end) >= 0
+    }
 
     @OptIn(ExperimentalSerializationApi::class)
     private val json = Json {
@@ -95,7 +101,7 @@ internal object OpenCodeConfigImport {
                 ?: invalid(OpenCodeImportError.INVALID_PROVIDER)
             val url = raw.toHttpUrlOrNull() ?: invalid(OpenCodeImportError.INVALID_PROVIDER)
             if (url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null ||
-                url.fragment != null || externalReference.containsMatchIn(raw)
+                url.fragment != null || hasExternalReference(raw)
             ) {
                 invalid(OpenCodeImportError.INVALID_PROVIDER)
             }
@@ -173,7 +179,7 @@ internal object OpenCodeConfigImport {
         val headers = parent.objectOrEmpty(key, OpenCodeImportError.INVALID_HEADERS).map { (name, entry) ->
             val value = (entry as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
                 ?: invalid(OpenCodeImportError.INVALID_HEADERS)
-            if (externalReference.containsMatchIn(value)) invalid(OpenCodeImportError.INVALID_HEADERS)
+            if (hasExternalReference(value)) invalid(OpenCodeImportError.INVALID_HEADERS)
             CustomHeader(name, value)
         }
         if (CustomHeaderFilter.validationError(headers) != null) invalid(OpenCodeImportError.INVALID_HEADERS)

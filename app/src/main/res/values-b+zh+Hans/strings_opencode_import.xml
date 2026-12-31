@@ -6,6 +6,7 @@
     <string name="opencode_import_choose_file">选择文件</string>
     <string name="opencode_import_save">导入 %1$d 个模型</string>
     <string name="opencode_import_key_hint">请输入这个提供商的 API Key。</string>
+    <string name="opencode_import_picker_error">无法打开系统文件选择器，请检查系统的“文件”应用是否已启用。</string>
     <string name="opencode_import_file_error">无法读取配置文件，请选择不超过 1 MB 的文件。</string>
     <string name="opencode_import_invalid_json">JSON 或 JSONC 格式无效，请复制完整的 OpenCode 配置后重试。</string>
     <string name="opencode_import_no_provider">文件中没有可导入的 OpenAI Responses 提供商。</string>

@@ -6,6 +6,7 @@
     <string name="opencode_import_choose_file">Choose file</string>
     <string name="opencode_import_save">Import %1$d models</string>
     <string name="opencode_import_key_hint">Enter your API key for this provider.</string>
+    <string name="opencode_import_picker_error">Cannot open the system file picker. Check that the Files app is enabled.</string>
     <string name="opencode_import_file_error">Could not read the configuration file. Choose a file of 1 MB or less.</string>
     <string name="opencode_import_invalid_json">Invalid JSON or JSONC. Copy the complete OpenCode configuration and try again.</string>
     <string name="opencode_import_no_provider">The file contains no supported OpenAI Responses provider.</string>

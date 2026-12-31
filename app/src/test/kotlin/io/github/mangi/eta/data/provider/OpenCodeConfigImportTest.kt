@@ -82,6 +82,26 @@ class OpenCodeConfigImportTest {
     }
 
     @Test
+    fun checksEmbeddedReferencesWithoutRejectingLiteralBraces() {
+        fun config(header: String) = """
+            {"provider":{"openai":{
+              "options":{"headers":{"X-Route":"$header"}},
+              "models":{"example":{}}
+            }}}
+        """.trimIndent()
+
+        val literal = "route-{region}-01"
+        val provider = OpenCodeConfigImport.parse(config(literal)).single()
+        assertEquals(literal, provider.customHeaders.single().value)
+        assertImportError(OpenCodeImportError.INVALID_HEADERS, config("route-{env:REGION}-01"))
+        assertImportError(OpenCodeImportError.INVALID_HEADERS, config("prefix {file:route.txt} suffix"))
+        assertImportError(
+            OpenCodeImportError.INVALID_PROVIDER,
+            """{"provider":{"openai":{"options":{"baseURL":"https://example.org/{env:PATH}/v1"},"models":{"m":{}}}}}""",
+        )
+    }
+
+    @Test
     fun rejectsIncompatibleStorageAndInvalidHeadersWithoutLoggingTheirValues() {
         assertImportError(
             OpenCodeImportError.UNSUPPORTED_STORAGE,
