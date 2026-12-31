@@ -19,6 +19,19 @@ import org.junit.Test
 
 class AgentModelRetryTest {
     @Test
+    fun gatewayDenialsOnlyExposeKnownCategories() {
+        for ((code, hint) in listOf("codex_only" to "客户端", "ip_not_allowed" to "IP", "model_not_allowed" to "模型 ID")) {
+            val result = AgentModelFailure.http(403, """{"error":{"code":"$code","message":"private_key_here"}}""")
+            assertFalse(result.retryable)
+            assertEquals("HTTP_403", result.code)
+            assertTrue(result.message.orEmpty().contains(hint))
+            assertFalse(result.message.orEmpty().contains("private_key_here"))
+        }
+        assertEquals(AgentModelFailure.http(403, "").message,
+            AgentModelFailure.http(403, "<html>private response</html>").message)
+    }
+
+    @Test
     fun retriesAreBoundedAndBackoffIsPerModelRound() {
         val delays = mutableListOf<Long>()
         val retry = AgentModelRetry { _, delay -> delays += delay }

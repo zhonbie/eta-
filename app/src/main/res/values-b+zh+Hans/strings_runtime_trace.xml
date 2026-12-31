@@ -711,6 +711,9 @@
     <string name="model_err_http_400">模型请求参数无效（HTTP 400），请检查模型配置。</string>
     <string name="model_err_http_401">模型接口认证失败（HTTP 401），请检查 API Key。</string>
     <string name="model_err_http_403">模型接口拒绝访问（HTTP 403），请检查账户与模型权限。</string>
+    <string name="model_err_forbidden_model">服务商拒绝了当前模型（HTTP 403）。请核对模型 ID 和密钥分组的模型权限。</string>
+    <string name="model_err_forbidden_client">服务商限制了客户端（HTTP 403）。请向服务商申请允许通用 API 客户端的渠道。</string>
+    <string name="model_err_forbidden_ip">服务商限制了来源 IP（HTTP 403）。请核对密钥的 IP 白名单。</string>
     <string name="model_err_http_404">模型接口或模型不存在（HTTP 404），请检查接口地址与模型名称。</string>
     <string name="model_err_http_429">模型接口暂时限流（HTTP 429）。</string>
     <string name="model_err_http_other">模型接口返回 HTTP %1$d</string>

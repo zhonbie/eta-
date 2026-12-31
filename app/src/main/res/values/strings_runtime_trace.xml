@@ -771,6 +771,9 @@
     <string name="model_err_http_400">Invalid model request parameters (HTTP 400). Check the model configuration.</string>
     <string name="model_err_http_401">Model API authentication failed (HTTP 401). Check your API key.</string>
     <string name="model_err_http_403">Model API access denied (HTTP 403). Check your account and model permissions.</string>
+    <string name="model_err_forbidden_model">The provider denied access to this model (HTTP 403). Check the model ID and key group permissions.</string>
+    <string name="model_err_forbidden_client">The provider restricts clients (HTTP 403). Ask the provider for a channel that accepts general API clients.</string>
+    <string name="model_err_forbidden_ip">The provider blocked the source IP (HTTP 403). Check the IP allowlist for this key.</string>
     <string name="model_err_http_404">Model API endpoint or model not found (HTTP 404). Check the API URL and model name.</string>
     <string name="model_err_http_429">Model API is temporarily rate-limited (HTTP 429).</string>
     <string name="model_err_http_other">Model API returned HTTP %1$d</string>

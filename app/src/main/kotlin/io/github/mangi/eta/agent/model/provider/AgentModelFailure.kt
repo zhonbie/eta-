@@ -140,12 +140,34 @@ internal class AgentModelFailure(
                 } else when (status) {
                     400 -> AppStrings.get(R.string.model_err_http_400, "模型请求参数无效（HTTP 400），请检查模型配置。")
                     401 -> AppStrings.get(R.string.model_err_http_401, "模型接口认证失败（HTTP 401），请检查 API Key。")
-                    403 -> AppStrings.get(R.string.model_err_http_403, "模型接口拒绝访问（HTTP 403），请检查账户与模型权限。")
+                    403 -> forbiddenMessage(error)
                     404 -> AppStrings.get(R.string.model_err_http_404, "模型接口或模型不存在（HTTP 404），请检查接口地址与模型名称。")
                     429 -> AppStrings.get(R.string.model_err_http_429, "模型接口暂时限流（HTTP 429）。")
                     else -> AppStrings.get(R.string.model_err_http_other, "模型接口返回 HTTP %1\$d", status)
                 },
             )
+        }
+
+        // Gateways may echo prompts and credentials. Only expose fixed descriptions.
+        private fun forbiddenMessage(error: JSONObject?): String {
+            val codes = listOf(error?.optString("code"), error?.optString("type"))
+                .map { it.orEmpty().trim().lowercase() }
+            val message = error?.optString("message").orEmpty().lowercase()
+            return when {
+                codes.any { it in setOf("model_not_allowed", "model_access_denied", "model_not_found") } ||
+                    "not allowed to use this model" in message || "无权使用该模型" in message ->
+                    AppStrings.get(R.string.model_err_forbidden_model,
+                        "服务商拒绝了当前模型（HTTP 403）。请核对模型 ID 和密钥分组的模型权限。")
+                codes.any { it in setOf("codex_only", "client_not_allowed", "unsupported_client") } ||
+                    "only allows codex" in message || "only supports codex" in message ||
+                    "codex clients only" in message || "仅允许 codex" in message || "仅支持 codex" in message ->
+                    AppStrings.get(R.string.model_err_forbidden_client,
+                        "服务商限制了客户端（HTTP 403）。请向服务商申请允许通用 API 客户端的渠道。")
+                codes.any { it in setOf("ip_not_allowed", "ip_blocked", "ip_forbidden") } ->
+                    AppStrings.get(R.string.model_err_forbidden_ip,
+                        "服务商限制了来源 IP（HTTP 403）。请核对密钥的 IP 白名单。")
+                else -> AppStrings.get(R.string.model_err_http_403, "模型接口拒绝访问（HTTP 403），请检查账户与模型权限。")
+            }
         }
 
         fun stream(error: JSONObject, message: String): AgentModelFailure {
