@@ -82,10 +82,17 @@ internal object CodingAgentInstaller {
             }
             check(terminal.linuxCommonToolsReady) { "安装 Linux 常用工具失败 · $result" }
         }
+        if (agent == CodingAgentBackend.CODEX) return
         // DSH's current package needs Node 24.22.3 LTS or Node 26.13.1 and later.
-        val dshNodeCheck = """node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number); process.exit((major===24&&(minor>22||minor===22&&patch>=3))||major>26||major===26&&(minor>13||minor===13&&patch>=1)?0:1)'"""
-        val nodeCheck = if (agent == CodingAgentBackend.DSH) dshNodeCheck
-            else """node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number);process.exit(major>22||major===22&&(minor>19||minor===19&&patch>=0)?0:1)'"""
+        val compatibleNode = when (agent) {
+            CodingAgentBackend.DSH -> "(m===24&&(n>22||n===22&&p>=3))||m>26||m===26&&(n>13||n===13&&p>=1)"
+            CodingAgentBackend.PI -> "m>22||m===22&&n>=19"
+            CodingAgentBackend.QWEN -> "m>=22"
+            CodingAgentBackend.GEMINI -> "m>=20"
+            CodingAgentBackend.CLAUDE, CodingAgentBackend.AGY -> "m>=18"
+            else -> "m>=20"
+        }
+        val nodeCheck = """node -e 'const [m,n,p]=process.versions.node.split(".").map(Number);process.exit(($compatibleNode)?0:1)'"""
         val probe = "$nodeCheck && npm --version"
         if (execute(terminal, probe, 15).exitCode == 0) return
         progress(CodingInstallProgress("正在安装 Node.js 和 npm"))
@@ -110,6 +117,10 @@ internal object CodingAgentInstaller {
         withContext(Dispatchers.IO) {
             val terminal = TerminalExecutionContext.capture(context)
             prepareLinux(context, terminal, agent, progress, log)
+            if (agent == CodingAgentBackend.CODEX) {
+                CodexCliInstaller.install(context, terminal, progress, log)
+                return@withContext
+            }
             val stage = "正在下载安装 ${agent.label}"
             progress(CodingInstallProgress(stage))
             val install = if (agent == CodingAgentBackend.AGY) {
@@ -141,7 +152,15 @@ internal object CodingAgentInstaller {
                     execute(terminal, "$command --registry=https://registry.npmmirror.com/ $packages", 300, onOutput = log)
                 }
             }
-            check(install.exitCode == 0) { "安装失败（退出码 ${install.exitCode}）" }
+            check(install.exitCode == 0) {
+                when {
+                    agent == CodingAgentBackend.AGY && "ETA_AGY_DEBIAN_REQUIRED" in install.output ->
+                        "Antigravity 暂未发布 Alpine 安装包。请在 Linux 工具环境切换到 Debian（PRoot）后重试。"
+                    install.exitCode == -1 -> "无法启动安装命令，请检查 PRoot 的状态。"
+                    install.exitCode == -2 -> "安装超时，请检查网络后重试。"
+                    else -> "安装失败（退出码 ${install.exitCode}），请查看下方安装日志。"
+                }
+            }
             progress(CodingInstallProgress("正在验证 ${agent.label}"))
             val probe = execute(terminal, agent.versionCommand, 20, onOutput = log)
             check(probe.exitCode == 0) { "${agent.label} 在当前 Linux 环境启动失败（退出码 ${probe.exitCode}）" }
@@ -151,6 +170,12 @@ internal object CodingAgentInstaller {
     suspend fun uninstall(context: Context, agent: CodingAgentBackend, log: (String) -> Unit) = mutex.withLock {
         val terminal = TerminalExecutionContext.capture(context)
         check(terminal.linuxReady && terminal.linuxIdentity == "user") { "当前 PRoot 环境不可用" }
+        if (agent == CodingAgentBackend.CODEX) {
+            withContext(Dispatchers.IO) { CodexCliInstaller.removeManaged(terminal) }
+            val legacy = execute(terminal, "test -d /usr/local/lib/node_modules/@openai/codex", 15)
+            if (legacy.exitCode == 1) return@withLock
+            check(legacy.exitCode == 0) { "无法检查旧版 Codex 安装目录。" }
+        }
         val packages = agent.packages.joinToString(" ") { shellQuote(it.substringBeforeLast('@').ifEmpty { it }) }
         val command = if (agent == CodingAgentBackend.AGY) "rm -f /usr/local/bin/agy"
         else "npm uninstall --global --prefix /usr/local $packages"

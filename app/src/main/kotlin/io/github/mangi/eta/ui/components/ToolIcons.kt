@@ -127,6 +127,7 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "search_audio" -> MiuixIcons.Symbol.Music1
     "search_recordings", "search_coloros_recordings", "search_recording_summaries" ->
         MiuixIcons.Symbol.Mic
+    "create_space", "update_space", "list_spaces" -> MiuixIcons.Symbol.Widget
     "search_files" -> MiuixIcons.Symbol.Folder
     "search_downloads" -> MiuixIcons.Symbol.Download
     "search_clipboard_history" -> MiuixIcons.Symbol.Paste

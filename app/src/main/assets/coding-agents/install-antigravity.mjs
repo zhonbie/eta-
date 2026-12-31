@@ -17,7 +17,16 @@ async function fetchRelease(url) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response;
 }
-const manifest = await (await fetchRelease(`${manifests}/linux_${architecture}${musl ? '_musl' : ''}.json`)).json();
+let manifest;
+try {
+  manifest = await (await fetchRelease(`${manifests}/linux_${architecture}${musl ? '_musl' : ''}.json`)).json();
+} catch (error) {
+  if (musl && error.message === 'HTTP 404') {
+    console.error('ETA_AGY_DEBIAN_REQUIRED');
+    process.exit(64);
+  }
+  throw error;
+}
 if (typeof manifest.url !== 'string' || !/^[0-9a-f]{128}$/i.test(manifest.sha512)) {
   throw new Error('Invalid Antigravity release manifest');
 }

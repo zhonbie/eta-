@@ -8,7 +8,7 @@ internal enum class CodingAgentBackend(
     val packages: List<String>,
     val acpArguments: String? = null,
 ) {
-    CODEX("Codex", "Codex", "codex", listOf("@openai/codex@0.177.4")),
+    CODEX("Codex", "Codex", "codex", listOf("@openai/codex@${CodexCliInstaller.VERSION}")),
     CLAUDE("claude", "Claude Code", "claude", listOf("@anthropic-ai/claude-code@2.1.358")),
     PI("acp:pi", "Pi", "pi-acp", listOf("@earendil-works/pi-coding-agent@1.10.0", "pi-acp@0.0.36"), ""),
     OPEN_CODE("acp:opencode", "OpenCode", "opencode", listOf("opencode-ai@1.19.6"), "acp"),

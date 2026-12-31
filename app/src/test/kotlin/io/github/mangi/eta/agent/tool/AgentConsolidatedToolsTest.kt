@@ -8,6 +8,7 @@ import io.github.mangi.eta.agent.mcp.server.McpServerToolPolicy
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentToolGuard
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AgentLogger
@@ -379,7 +380,8 @@ class AgentConsolidatedToolsTest {
             capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
         )
         val names = full.toolNames()
-        assertEquals(61, names.size)
+        assertTrue(names.containsAll(SpaceToolCatalog.names))
+        assertEquals(61, (names - SpaceToolCatalog.names).size)
         assertTrue("show_image" in names)
         assertTrue(
             setOf(

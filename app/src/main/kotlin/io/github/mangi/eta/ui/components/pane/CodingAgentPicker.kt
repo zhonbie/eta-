@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -62,7 +63,7 @@ internal object CodingAgentSelection {
 }
 
 @Composable
-internal fun CodingAgentPicker() {
+internal fun CodingAgentPicker(enabled: Boolean) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     LifecycleResumeEffect(context, CodingAgentSelection.revision) {
@@ -70,9 +71,11 @@ internal fun CodingAgentPicker() {
         onPauseOrDispose { probe.cancel() }
     }
     val installed = CodingAgentSelection.installed.keys
+    if (installed.isEmpty()) return
     val active = CodingAgentBackend.fromId(CodingAgentSelection.current)?.takeIf { it in installed }?.id ?: "Eta"
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f)
+            .horizontalScroll(rememberScrollState(), enabled = enabled).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for ((id, label) in listOf("Eta" to "Eta") + CodingAgentBackend.entries.filter { it in installed }.map { it.id to it.label }) {
@@ -83,7 +86,7 @@ internal fun CodingAgentPicker() {
                 color = if (selected) colors.surface else colors.onSurface,
                 modifier = Modifier.clip(CircleShape)
                     .background(if (selected) colors.onSurface else colors.surface)
-                    .clickable { CodingAgentSelection.select(id) }
+                    .clickable(enabled = enabled) { CodingAgentSelection.select(id) }
                     .padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }

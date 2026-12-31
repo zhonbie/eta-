@@ -1,6 +1,8 @@
 package io.github.mangi.eta.agent.mcp.server
 
+import io.github.mangi.eta.agent.model.catalog.AgentGitHubToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -24,7 +26,7 @@ class McpServerToolPolicyTest {
             "mind_read", "mind_update", "mind_write_brief", "mind_forget",
             "skills_list", "skills_read", "skills_read_resource", "skills_list_curated",
             "skills_inspect_github", "skills_install_from_github", "generate_image", "show_image",
-        )
+        ) + AgentGitHubToolCatalog.names + SpaceToolCatalog.names
         val unclassified = AgentToolRequirements.toolNames - McpServerToolPolicy.classifiedToolNames - excluded
         assertEquals(emptySet<String>(), unclassified)
         excluded.forEach { assertNull(it, McpServerToolPolicy.tierOf(it)) }

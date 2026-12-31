@@ -214,7 +214,8 @@ internal fun CodingAgentsScreen(
                     val size = if (progress.total > 0) {
                         val done = Formatter.formatShortFileSize(context, progress.bytes)
                         val total = Formatter.formatShortFileSize(context, progress.total)
-                        " · $done / $total"
+                        val percent = (progress.bytes * 100 / progress.total).coerceIn(0, 100)
+                        " · $done / $total · $percent%"
                     } else if (progress.bytes > 0) {
                         " · 已下载 ${Formatter.formatShortFileSize(context, progress.bytes)}"
                     } else ""

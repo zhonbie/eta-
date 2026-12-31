@@ -360,8 +360,8 @@ internal fun ConversationPanePanel(
                         ) {
                             if (!isSearching) {
                                 // 多选期间保留快捷入口占位并柔和降权，避免 LazyColumn 首项删插引发滚动锚点跳动。
-                                if (!selectionMode) item(key = "coding_agents") { CodingAgentPicker() }
                                 item(key = "pane_shortcuts") {
+                                    CodingAgentPicker(enabled = !selectionMode)
                                     PaneShortcutsSection(
                                         enabled = !selectionMode,
                                         selectionProgress = selectionProgressProvider,
