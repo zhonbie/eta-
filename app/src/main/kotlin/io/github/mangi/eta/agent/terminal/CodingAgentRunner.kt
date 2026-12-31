@@ -1,48 +1,170 @@
 package io.github.mangi.eta.agent.terminal
 
+import android.content.Context
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.config.Prefs
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal object CodingAgentModels {
+    fun get(agent: CodingAgentBackend): String =
+        Prefs.localAgentPreferences()?.getString("coding_model_${agent.id}", "").orEmpty()
+
+    fun save(agent: CodingAgentBackend, model: String) {
+        Prefs.localAgentPreferences()?.edit()?.putString("coding_model_${agent.id}", model.trim())?.apply()
+    }
+}
+
 internal fun runCodingAgent(
-    context: TerminalExecutionContext?,
+    context: Context,
+    terminal: TerminalExecutionContext?,
+    agent: CodingAgentBackend,
+    conversationId: String,
     history: List<AgentModelClient.ConversationMessage>,
     prompt: String,
     controller: AgentRunController,
+    onText: (String) -> Unit,
+    onTool: (id: String, name: String, status: String) -> Unit,
 ): String {
-    require(context != null && context.linuxReady && context.linuxIdentity == "user") { "请启动 PRoot Linux 环境，再安装并登录 Codex CLI" }
+    require(terminal != null && terminal.linuxReady && terminal.linuxIdentity == "user") {
+        "请在设置中准备 PRoot Linux 环境并安装 ${agent.label}。"
+    }
+    val turns = JSONArray()
+    for (entry in history) {
+        if (entry.role in setOf("assistant", "user") && entry.content.isNotBlank()) {
+            turns.put(JSONObject().put("role", entry.role).put("content", entry.content))
+        }
+    }
+    val fullPrompt = if (turns.length() == 0) prompt else "Conversation history (JSON):\n$turns\n\nUser request:\n$prompt"
+    val model = CodingAgentModels.get(agent)
+    val modelOption = if (model.isBlank()) "" else " --model ${shellQuote(model)}"
+    val command = when (agent) {
+        CodingAgentBackend.CODEX -> "codex exec --json --sandbox read-only --skip-git-repo-check --color never$modelOption -"
+        CodingAgentBackend.CLAUDE -> "claude --print --verbose --output-format stream-json --include-partial-messages --permission-mode plan$modelOption"
+        else -> "${agent.executable} ${agent.acpArguments.orEmpty()}"
+    }
     val supervisor = ShellProcessSupervisor()
-    val binding = controller.register {
+    fun stop() {
         supervisor.beginClosing()
         supervisor.takeRemainingProcesses().forEach(supervisor::terminateAndReap)
     }
+    val binding = controller.register(::stop)
+    val worker = Executors.newSingleThreadExecutor()
     try {
         controller.throwIfCancelled()
-        val turns = JSONArray()
-        for (entry in history) {
-            if (entry.role in setOf("assistant", "user") && entry.content.isNotBlank()) {
-                turns.put(JSONObject().put("role", entry.role).put("content", entry.content))
+        val process = checkNotNull(supervisor.startShellProcess(
+            identity = "user",
+            command = "cd ${shellQuote(terminal.effectiveLinuxCwd)} && exec $command",
+            mergeStderr = false,
+            environment = terminal.linuxEnvironment,
+            linuxRootfsPath = terminal.linuxRootfsPath,
+            linuxSharedMounts = terminal.sharedMounts,
+        )) { "无法启动 ${agent.label}，请检查 Linux 环境与安装状态。" }
+        val stderr = ByteArrayOutputCollector()
+        val drain = thread(name = "coding-agent-stderr", isDaemon = true) {
+            process.errorStream.use { stderr.readFrom(it, 8192) }
+        }
+        val response = worker.submit<String> {
+            if (agent.acpArguments != null) {
+                CodingAcpSession(
+                    context, process, agent, conversationId, terminal.effectiveLinuxCwd, model, onText, onTool,
+                ).prompt(prompt, fullPrompt)
+            } else {
+                readCodingCli(process, agent, fullPrompt, onText, onTool)
             }
         }
-        turns.put(JSONObject().put("role", "user").put("content", prompt))
-        val result = runOneShotShell(
-            processSupervisor = supervisor,
-            identity = "user",
-            command = "cd ${shellQuote(context.effectiveLinuxCwd)} && exec codex exec --sandbox read-only --skip-git-repo-check --color never -",
-            stdin = turns.toString().encodeToByteArray(),
-            timeoutSeconds = 300L,
-            environment = context.linuxEnvironment,
-            linuxRootfsPath = context.linuxRootfsPath,
-            linuxSharedMounts = context.sharedMounts,
-            maxOutputBytes = 512 * 1024,
-        )
+        val text = try {
+            response.get(300, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            error("${agent.label} 执行超时")
+        } catch (error: java.util.concurrent.ExecutionException) {
+            controller.throwIfCancelled()
+            throw (error.cause ?: error)
+        }
         controller.throwIfCancelled()
-        check(result.exitCode == 0) { "Codex CLI 执行失败（${result.exitCode}）。请在同一 Linux 终端检查安装、登录和沙箱支持。" }
-        check(!result.outputTruncated) { "Codex 回复过长，请缩小请求范围。" }
-        return result.output.decodeToString().trim().also { check(it.isNotEmpty()) { "Codex 未返回文本" } }
+        if (agent.acpArguments == null) {
+            check(process.waitFor(5, TimeUnit.SECONDS)) { "${agent.label} 未正常退出" }
+            drain.join(500)
+            check(process.exitValue() == 0) {
+                "${agent.label} 执行失败（${process.exitValue()}）\n${stderr.bytes().decodeToString().trim().takeLast(1000)}"
+            }
+        }
+        return text.trim().also { check(it.isNotEmpty()) { "${agent.label} 未返回文本，请检查登录状态。" } }
     } finally {
         binding.close()
-        supervisor.beginClosing()
+        stop()
+        worker.shutdownNow()
     }
+}
+
+private fun readCodingCli(
+    process: Process,
+    agent: CodingAgentBackend,
+    prompt: String,
+    onText: (String) -> Unit,
+    onTool: (String, String, String) -> Unit,
+): String {
+    val input = thread(name = "coding-agent-stdin", isDaemon = true) {
+        runCatching { process.outputStream.bufferedWriter().use { it.write(prompt) } }
+    }
+    val text = StringBuilder()
+    var failure: String? = null
+    fun append(chunk: String) {
+        check(text.length + chunk.length <= 512 * 1024) { "代理回复过长" }
+        text.append(chunk)
+        if (chunk.isNotEmpty()) onText(chunk)
+    }
+    process.inputStream.bufferedReader().useLines { lines ->
+        lines.forEach { line ->
+            val event = runCatching { JSONObject(line) }.getOrNull() ?: return@forEach
+            val type = event.optString("type")
+            if (agent == CodingAgentBackend.CODEX) {
+                val item = event.optJSONObject("item")
+                if (item != null && type.startsWith("item.")) {
+                    val kind = item.optString("type")
+                    if (kind == "agent_message" && type == "item.completed") {
+                        if (text.isNotEmpty()) append("\n\n")
+                        append(item.optString("text"))
+                    } else if (kind in setOf("command_execution", "file_change", "mcp_tool_call", "web_search")) {
+                        onTool(item.optString("id"), kind, if (type == "item.started") "in_progress" else item.optString("status", "completed"))
+                    }
+                }
+                if (type == "turn.failed" || type == "error") {
+                    failure = event.optJSONObject("error")?.optString("message") ?: event.optString("message")
+                }
+            } else {
+                when (type) {
+                    "stream_event" -> {
+                        val stream = event.optJSONObject("event") ?: return@forEach
+                        val delta = stream.optJSONObject("delta")
+                        if (delta?.optString("type") == "text_delta") append(delta.optString("text"))
+                        val block = stream.optJSONObject("content_block")
+                        if (block?.optString("type") == "tool_use") {
+                            onTool(block.optString("id"), block.optString("name"), "in_progress")
+                        }
+                    }
+                    "user" -> {
+                        val blocks = event.optJSONObject("message")?.optJSONArray("content") ?: return@forEach
+                        for (index in 0 until blocks.length()) {
+                            val block = blocks.optJSONObject(index) ?: continue
+                            if (block.optString("type") == "tool_result") {
+                                onTool(block.optString("tool_use_id"), "", if (block.optBoolean("is_error")) "failed" else "completed")
+                            }
+                        }
+                    }
+                    "result" -> if (event.optBoolean("is_error")) {
+                        failure = event.optString("result", "Claude Code 执行失败")
+                    } else if (text.isEmpty()) append(event.optString("result"))
+                }
+            }
+        }
+    }
+    input.join(500)
+    failure?.takeIf { it.isNotBlank() }?.let { error(it.take(1000)) }
+    return text.toString()
 }

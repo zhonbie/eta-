@@ -139,6 +139,7 @@ import io.github.mangi.eta.ui.screens.subagent.SubagentSettingsScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxFilesScreen
 import io.github.mangi.eta.ui.screens.terminal.LocalMagpieScreen
+import io.github.mangi.eta.ui.screens.settings.CodingAgentsScreen
 import io.github.mangi.eta.ui.screens.terminal.SharedFoldersScreen
 import io.github.mangi.eta.ui.screens.terminal.TerminalEntryScreen
 import io.github.mangi.eta.ui.screens.terminal.WorkspaceScreen
@@ -1036,6 +1037,13 @@ fun AgentAppRoot(
                         AgentMemoryAction.DismissNotice -> memory.dismissMemoryNotice()
                     }
                 },
+            )
+        }
+        secondaryEntry<AppRoute.CodingAgents>(swipeDismiss, showTopBarBackButton) {
+            CodingAgentsScreen(
+                onBack = onPop,
+                onOpenLinux = { pushRoute(AppRoute.LinuxEnvironment) },
+                onOpenTerminal = { openTerminal(null) },
             )
         }
         secondaryEntry<AppRoute.LinuxEnvironment>(swipeDismiss, showTopBarBackButton) {
@@ -2001,6 +2009,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.SpeechOss,
     AppRoute.DataBackup,
     AppRoute.Memory,
+    AppRoute.CodingAgents,
     AppRoute.LinuxEnvironment,
     AppRoute.LocalMagpie,
     AppRoute.SharedFolders,

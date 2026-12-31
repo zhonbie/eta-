@@ -485,7 +485,12 @@ private fun SettingsPageContent(
         item(key = "coding_agents_title") { SmallTitle("编程代理") }
         item(key = "coding_agents") {
             SettingsGroupCard {
-                io.github.mangi.eta.ui.components.pane.CodingAgentPicker(settings = true)
+                ArrowPreference(
+                    title = "管理编程代理",
+                    summary = "安装、更新及查看安装日志",
+                    onClick = { onNavigate(AppRoute.CodingAgents) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.CodingAgents),
+                )
             }
         }
         item(key = "section_agent_title") {
@@ -1034,6 +1039,8 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.ImageGenSettings,
     AppRoute.ImageGenGallery,
     -> AppRoute.ImageGenSettings
+
+    AppRoute.CodingAgents -> AppRoute.CodingAgents
 
     AppRoute.LinuxEnvironment,
     AppRoute.LocalMagpie,

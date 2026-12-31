@@ -1,110 +1,91 @@
 package io.github.mangi.eta.ui.components.pane
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import android.content.Context
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import io.github.mangi.eta.agent.terminal.CodexCli
-import io.github.mangi.eta.ui.app.launchForegroundExecution
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.mangi.eta.agent.terminal.CodingAgentBackend
+import io.github.mangi.eta.agent.terminal.CodingAgentInstaller
+import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.config.Prefs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal object CodingAgentSelection {
     private const val KEY = "chat_coding_agent"
-    val options = listOf("Eta", "Codex")
-    var current by mutableStateOf(Prefs.localAgentPreferences()?.getString(KEY, "Eta")?.takeIf { it in options } ?: "Eta")
+    var current by mutableStateOf(Prefs.localAgentPreferences()?.getString(KEY, "Eta") ?: "Eta")
+        private set
+    var installed by mutableStateOf(emptyMap<CodingAgentBackend, String>())
+        private set
+    var revision by mutableIntStateOf(0)
         private set
 
-    suspend fun forChat(context: Context): String =
-        if (current == "Codex" && CodexCli.available(context)) "Codex" else "Eta"
-
-    var installationRevision by mutableIntStateOf(0)
-        private set
-
-    fun installed() {
-        installationRevision++
-        select("Codex")
+    suspend fun refresh(context: Context) {
+        val terminal = withContext(Dispatchers.IO) { TerminalExecutionContext.capture(context) }
+        installed = CodingAgentInstaller.installed(terminal)
     }
 
-    fun select(name: String) {
-        if (name !in options) return
+    suspend fun forChat(context: Context): String {
+        val agent = CodingAgentBackend.fromId(current) ?: return "Eta"
+        return if (CodingAgentInstaller.available(TerminalExecutionContext.capture(context), agent)) agent.id else "Eta"
+    }
+
+    fun invalidate() {
+        revision++
+    }
+
+    fun select(id: String) {
         val preferences = Prefs.localAgentPreferences() ?: return
-        preferences.edit().putString(KEY, name).apply()
-        current = name
+        preferences.edit().putString(KEY, id).apply()
+        current = id
     }
 }
 
 @Composable
-internal fun CodingAgentPicker(settings: Boolean = false) {
+internal fun CodingAgentPicker() {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var installed by remember { mutableStateOf(false) }
-    var installing by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    LifecycleResumeEffect(context, CodingAgentSelection.installationRevision) {
-        val probe = scope.launch { installed = CodexCli.available(context) }
+    LifecycleResumeEffect(context, CodingAgentSelection.revision) {
+        val probe = scope.launch { CodingAgentSelection.refresh(context) }
         onPauseOrDispose { probe.cancel() }
     }
-
-    fun choose(name: String) {
-        if (installing) return
-        if (name == "Eta" || installed) {
-            CodingAgentSelection.select(name)
-            return
-        }
-        installing = true
-        failure = null
-        scope.launchForegroundExecution(context, onUnavailable = {
-            installing = false
-            failure = "无法启动安装任务，请重试。"
-        }) {
-            try {
-                CodexCli.install(context)
-                installed = true
-                CodingAgentSelection.installed()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failure = error.localizedMessage ?: "安装失败，点击重试。"
-            } finally {
-                installing = false
-            }
-        }
-    }
-
-    val active = if (installed) CodingAgentSelection.current else "Eta"
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (name in CodingAgentSelection.options) {
-            if (name == "Codex" && !settings && !installed) continue
-            val selected = active == name
-            Text(name, color = if (selected) MiuixTheme.colorScheme.surface else MiuixTheme.colorScheme.onSurface,
+    val installed = CodingAgentSelection.installed.keys
+    val active = CodingAgentBackend.fromId(CodingAgentSelection.current)?.takeIf { it in installed }?.id ?: "Eta"
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for ((id, label) in listOf("Eta" to "Eta") + CodingAgentBackend.entries.filter { it in installed }.map { it.id to it.label }) {
+            val selected = active == id
+            val colors = MiuixTheme.colorScheme
+            Text(
+                label,
+                color = if (selected) colors.surface else colors.onSurface,
                 modifier = Modifier.clip(CircleShape)
-                    .background(if (selected) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.surface)
-                    .clickable(enabled = !installing) { choose(name) }
-                    .padding(horizontal = 18.dp, vertical = 10.dp))
+                    .background(if (selected) colors.onSurface else colors.surface)
+                    .clickable { CodingAgentSelection.select(id) }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
         }
-    }
-    if (settings) {
-        BasicComponent(
-            title = "Codex CLI",
-            summary = failure ?: when {
-                installing -> "正在安装 Codex CLI 和所需依赖…"
-                installed -> "已安装。首次使用请在同一 Linux 终端运行 codex login。"
-                else -> "点击下载并安装到当前 PRoot Linux 环境。"
-            },
-            onClick = { choose("Codex") },
-        )
     }
 }

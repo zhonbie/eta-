@@ -33,7 +33,9 @@ import io.github.mangi.eta.agent.memory.ConversationMemoryPins
 import io.github.mangi.eta.agent.roleplay.CharacterMemoryTools
 import io.github.mangi.eta.agent.project.ProjectRunContext
 import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
+import io.github.mangi.eta.agent.terminal.CodingAgentBackend
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.terminal.runCodingAgent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
@@ -627,13 +629,33 @@ internal class AgentRuntimeRunExecutor(
                 mcpSnapshot = mcpSnapshot,
                 isRoleplay = roleplayContext != null,
             )
-            val completedResponse = if (uiPayload?.codingAgent == "Codex" && request.operation == AgentRuntimeWire.OP_CHAT) {
+            val codingBackend = CodingAgentBackend.fromId(uiPayload?.codingAgent)
+            val completedResponse = if (codingBackend != null && request.operation == AgentRuntimeWire.OP_CHAT) {
                 check(request.config.terminalTools && currentPermissions().terminalTools) { "请先开启终端工具权限" }
-                check(request.images.isEmpty()) { "Codex 入口目前支持文本消息" }
+                check(request.images.isEmpty()) { "编程代理目前支持文本消息" }
                 check(io.github.mangi.eta.config.Prefs.chatPermissionMode() != io.github.mangi.eta.config.ChatPermissionMode.READ_ONLY) { "当前权限档位禁止调用终端" }
-                val reply = io.github.mangi.eta.agent.terminal.runCodingAgent(
-                    executor.terminalExecutionContext, request.history, effectivePrompt, runController
+                fun publish(event: AgentEvent) {
+                    timing.accept(event)
+                    acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder)
+                }
+                val kind = AgentEvent.AssistantBlockKind.TEXT
+                val tools = mutableMapOf<String, String>()
+                publish(AgentEvent.AssistantBlockStart(1, kind, 0))
+                val reply = runCodingAgent(
+                    appContext, executor.terminalExecutionContext, codingBackend, conversationId ?: request.effectiveModelSessionId,
+                    request.history, effectivePrompt, runController,
+                    onText = { delta -> publish(AgentEvent.AssistantBlockDelta(1, kind, 0, delta.length, delta)) },
+                    onTool = { id, name, status ->
+                        if (id.isNotBlank()) {
+                            val label = name.ifBlank { tools[id] ?: codingBackend.label }
+                            if (tools.putIfAbsent(id, label) == null) publish(AgentEvent.ToolStarted(1, id, label, ""))
+                            if (status == "completed" || status == "failed") {
+                                publish(AgentEvent.ToolFinished(1, id, label, status, 0, 0, status == "completed"))
+                            }
+                        }
+                    },
                 )
+                publish(AgentEvent.AssistantBlockEnd(1, kind, 0, contentChars = reply.length))
                 AgentModelClient.ModelResponse.Text(content = reply, transcript = listOf(
                     AgentModelClient.ConversationMessage(role = "assistant", content = reply)
                 ))

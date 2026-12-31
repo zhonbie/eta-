@@ -52,7 +52,9 @@ import io.github.mangi.eta.ui.state.rememberDeviceCapabilities
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.navigation.AppRoute
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -146,6 +148,7 @@ internal fun LinuxEnvironmentScreen(
     }
     var status by remember(installer) { mutableStateOf(installer.status()) }
     var debianStatus by remember(debianInstaller) { mutableStateOf(debianInstaller.status()) }
+    var installationJob by remember { mutableStateOf<Job?>(null) }
     var busyTarget by remember { mutableStateOf<InstallTarget?>(null) }
     var progress by remember { mutableStateOf<AlpineInstallProgress?>(null) }
     var debianProgress by remember { mutableStateOf<DebianInstallProgress?>(null) }
@@ -179,6 +182,11 @@ internal fun LinuxEnvironmentScreen(
         val operation: suspend () -> Unit = {
             try {
                 block()
+            } catch (cancelled: CancellationException) {
+                resultMessage = "安装已取消，可以重试。"
+                throw cancelled
+            } catch (failure: Exception) {
+                resultMessage = failure.localizedMessage ?: "Linux 工具环境安装失败"
             } finally {
                 progress = null
                 debianProgress = null
@@ -190,16 +198,13 @@ internal fun LinuxEnvironmentScreen(
         }
         if (backend == LinuxExecutionBackend.PROOT) {
             requestExecutionNotifications()
-            coroutineScope.launchForegroundExecution(
+            installationJob = coroutineScope.launchForegroundExecution(
                 context = appContext,
-                onUnavailable = {
-                    busyTarget = null
-                    resultMessage = context.getString(R.string.capability_background_failed)
-                },
+                onUnavailable = {},
                 block = operation,
-            )
+            ) ?: coroutineScope.launch { operation() }
         } else {
-            coroutineScope.launch { operation() }
+            installationJob = coroutineScope.launch { operation() }
         }
     }
 
@@ -290,13 +295,14 @@ internal fun LinuxEnvironmentScreen(
                 actionText = when {
                     requiresRoot -> stringResource(R.string.capability_enhancements)
                     selectedToolsReady -> null
-                    busyTarget != null -> stringResource(R.string.linux_installing)
+                    busyTarget != null -> "取消安装"
                     selectedBaseReady -> stringResource(R.string.linux_install_base_tools)
                     else -> stringResource(R.string.linux_install_base)
                 },
-                actionEnabled = busyTarget == null,
+                actionEnabled = true,
                 onAction = {
-                    if (requiresRoot) onNavigate(AppRoute.SystemEnhance)
+                    if (busyTarget != null) installationJob?.cancel()
+                    else if (requiresRoot) onNavigate(AppRoute.SystemEnhance)
                     else if (selectedBaseReady) installTools() else installBase()
                 },
             )

@@ -139,8 +139,17 @@ internal object RootlessLinuxInstaller {
             }
             File(staging, "usr/local/bin/${helper.first}").apply { writeText(helper.second + "\n"); setExecutable(true, false) }
             val result = InstallerShellRunner.run("/bin/sh -c ':'", 20, distribution.terminalEnvironment, staging.absolutePath)
-            if (result.exitCode != 0) throw RootlessInstallFailure("PROOT_START_FAILED", "免 Root Linux 无法启动（退出码 ${result.exitCode}），请确认使用受支持的 64 位设备并重试")
+            if (result.exitCode != 0) throw RootlessInstallFailure("PROOT_START_FAILED", "免 Root Linux 无法启动（退出码 ${result.exitCode}），${result.output.takeLast(600)}")
             File(staging, LinuxEnvironmentPaths.READY_MARKER).writeText("version=${artifact.version}\nsha256=${artifact.sha256}\nbackend=proot\n")
+            if (rootfs.isDirectory && !Files.isSymbolicLink(rootfs.toPath()) &&
+                !LinuxEnvironmentPaths.rootfsReady(rootfs.absolutePath)
+            ) {
+                val backup = Files.createTempDirectory(rootfs.parentFile!!.toPath(), "rootfs-recovery-").toFile()
+                if (!rootfs.renameTo(File(backup, "rootfs"))) {
+                    backup.delete()
+                    throw RootlessInstallFailure("ENVIRONMENT_RECOVERY_FAILED", "无法保留旧环境，安装已停止")
+                }
+            }
             if (rootfs.exists()) throw RootlessInstallFailure("ENVIRONMENT_ALREADY_EXISTS", "已保留原环境目录，无法覆盖；请先导出所需文件再处理未完成的环境")
             if (!staging.renameTo(rootfs)) throw RootlessInstallFailure("ENVIRONMENT_ACTIVATION_FAILED", "无法启用新环境，请检查内部存储空间后重试")
             return true

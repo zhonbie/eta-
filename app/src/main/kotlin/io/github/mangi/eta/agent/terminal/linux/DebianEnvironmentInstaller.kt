@@ -90,11 +90,12 @@ internal class DebianEnvironmentInstaller(
     }
 
     suspend fun installTools(
+        onOutput: (String) -> Unit = {},
         onProgress: suspend (DebianInstallProgress) -> Unit = {},
     ): DebianInstallResult {
         installMutex.lock()
         return try {
-            installToolsLocked(onProgress)
+            installToolsLocked(onProgress, onOutput)
         } finally {
             installMutex.unlock()
         }
@@ -146,6 +147,7 @@ internal class DebianEnvironmentInstaller(
 
     private suspend fun installToolsLocked(
         onProgress: suspend (DebianInstallProgress) -> Unit,
+        onOutput: (String) -> Unit,
     ): DebianInstallResult = withContext(Dispatchers.IO) {
         val rootfs = rootfsDir()
         if (!baseRootfsReady(rootfs)) return@withContext DebianInstallResult.BaseNotInstalled
@@ -153,7 +155,7 @@ internal class DebianEnvironmentInstaller(
         onProgress(DebianInstallProgress(DebianInstallStage.CHECKING))
         preflightFailure()?.let { return@withContext it }
         onProgress(DebianInstallProgress(DebianInstallStage.INSTALLING_TOOLS))
-        val result = installCommonTools(rootfs)
+        val result = installCommonTools(rootfs, onOutput)
         if (result.exitCode != 0) {
             val backend = LinuxEnvironmentPaths.backendOf(rootfs.absolutePath)
             return@withContext when (val failure = classifyToolsInstallFailure(result, backend)) {
@@ -258,7 +260,7 @@ internal class DebianEnvironmentInstaller(
         return result.exitCode == 0
     }
 
-    private suspend fun installCommonTools(rootfs: File): InstallerCommandResult {
+    private suspend fun installCommonTools(rootfs: File, onOutput: (String) -> Unit): InstallerCommandResult {
         val packages = AGENT_PACKAGES.joinToString(" ")
         val command = """
             export DEBIAN_FRONTEND=noninteractive
@@ -279,6 +281,7 @@ internal class DebianEnvironmentInstaller(
             COMMON_TOOLS_TIMEOUT_SECONDS,
             TerminalEnvironment.DEBIAN,
             rootfs.absolutePath,
+            onOutput = onOutput,
         )
         val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(result.exitCode, result.output)
         AndroidAgentLogger.info(

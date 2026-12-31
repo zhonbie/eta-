@@ -91,11 +91,12 @@ internal class AlpineEnvironmentInstaller(
     }
 
     suspend fun installTools(
+        onOutput: (String) -> Unit = {},
         onProgress: suspend (AlpineInstallProgress) -> Unit = {},
     ): AlpineInstallResult {
         installMutex.lock()
         return try {
-            installToolsLocked(onProgress)
+            installToolsLocked(onProgress, onOutput)
         } finally {
             installMutex.unlock()
         }
@@ -153,6 +154,7 @@ internal class AlpineEnvironmentInstaller(
 
     private suspend fun installToolsLocked(
         onProgress: suspend (AlpineInstallProgress) -> Unit,
+        onOutput: (String) -> Unit,
     ): AlpineInstallResult = withContext(Dispatchers.IO) {
         val rootfs = AlpineEnvironmentPaths.rootfsDir(context)
         if (!AlpineEnvironmentPaths.rootfsReady(rootfs.absolutePath)) {
@@ -164,7 +166,7 @@ internal class AlpineEnvironmentInstaller(
         onProgress(AlpineInstallProgress(AlpineInstallStage.CHECKING))
         preflightFailure()?.let { return@withContext it }
         onProgress(AlpineInstallProgress(AlpineInstallStage.INSTALLING_TOOLS))
-        val result = installCommonTools(rootfs)
+        val result = installCommonTools(rootfs, onOutput)
         if (result.exitCode != 0) {
             val backend = LinuxEnvironmentPaths.backendOf(rootfs.absolutePath)
             return@withContext when (val failure = classifyToolsInstallFailure(result, backend)) {
@@ -289,7 +291,7 @@ internal class AlpineEnvironmentInstaller(
         return result.exitCode == 0
     }
 
-    private suspend fun installCommonTools(rootfs: File): InstallerCommandResult {
+    private suspend fun installCommonTools(rootfs: File, onOutput: (String) -> Unit): InstallerCommandResult {
         val packages = AGENT_PACKAGES.joinToString(" ")
         val command = """
             mkdir -p /usr/local/bin
@@ -309,6 +311,7 @@ internal class AlpineEnvironmentInstaller(
             timeoutSeconds = COMMON_TOOLS_TIMEOUT_SECONDS,
             environment = TerminalEnvironment.ALPINE,
             linuxRootfsPath = rootfs.absolutePath,
+            onOutput = onOutput,
         )
         val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(result.exitCode, result.output)
         AndroidAgentLogger.info(
@@ -476,6 +479,7 @@ internal object InstallerShellRunner {
         environment: TerminalEnvironment,
         linuxRootfsPath: String? = null,
         identity: String? = null,
+        onOutput: (String) -> Unit = {},
     ): InstallerCommandResult = runInterruptible(Dispatchers.IO) {
         val supervisor = ShellProcessSupervisor()
         val process = supervisor.startShellProcess(
@@ -489,13 +493,15 @@ internal object InstallerShellRunner {
         val reader = thread(name = "eta-alpine-installer-output", isDaemon = true) {
             runCatching {
                 process.inputStream.use { input ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        synchronized(output) {
-                            val remaining = (MAX_OUTPUT_BYTES - output.size()).coerceAtLeast(0)
-                            if (remaining > 0) output.write(buffer, 0, count.coerceAtMost(remaining))
+                    input.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            val text = line.takeLast(4096)
+                            synchronized(output) {
+                                val bytes = "$text\n".encodeToByteArray()
+                                if (output.size() + bytes.size > MAX_OUTPUT_BYTES) output.reset()
+                                output.write(bytes)
+                            }
+                            onOutput(text)
                         }
                     }
                 }

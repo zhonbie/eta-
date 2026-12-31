@@ -8,7 +8,18 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -50,10 +61,19 @@ internal class VerifiedArtifactDownloader(
         url: String,
         attempt: Int,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ): Boolean {
+    ): Boolean = coroutineScope {
         val request = Request.Builder().url(url).get().build()
-        val valid = try {
-            httpClient.newCall(request).execute().use responseUse@ { response ->
+        val call = httpClient.newCall(request)
+        val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        try {
+            onProgress(0, artifact.sizeBytes)
+            call.awaitResponse().use responseUse@ { response ->
                 if (!response.isSuccessful) {
                     logger.warn(
                         "Verified artifact action=download id=${artifact.id} attempt=$attempt " +
@@ -89,6 +109,7 @@ internal class VerifiedArtifactDownloader(
                     }
                 }
                 if (tooLarge) return@responseUse false
+                onProgress(bytesRead, artifact.sizeBytes)
                 val actualSha256 = digest.digest().toHexString()
                 val accepted = bytesRead == artifact.sizeBytes && actualSha256 == artifact.sha256
                 logger.info(
@@ -99,14 +120,29 @@ internal class VerifiedArtifactDownloader(
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (throwable: Throwable) {
+        } catch (throwable: IOException) {
             logger.warn(
                 "Verified artifact action=download id=${artifact.id} attempt=$attempt outcome=failed " +
                     "errorType=${throwable.safeLogType()}",
             )
+            coroutineContext.ensureActive()
             false
+        } finally {
+            cancelCall.cancel()
         }
-        return valid
+    }
+
+    private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                continuation.resume(response) { _, unused, _ -> unused.close() }
+            }
+        })
     }
 
     fun verify(artifact: VerifiedArtifact, file: File): Boolean {
