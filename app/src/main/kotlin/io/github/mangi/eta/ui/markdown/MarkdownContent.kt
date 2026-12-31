@@ -377,6 +377,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .height(0.5.dp)
                 .background(style.subtleBorderColor),
         )
+        if (ChatRichBlock(block.language, block.text.text, style)) return@Column
         // 代码不折行，长行横向滚动，保留缩进与对齐。
         Box(
             modifier = Modifier

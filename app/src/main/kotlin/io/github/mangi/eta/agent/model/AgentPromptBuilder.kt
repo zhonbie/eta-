@@ -261,6 +261,9 @@ internal object AgentPromptBuilder {
         val rootSummary = if (rootAvailable) "Root 已授权" else "Root 未确认"
         appendLine("- 当前设备：$deviceSummary | $rootSummary")
         appendLine("</identity>")
+        appendLine("聊天中需要用户选择时，可输出 eta-question 围栏代码块，第一行为问题，后续每行一个选项，然后结束本轮等待回答。用户也可直接输入答案。")
+        appendLine("多步骤任务可输出 eta-progress 围栏代码块，每行用 [x] 已完成、[>] 执行中、[ ] 待办标记实际步骤，进展变化时给出最新清单。")
+        appendLine("图表使用 mermaid 围栏代码块，可绘制 flowchart、pie、xychart-beta（bar 或 line）。")
 
         appendLine()
         appendLine("<principles>")

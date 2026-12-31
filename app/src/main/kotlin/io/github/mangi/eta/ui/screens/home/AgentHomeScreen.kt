@@ -67,6 +67,7 @@ internal fun AgentHomeScreen(
             null
         }
         CompositionLocalProvider(
+            io.github.mangi.eta.ui.markdown.LocalChatAnswer provides { answer -> onAction(AgentHomeAction.SubmitMessage(answer)) },
             LocalRoleplayChat provides state.roleplayChatUi(),
             LocalAgentBrowserSession provides browser,
             LocalCompactionHistorySummaries provides compactionHistorySummaries,
