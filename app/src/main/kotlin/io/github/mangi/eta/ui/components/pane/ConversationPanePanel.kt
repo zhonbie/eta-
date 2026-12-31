@@ -176,6 +176,7 @@ internal fun ConversationPanePanel(
     onProjectEdit: (String) -> Unit = {},
     onProjectDelete: (String) -> Unit = {},
     onOpenWorkspaceFiles: () -> Unit = {},
+    onOpenCodex: () -> Unit = {},
     onOpenTerminal: () -> Unit = {},
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
@@ -361,7 +362,7 @@ internal fun ConversationPanePanel(
                             if (!isSearching) {
                                 // 多选期间保留快捷入口占位并柔和降权，避免 LazyColumn 首项删插引发滚动锚点跳动。
                                 item(key = "pane_shortcuts") {
-                                    CodingAgentPicker(enabled = !selectionMode)
+                                    CodingAgentPicker(enabled = !selectionMode, onOpenCodex = onOpenCodex)
                                     PaneShortcutsSection(
                                         enabled = !selectionMode,
                                         selectionProgress = selectionProgressProvider,

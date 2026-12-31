@@ -1,0 +1,228 @@
+package io.github.mangi.eta.agent.terminal
+
+import io.github.mangi.eta.agent.runtime.AgentRunController
+import java.io.BufferedReader
+import java.io.Closeable
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The workspace has its own native Codex history and login, outside the ordinary chat runtime. */
+internal object CodexWorkspace {
+    const val HOME = """export CODEX_HOME="${'$'}HOME/.eta-codex";"""
+    const val CLIENT = "eta_codex"
+    const val API_KEY_ENV = "ETA_CODEX_CHANNEL_KEY"
+}
+
+internal class CodexAppServer(
+    terminal: TerminalExecutionContext,
+    channel: CodexChannel? = null,
+    private val secret: String? = null,
+    controller: AgentRunController = AgentRunController(),
+) : Closeable {
+    private val supervisor = ShellProcessSupervisor()
+    private val binding = controller.register(::closeProcesses)
+    private val responses = ArrayBlockingQueue<JSONObject>(128)
+    private val stderr = ByteArrayOutputCollector()
+    private val process: Process
+    private val input: java.io.BufferedWriter
+    private var readerThread: Thread? = null
+    private var counter = 0
+    var onEvent: (JSONObject) -> Unit = {}
+    var onApproval: (CodexApproval) -> Boolean = { false }
+
+    init {
+        try {
+            require(terminal.linuxReady && terminal.linuxIdentity == "user") { "请先安装 PRoot Linux 与 Codex CLI。" }
+            val cwd = terminal.linuxWorkspacePath
+            process = checkNotNull(supervisor.startShellProcess(
+                identity = "user",
+                command = "cd ${shellQuote(cwd)} && ${launchCommand(channel)}",
+                mergeStderr = false,
+                environment = terminal.linuxEnvironment,
+                linuxRootfsPath = terminal.linuxRootfsPath,
+                linuxSharedMounts = terminal.sharedMounts,
+            )) { "无法启动 Codex，请检查 Linux 工具环境。" }
+            input = process.outputStream.bufferedWriter(Charsets.UTF_8)
+            if (channel != null) {
+                check(!secret.isNullOrBlank() && secret.all { it in '!'..'~' })
+                // Send the key over the private process pipe, without placing it in a shell command or config file.
+                input.write(secret)
+                input.newLine()
+                input.flush()
+            }
+            thread(name = "codex-stderr", isDaemon = true) {
+                runCatching { process.errorStream.use { stderr.readFrom(it, 8192) } }
+            }
+            readerThread = thread(name = "codex-jsonrpc", isDaemon = true) {
+                try {
+                    process.inputStream.bufferedReader().use { readOutput(it) }
+                } catch (_: Exception) {
+                    responses.offer(JSONObject().put("etaTransportError", true))
+                } finally {
+                    responses.offer(JSONObject().put("etaClosed", true))
+                }
+            }
+            call("initialize", JSONObject()
+                .put("clientInfo", JSONObject().put("name", CodexWorkspace.CLIENT).put("title", "Eta Codex").put("version", "1"))
+                .put("capabilities", JSONObject().put("experimentalApi", true)))
+            write(JSONObject().put("method", "initialized"))
+        } catch (failure: Exception) {
+            binding.close()
+            closeProcesses()
+            controller.throwIfCancelled()
+            throw failure
+        }
+    }
+
+    private fun readOutput(reader: BufferedReader) {
+        val line = StringBuilder()
+        val chunk = CharArray(8192)
+        while (true) {
+            val count = reader.read(chunk)
+            if (count < 0) break
+            for (i in 0 until count) {
+                if (chunk[i] == '\n') {
+                    if (line.isNotBlank()) responses.put(JSONObject(line.toString()))
+                    line.setLength(0)
+                } else {
+                    check(line.length < 8 * 1024 * 1024)
+                    line.append(chunk[i])
+                }
+            }
+        }
+        if (line.isNotBlank()) responses.put(JSONObject(line.toString()))
+    }
+
+    @Synchronized
+    private fun write(message: JSONObject) {
+        input.write(message.toString())
+        input.newLine()
+        input.flush()
+    }
+
+    fun call(method: String, params: JSONObject = JSONObject(), timeoutSeconds: Long = 30): JSONObject {
+        val id = ++counter
+        write(codexRequest(id, method, params))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds)
+        while (true) {
+            val message = next(deadline)
+            if (!message.has("method") && message.optInt("id", -1) == id) {
+                message.optJSONObject("error")?.let { error(redact(it.string("message")).take(1200)) }
+                return message.optJSONObject("result") ?: JSONObject()
+            }
+            dispatch(message)
+        }
+    }
+
+    fun runTurn(threadId: String, turnId: String): JSONObject {
+        val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(30)
+        while (true) {
+            val message = next(deadline)
+            val params = message.optJSONObject("params")
+            if (message.string("method") == "turn/completed" && params?.string("threadId") == threadId) {
+                val turn = params.optJSONObject("turn")
+                if (turn != null && turn.string("id") == turnId) return turn
+            }
+            dispatch(message)
+        }
+    }
+
+    private fun next(deadline: Long): JSONObject {
+        val remaining = deadline - System.nanoTime()
+        val event = if (remaining > 0) responses.poll(remaining, TimeUnit.NANOSECONDS) else null
+        checkNotNull(event) { "等待 Codex 响应超时。" }
+        check(!event.optBoolean("etaTransportError")) { "Codex 返回了无法读取的消息。" }
+        check(!event.optBoolean("etaClosed")) {
+            val detail = redact(stderr.bytes().decodeToString()).trim().takeLast(1200)
+            listOf("Codex 已退出。请检查 CLI 版本、登录状态和 Linux 环境。", detail).filter { it.isNotEmpty() }.joinToString("\n")
+        }
+        return event
+    }
+
+    private fun dispatch(message: JSONObject) {
+        val method = message.string("method")
+        if (method.isEmpty()) return
+        if (!message.has("id")) {
+            onEvent(message)
+            return
+        }
+        val id = message.get("id")
+        val params = message.optJSONObject("params") ?: JSONObject()
+        val approval = codexApproval(method, id, params)
+        val output = when {
+            approval != null -> JSONObject().put("decision",
+                if (approval.detail.isNotBlank() && onApproval(approval.copy(detail = redact(approval.detail)))) "accept" else "decline")
+            method == "item/permissions/requestApproval" -> JSONObject().put("permissions", JSONObject()).put("scope", "turn")
+            method == "item/tool/requestUserInput" -> JSONObject().put("answers", JSONObject())
+            method == "mcpServer/elicitation/request" -> JSONObject().put("action", "decline")
+            else -> null
+        }
+        write(JSONObject().put("id", id).apply {
+            if (output != null) put("result", output)
+            else put("error", JSONObject().put("code", -32601).put("message", "Unsupported client request"))
+        })
+    }
+
+    fun redact(value: String): String = if (secret.isNullOrEmpty()) value else value.replace(secret, "••••")
+
+    private fun closeProcesses() {
+        supervisor.beginClosing()
+        supervisor.takeRemainingProcesses().forEach(supervisor::terminateAndReap)
+        readerThread?.interrupt()
+        responses.offer(JSONObject().put("etaClosed", true))
+    }
+
+    override fun close() {
+        binding.close()
+        try {
+            // EOF lets the native server flush its rollout and SQLite state before it exits.
+            runCatching { input.close() }
+            runCatching { process.waitFor(3, TimeUnit.SECONDS) }
+        } finally {
+            closeProcesses()
+        }
+    }
+
+    companion object {
+        fun launchCommand(channel: CodexChannel?): String = buildString {
+            append(CodexWorkspace.HOME).append(" ")
+            if (channel != null) {
+                append("IFS= read -r ${CodexWorkspace.API_KEY_ENV} || exit 1; export ${CodexWorkspace.API_KEY_ENV}; ")
+            }
+            append("exec codex app-server --listen stdio://")
+            val config = mutableListOf(
+                "shell_environment_policy.inherit=\"none\"",
+                "shell_environment_policy.exclude=[\"${CodexWorkspace.API_KEY_ENV}\",\"OPENAI_API_KEY\",\"CODEX_API_KEY\"]",
+            )
+            if (channel != null) {
+                config += "model_provider=\"eta-channel-${channel.id}\""
+                val provider = "model_providers.eta-channel-${channel.id}"
+                config += "$provider.name=\"Eta custom Responses\""
+                config += "$provider.base_url=${JSONObject.quote(channel.endpoint).replace("\\/", "/")}"
+                config += "$provider.env_key=\"${CodexWorkspace.API_KEY_ENV}\""
+                config += "$provider.wire_api=\"responses\""
+                config += "$provider.requires_openai_auth=false"
+            }
+            config.forEach { append(" -c ").append(shellQuote(it)) }
+        }
+
+        fun threadListParams(cursor: String?): JSONObject = JSONObject()
+            .put("modelProviders", JSONArray())
+            .put("sourceKinds", JSONArray(listOf("vscode", "appServer")))
+            .put("limit", 40).apply { cursor?.let { put("cursor", it) } }
+
+        fun threadParams(cwd: String, defaults: CodexDefaults, thread: CodexThread?, channel: CodexChannel?): JSONObject =
+            JSONObject().put("cwd", cwd).put("sandbox", defaults.sandbox).put("approvalPolicy", "on-request")
+                .put("approvalsReviewer", "user").apply {
+                    if (thread == null) put("threadSource", CodexWorkspace.CLIENT)
+                    else put("threadId", thread.id).put("excludeTurns", true)
+                    put("modelProvider", channel?.let { "eta-channel-${it.id}" } ?: "openai")
+                    val model = channel?.model ?: thread?.takeIf { it.provider == "openai" }?.model.orEmpty()
+                        .ifBlank { defaults.model }
+                    if (model.isNotBlank()) put("model", model)
+                }
+    }
+}

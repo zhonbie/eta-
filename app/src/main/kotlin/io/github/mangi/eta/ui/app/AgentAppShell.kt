@@ -122,6 +122,7 @@ internal fun AgentAppShell(
     onProjectEdit: (String) -> Unit = {},
     onProjectDelete: (String) -> Unit = {},
     onOpenWorkspaceFiles: () -> Unit = {},
+    onOpenCodex: () -> Unit = {},
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
     onConversationsMoveToProject: (List<ConversationSummaryUi>, () -> Unit) -> Unit = { _, _ -> },
@@ -249,6 +250,7 @@ internal fun AgentAppShell(
                 onProjectEdit = onProjectEdit,
                 onProjectDelete = onProjectDelete,
                 onOpenWorkspaceFiles = onOpenWorkspaceFiles,
+                onOpenCodex = onOpenCodex,
                 onOpenTerminal = onOpenTerminal,
                 onConversationMoveToProject = onConversationMoveToProject,
                 onConversationRemoveFromProject = onConversationRemoveFromProject,
@@ -609,6 +611,9 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.DataBackup -> stringResource(R.string.data_backup_title)
     is AppRoute.Memory -> stringResource(R.string.mind_studio_title)
     AppRoute.CodingAgents -> "编程代理"
+    AppRoute.CodexWorkspace, AppRoute.CodexDetails, is AppRoute.CodexConversation -> "Codex"
+    AppRoute.CodexChannels -> "Codex 的模型渠道"
+    is AppRoute.CodexChannelEditor -> "模型渠道"
     is AppRoute.LinuxEnvironment -> stringResource(R.string.route_linux_environment)
     is AppRoute.LocalMagpie -> stringResource(R.string.magpie_title)
     is AppRoute.Workspace -> stringResource(R.string.capability_workspace)

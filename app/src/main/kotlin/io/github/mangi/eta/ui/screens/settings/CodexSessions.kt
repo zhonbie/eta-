@@ -1,0 +1,174 @@
+package io.github.mangi.eta.ui.screens.settings
+
+import android.content.Context
+import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.terminal.CodexAppServer
+import io.github.mangi.eta.agent.terminal.CodexApproval
+import io.github.mangi.eta.agent.terminal.CodexChannels
+import io.github.mangi.eta.agent.terminal.CodexItem
+import io.github.mangi.eta.agent.terminal.CodexThread
+import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.terminal.objects
+import io.github.mangi.eta.agent.terminal.string
+import io.github.mangi.eta.ui.app.launchForegroundExecution
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class CodexPage<T>(val items: List<T>, val cursor: String?)
+
+internal object CodexSessions {
+    data class Run(
+        val thread: CodexThread?,
+        val draftId: String,
+        val cwd: String,
+        val prompt: String,
+        val items: List<CodexItem> = emptyList(),
+        val approval: CodexApproval? = null,
+        val running: Boolean = true,
+        val error: String? = null,
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val latestRun = MutableStateFlow<Run?>(null)
+    private var controller: AgentRunController? = null
+    @Volatile private var pendingApproval: Pair<Any, CompletableFuture<Boolean>>? = null
+
+    fun list(context: Context, cursor: String?, archived: Boolean): CodexPage<CodexThread> =
+        CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
+            val data = server.call("thread/list", CodexAppServer.threadListParams(cursor).put("archived", archived))
+            CodexPage(data.optJSONArray("data").objects().map(CodexThread::parse), data.string("nextCursor").ifBlank { null })
+        }
+
+    fun read(context: Context, id: String): CodexThread =
+        CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
+            CodexThread.parse(server.call("thread/read", JSONObject().put("threadId", id)).getJSONObject("thread"))
+        }
+
+    fun history(context: Context, id: String, cursor: String?): CodexPage<CodexItem> =
+        CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
+            val page = server.call("thread/turns/list", JSONObject().put("threadId", id).put("limit", 25)
+                .put("itemsView", "full").put("sortDirection", "desc").apply { cursor?.let { put("cursor", it) } })
+            val items = page.optJSONArray("data").objects().asReversed().flatMap { turn ->
+                turn.optJSONArray("items").objects().mapNotNull { CodexItem.parse(it, turn.getString("id")) }
+            }
+            CodexPage(items, page.string("nextCursor").ifBlank { null })
+        }
+
+    fun archive(context: Context, id: String, archived: Boolean) {
+        CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
+            server.call(if (archived) "thread/archive" else "thread/unarchive", JSONObject().put("threadId", id))
+        }
+    }
+
+    fun send(context: Context, draftId: String, thread: CodexThread?, cwd: String, prompt: String) {
+        if (latestRun.value?.running == true) return
+        val app = context.applicationContext
+        val runController = AgentRunController()
+        controller = runController
+        latestRun.value = Run(thread, draftId, cwd, prompt)
+        val block: suspend () -> Unit = {
+            runInterruptible(Dispatchers.IO) {
+                try {
+                    val terminal = TerminalExecutionContext.capture(app)
+                    val channels = CodexChannels(app)
+                    val channel = channels.active()
+                    val defaults = channels.defaults()
+                    val secret = channel?.let(channels::secret)
+                    CodexAppServer(terminal, channel, secret, runController).use { server ->
+                        var activeThread: String? = null
+                        server.onApproval = { approval ->
+                            if (activeThread == null || runController.isCancelled) false else approve(approval)
+                        }
+                        server.onEvent = { message ->
+                            val params = message.optJSONObject("params")
+                            if (activeThread != null && params?.string("threadId") == activeThread) {
+                                when (message.string("method")) {
+                                    "item/agentMessage/delta" -> {
+                                        val id = "${params.string("turnId")}:${params.string("itemId")}"
+                                        val delta = server.redact(params.string("delta"))
+                                        latestRun.update { run -> run?.copy(items = run.items.withDelta(id, delta)) }
+                                    }
+                                    "item/started", "item/completed" -> {
+                                        val item = params.optJSONObject("item")?.let { CodexItem.parse(it, params.string("turnId")) }
+                                        if (item != null && item.title != "你" && (item.text.isNotEmpty() || !item.isMessage)) {
+                                            record(item.copy(text = server.redact(item.text)))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val open = server.call(if (thread == null) "thread/start" else "thread/resume",
+                            CodexAppServer.threadParams(cwd, defaults, thread, channel))
+                        val native = CodexThread.parse(open.getJSONObject("thread"))
+                        activeThread = native.id
+                        val input = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+                        val start = server.call("turn/start", JSONObject().put("threadId", native.id).put("input", input)
+                            .apply { if (defaults.effort.isNotBlank()) put("effort", defaults.effort) })
+                        // Codex materializes the thread when the first input is accepted.
+                        latestRun.update { it?.copy(thread = native) }
+                        val turn = server.runTurn(native.id, start.getJSONObject("turn").getString("id"))
+                        check(turn.string("status") == "completed") {
+                            server.redact(turn.optJSONObject("error")?.string("message").orEmpty()).take(1200).ifBlank {
+                                if (turn.string("status") == "interrupted") "已停止。" else "Codex 执行失败。"
+                            }
+                        }
+                    }
+                } catch (error: Exception) {
+                    latestRun.update { it?.copy(error = if (runController.isCancelled) "已停止。" else
+                        error.message?.take(1200) ?: "Codex 无法执行此任务。") }
+                } finally {
+                    latestRun.update { it?.copy(running = false, approval = null) }
+                }
+            }
+        }
+        scope.launchForegroundExecution(app, onUnavailable = {}, block = block) ?: scope.launch { block() }
+    }
+
+    private fun record(item: CodexItem) = latestRun.update { run ->
+        run?.copy(items = run.items.upsert(item))
+    }
+
+    fun answer(id: Any, allow: Boolean) {
+        pendingApproval?.takeIf { it.first == id }?.second?.complete(allow)
+    }
+
+    private fun approve(request: CodexApproval): Boolean {
+        val answer = CompletableFuture<Boolean>()
+        pendingApproval = request.id to answer
+        latestRun.update { it?.copy(approval = request) }
+        return try {
+            answer.get(5, TimeUnit.MINUTES)
+        } catch (_: Exception) {
+            false
+        } finally {
+            pendingApproval = null
+            latestRun.update { it?.copy(approval = null) }
+        }
+    }
+
+    fun stop() {
+        val current = controller ?: return
+        val answer = pendingApproval?.second
+        scope.launch(Dispatchers.IO) {
+            current.cancel()
+            answer?.complete(false)
+        }
+    }
+
+    private fun List<CodexItem>.withDelta(id: String, delta: String): List<CodexItem> {
+        val old = find { it.id == id }
+        return upsert(CodexItem(id, "Codex", (old?.text.orEmpty() + delta).take(512 * 1024), true))
+    }
+
+    private fun List<CodexItem>.upsert(item: CodexItem): List<CodexItem> =
+        if (any { it.id == item.id }) map { if (it.id == item.id) item else it } else this + item
+}

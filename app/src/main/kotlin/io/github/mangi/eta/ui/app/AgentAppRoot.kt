@@ -140,6 +140,11 @@ import io.github.mangi.eta.ui.screens.terminal.LinuxEnvironmentScreen
 import io.github.mangi.eta.ui.screens.terminal.LinuxFilesScreen
 import io.github.mangi.eta.ui.screens.terminal.LocalMagpieScreen
 import io.github.mangi.eta.ui.screens.settings.CodingAgentsScreen
+import io.github.mangi.eta.ui.screens.settings.CodexWorkspaceScreen
+import io.github.mangi.eta.ui.screens.settings.CodexConversationScreen
+import io.github.mangi.eta.ui.screens.settings.CodexDetailsScreen
+import io.github.mangi.eta.ui.screens.settings.CodexChannelsScreen
+import io.github.mangi.eta.ui.screens.settings.CodexChannelEditorScreen
 import io.github.mangi.eta.ui.screens.terminal.SharedFoldersScreen
 import io.github.mangi.eta.ui.screens.terminal.TerminalEntryScreen
 import io.github.mangi.eta.ui.screens.terminal.WorkspaceScreen
@@ -626,6 +631,10 @@ fun AgentAppRoot(
                 }
             },
             onOpenWorkspaceFiles = { pushRoute(AppRoute.Workspace) },
+            onOpenCodex = {
+                closeConversationPane(animate = false)
+                pushRoute(AppRoute.CodexWorkspace)
+            },
             onConversationMoveToProject = { conversation ->
                 moveToProjectRequest = MoveToProjectRequest(
                     conversations = listOf(conversation),
@@ -1044,7 +1053,33 @@ fun AgentAppRoot(
                 onBack = onPop,
                 onOpenLinux = { onPush(AppRoute.LinuxEnvironment) },
                 onOpenTerminal = { openTerminal(null) },
+                onOpenCodex = { onPush(AppRoute.CodexDetails) },
+                onOpenChannels = { onPush(AppRoute.CodexChannels) },
             )
+        }
+        secondaryEntry<AppRoute.CodexWorkspace>(swipeDismiss, showTopBarBackButton) {
+            CodexWorkspaceScreen(
+                onBack = onPop,
+                onSettings = { onPush(AppRoute.CodexDetails) },
+                onOpen = { thread, archived -> onPush(AppRoute.CodexConversation(thread.id, thread.cwd, archived)) },
+                onNew = { cwd, draftId -> onPush(AppRoute.CodexConversation(draftId ?: "draft:${java.util.UUID.randomUUID()}", cwd)) },
+            )
+        }
+        secondaryEntry<AppRoute.CodexConversation>(swipeDismiss, showTopBarBackButton) { route ->
+            CodexConversationScreen(route.id, route.cwd, route.archived, onPop) { onPush(AppRoute.CodexDetails) }
+        }
+        secondaryEntry<AppRoute.CodexDetails>(swipeDismiss, showTopBarBackButton) {
+            CodexDetailsScreen(
+                onBack = onPop,
+                onOpenChannels = { onPush(AppRoute.CodexChannels) },
+                onOpenTerminal = { openTerminal(null) },
+            )
+        }
+        secondaryEntry<AppRoute.CodexChannels>(swipeDismiss, showTopBarBackButton) {
+            CodexChannelsScreen(onBack = onPop, onEdit = { onPush(AppRoute.CodexChannelEditor(it)) })
+        }
+        secondaryEntry<AppRoute.CodexChannelEditor>(swipeDismiss, showTopBarBackButton) { route ->
+            CodexChannelEditorScreen(route.id, onPop)
         }
         secondaryEntry<AppRoute.LinuxEnvironment>(swipeDismiss, showTopBarBackButton) {
             LinuxEnvironmentScreen(
@@ -1971,6 +2006,8 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.secondaryEntry(
 
 internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Home,
+    AppRoute.CodexWorkspace,
+    is AppRoute.CodexConversation,
     is AppRoute.Browser,
     AppRoute.CustomExecutionPrompt,
     is AppRoute.CustomExecutionPromptEditor,
@@ -2010,6 +2047,9 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.DataBackup,
     AppRoute.Memory,
     AppRoute.CodingAgents,
+    AppRoute.CodexDetails,
+    AppRoute.CodexChannels,
+    is AppRoute.CodexChannelEditor,
     AppRoute.LinuxEnvironment,
     AppRoute.LocalMagpie,
     AppRoute.SharedFolders,

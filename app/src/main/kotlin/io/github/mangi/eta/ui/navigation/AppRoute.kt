@@ -118,6 +118,21 @@ sealed interface AppRoute : NavKey {
     data object CodingAgents : AppRoute
 
     @Serializable
+    data object CodexWorkspace : AppRoute
+
+    @Serializable
+    data class CodexConversation(val id: String, val cwd: String, val archived: Boolean = false) : AppRoute
+
+    @Serializable
+    data object CodexDetails : AppRoute
+
+    @Serializable
+    data object CodexChannels : AppRoute
+
+    @Serializable
+    data class CodexChannelEditor(val id: String?) : AppRoute
+
+    @Serializable
     data object LinuxEnvironment : AppRoute
 
     @Serializable
