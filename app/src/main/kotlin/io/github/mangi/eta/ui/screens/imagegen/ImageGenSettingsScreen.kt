@@ -517,7 +517,7 @@ internal fun ImageGenSettingsScreen(
                                         ComfyUiSettingsSection(
                                             settings = settings,
                                             secret = store.credentials.comfyUiSecret,
-                                            onSettingsChange = { store.edit(it, saveImmediately = true) },
+                                            onSettingsChange = { store.edit(it) },
                                         )
                                     }
                                 }

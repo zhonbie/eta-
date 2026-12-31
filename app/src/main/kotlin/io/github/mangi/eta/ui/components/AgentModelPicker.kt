@@ -502,8 +502,20 @@ internal fun ModelPickerSheetContent(
     var providerFilter by remember { mutableStateOf<String?>(null) }
     var favoriteKeys by remember { mutableStateOf(Prefs.favoriteModelKeys()) }
     val favoritesLabel = stringResource(R.string.model_picker_favorites)
-    val allModels = remember(pickerState.providerGroups) {
+    val groups = pickerState.providerGroups
+    val allModels = remember(groups) {
         pickerState.providerGroups.flatMap { it.models }
+    }
+    val hasFavorites = remember(allModels, favoriteKeys) {
+        allModels.any { Prefs.favoriteModelKey(it.providerId, it.id) in favoriteKeys }
+    }
+    LaunchedEffect(groups, hasFavorites) {
+        val filter = providerFilter
+        if (filter == FavoritesFilterId && !hasFavorites ||
+            filter != null && filter != FavoritesFilterId && groups.none { it.providerId == filter }
+        ) {
+            providerFilter = null
+        }
     }
     val favoriteModels = remember(allModels, favoriteKeys, query) {
         val search = io.github.mangi.eta.ui.model.ModelSearchQuery(query)
@@ -512,7 +524,7 @@ internal fun ModelPickerSheetContent(
                 (search.isEmpty || search.matches(model.displayName, model.modelId, model.providerName))
         }
     }
-    val entries = remember(pickerState.providerGroups, query, providerFilter, followOption, favoriteModels) {
+    val entries = remember(groups, query, providerFilter, followOption, favoriteModels, favoritesLabel) {
         val followEntries = if (followOption != null && query.isBlank() && providerFilter == null) {
             listOf(ModelSheetEntry.Follow(followOption))
         } else {
@@ -554,12 +566,8 @@ internal fun ModelPickerSheetContent(
         snapshotFlow { query to providerFilter }.drop(1).collect { listState.scrollToItem(0) }
     }
     val select = rememberConfirmedSelection(onSelectModel)
-    val effectiveSelectedId = select.pending?.let { it.modelId } ?: selectedModelId
-    val isFollowSelected = if (select.pending != null) {
-        select.pending?.modelId == null
-    } else {
-        selectedModelId == null
-    }
+    val pending = select.pending
+    val effectiveSelectedId = if (pending == null) selectedModelId else pending.modelId
     val density = LocalDensity.current
     val sheetHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() } * 0.68f
 
@@ -584,7 +592,7 @@ internal fun ModelPickerSheetContent(
                 .padding(horizontal = 16.dp)
                 .padding(top = 4.dp, bottom = 8.dp),
         )
-        if (pickerState.providerGroups.size > 1 || favoriteKeys.isNotEmpty()) {
+        if (groups.size > 1 || hasFavorites) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -597,7 +605,7 @@ internal fun ModelPickerSheetContent(
                         onClick = { providerFilter = null },
                     )
                 }
-                if (favoriteKeys.isNotEmpty()) {
+                if (hasFavorites) {
                     item(key = "favorites") {
                         SolidFilterChip(
                             text = favoritesLabel,
@@ -647,7 +655,7 @@ internal fun ModelPickerSheetContent(
                         subtitle = entry.option.subtitle,
                         modelId = entry.option.modelId,
                         sourceType = entry.option.sourceType,
-                        selected = isFollowSelected,
+                        selected = effectiveSelectedId == null,
                         onClick = { select(null) },
                     )
                     is ModelSheetEntry.Header -> ModelProviderLabel(entry.name)

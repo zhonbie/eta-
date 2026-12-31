@@ -18,6 +18,8 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -51,7 +53,6 @@ internal object ComfyUiClient {
         return url
     }
 
-    /** 测试连接：GET /system_stats，成功返回简短说明。 */
     data class Connection(
         val serverUrl: String,
         val authMode: ComfyUiAuthMode = ComfyUiAuthMode.NONE,
@@ -68,6 +69,7 @@ internal object ComfyUiClient {
         secret = secret,
     )
 
+    /** 测试连接：GET /system_stats，成功返回简短说明。 */
     fun testConnection(config: Connection): String {
         val base = normalizeServerUrl(config.serverUrl)
         val body = executeText(config, Request.Builder().url("$base/system_stats").get())
@@ -130,14 +132,18 @@ internal object ComfyUiClient {
         promptId: String,
         runController: AgentRunController?,
     ): List<OutputImageRef> {
-        val deadline = System.currentTimeMillis() + MAX_WAIT_MS
+        val startedAt = System.nanoTime()
         while (true) {
             runController?.throwIfCancelled()
             val text = executeText(
                 config,
                 Request.Builder().url("$base/history/$promptId").get(),
             )
-            val entry = runCatching { JSONObject(text).optJSONObject(promptId) }.getOrNull()
+            val entry = try {
+                JSONObject(text).optJSONObject(promptId)
+            } catch (_: JSONException) {
+                throw ImageGenException("COMFYUI_BAD_HISTORY", "ComfyUI 返回了无效的任务历史，请检查服务地址与代理配置")
+            }
             if (entry != null) {
                 val status = entry.optJSONObject("status")
                 val statusStr = status?.optString("status_str").orEmpty()
@@ -167,10 +173,10 @@ internal object ComfyUiClient {
                         }
                     }
                     if (images.isNotEmpty()) return images
-                    if (status?.optBoolean("completed") == true) return images
                 }
+                if (status?.optBoolean("completed") == true) return emptyList()
             }
-            if (System.currentTimeMillis() > deadline) {
+            if (System.nanoTime() - startedAt >= TimeUnit.MILLISECONDS.toNanos(MAX_WAIT_MS)) {
                 throw ImageGenException("COMFYUI_TIMEOUT", "等待 ComfyUI 生成超时（10 分钟），任务可能还在服务器队列里，请稍后到 ComfyUI 查看")
             }
             Thread.sleep(POLL_INTERVAL_MS)
@@ -225,11 +231,18 @@ internal object ComfyUiClient {
                         response.code,
                     )
                 }
-                val bytes = response.body?.bytes()
+                val body = response.body
                     ?: throw ImageGenException("COMFYUI_DOWNLOAD_FAILED", "下载 ComfyUI 结果图失败：响应为空")
-                if (bytes.size > MAX_IMAGE_BYTES) {
+                val source = body.source()
+                val buffer = Buffer()
+                val limit = MAX_IMAGE_BYTES.toLong() + 1
+                while (buffer.size < limit && source.read(buffer, limit - buffer.size) != -1L) {
+                    // 按实际解压后的字节数限流，不依赖 Content-Length。
+                }
+                if (buffer.size >= limit) {
                     throw ImageGenException("COMFYUI_IMAGE_TOO_LARGE", "ComfyUI 结果图过大（超过 32MB），已放弃保存")
                 }
+                val bytes = buffer.readByteArray()
                 val mime = response.header("Content-Type")?.substringBefore(';')?.trim()
                     ?.takeIf { it.startsWith("image/") } ?: "image/png"
                 return ImageGenOutputImage(bytes = bytes, mimeType = mime)
@@ -243,7 +256,6 @@ internal object ComfyUiClient {
         val request = authorized(config, builder)
         try {
             httpClient.newCall(request).execute().use { response ->
-                val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val hint = when (response.code) {
                         401, 403 -> "认证失败，请检查 ComfyUI 的认证方式和凭据"
@@ -257,7 +269,7 @@ internal object ComfyUiClient {
                         response.code,
                     )
                 }
-                return text
+                return response.body?.string().orEmpty()
             }
         } catch (error: IOException) {
             throw ImageGenException(

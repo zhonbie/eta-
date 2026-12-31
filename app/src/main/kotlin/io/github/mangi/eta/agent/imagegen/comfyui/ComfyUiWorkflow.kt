@@ -105,7 +105,7 @@ internal object ComfyUiWorkflowEngine {
 
     /** 把参数写进工作流副本并返回可提交 /prompt 的 JSON。绑定指向不存在的节点时直接报错。 */
     fun apply(workflow: ComfyUiWorkflow, params: ApplyParams): JSONObject {
-        val root = JSONObject(parse(workflow.workflowJson).toString())
+        val root = parse(workflow.workflowJson)
         val b = workflow.bindings
         if (b.positivePrompt.isBlank()) {
             throw WorkflowException("工作流「${workflow.name}」还没绑定正向提示词节点，请在设置里检查绑定")
@@ -123,7 +123,7 @@ internal object ComfyUiWorkflowEngine {
         if (params.height != null && b.height.isNotBlank()) {
             setBound(root, b.height, params.height, "高度")
         }
-        if (params.count > 1 && b.batchSize.isNotBlank()) {
+        if (b.batchSize.isNotBlank()) {
             setBound(root, b.batchSize, params.count.coerceIn(1, 4), "张数")
         }
         if (params.uploadedImageName != null) {
@@ -144,6 +144,9 @@ internal object ComfyUiWorkflowEngine {
         val inputName = binding.substring(dot + 1)
         val inputs = root.optJSONObject(nodeId)?.optJSONObject("inputs")
             ?: throw WorkflowException("${label}绑定的节点 $nodeId 在工作流里不存在，请重新检查绑定")
+        if (!inputs.has(inputName)) {
+            throw WorkflowException("${label}绑定的输入 $binding 在工作流里不存在，请重新检查绑定")
+        }
         inputs.put(inputName, value)
     }
 }

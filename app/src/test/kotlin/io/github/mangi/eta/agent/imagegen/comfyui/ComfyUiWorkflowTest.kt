@@ -91,6 +91,35 @@ class ComfyUiWorkflowTest {
     }
 
     @Test
+    fun applyRejectsBindingToMissingInputOnExistingNode() {
+        val workflow = ComfyUiWorkflow(
+            id = "wf1",
+            name = "测试",
+            workflowJson = workflowJson,
+            bindings = ComfyUiWorkflowBindings(positivePrompt = "6.typo"),
+        )
+        assertThrows(ComfyUiWorkflowEngine.WorkflowException::class.java) {
+            ComfyUiWorkflowEngine.apply(workflow, ComfyUiWorkflowEngine.ApplyParams(prompt = "x"))
+        }
+    }
+
+    @Test
+    fun explicitSingleImageOverridesWorkflowBatchSize() {
+        val template = workflowJson.replace("\"batch_size\": 1", "\"batch_size\": 4")
+        val workflow = ComfyUiWorkflow(
+            id = "wf1",
+            name = "测试",
+            workflowJson = template,
+            bindings = ComfyUiWorkflowEngine.detectBindings(template),
+        )
+        val applied = ComfyUiWorkflowEngine.apply(
+            workflow,
+            ComfyUiWorkflowEngine.ApplyParams(prompt = "x", count = 1),
+        )
+        assertEquals(1, applied.getJSONObject("5").getJSONObject("inputs").getInt("batch_size"))
+    }
+
+    @Test
     fun normalizeServerUrlAddsSchemeAndTrimsSlash() {
         assertEquals("http://192.168.1.10:8188", ComfyUiClient.normalizeServerUrl("192.168.1.10:8188/"))
         assertEquals("https://example.com", ComfyUiClient.normalizeServerUrl(" https://example.com/ "))
