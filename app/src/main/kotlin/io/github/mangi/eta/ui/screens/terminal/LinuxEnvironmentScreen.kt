@@ -426,7 +426,7 @@ internal fun LinuxEnvironmentScreen(
                                 val profileTitle = context.getString(profileUi.titleRes)
                                 launchInstallation {
                                     val profileInstaller = profileInstallers.getValue(profileUi.target)
-                                    val result = profileInstaller.install { update ->
+                                    val result = profileInstaller.install(onOutput = onInstallerOutput) { update ->
                                         withContext(Dispatchers.Main.immediate) {
                                             profileProgressSummary = update.summary(context, profileTitle)
                                         }

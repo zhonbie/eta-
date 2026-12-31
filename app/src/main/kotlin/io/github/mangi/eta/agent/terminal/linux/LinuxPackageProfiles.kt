@@ -183,11 +183,12 @@ internal class LinuxPackageProfileInstaller(
     fun isReady(): Boolean = linuxPackageProfileReady(rootfs, profile)
 
     suspend fun install(
+        onOutput: (String) -> Unit = {},
         onProgress: suspend (PackageProfileInstallProgress) -> Unit = {},
     ): PackageProfileInstallResult {
         installMutex.lock()
         return try {
-            installLocked(onProgress)
+            installLocked(onProgress, onOutput)
         } finally {
             installMutex.unlock()
         }
@@ -195,6 +196,7 @@ internal class LinuxPackageProfileInstaller(
 
     private suspend fun installLocked(
         onProgress: suspend (PackageProfileInstallProgress) -> Unit,
+        onOutput: (String) -> Unit,
     ): PackageProfileInstallResult = withContext(Dispatchers.IO) {
         if (isReady()) return@withContext PackageProfileInstallResult.AlreadyReady
         onProgress(PackageProfileInstallProgress(PackageProfileInstallStage.CHECKING))
@@ -238,6 +240,7 @@ internal class LinuxPackageProfileInstaller(
                 timeoutSeconds = INSTALL_TIMEOUT_SECONDS,
                 environment = distribution.terminalEnvironment,
                 linuxRootfsPath = rootfs.absolutePath,
+                onOutput = onOutput,
             )
             if (installResult.exitCode != 0) {
                 val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(installResult.exitCode, installResult.output)
@@ -265,6 +268,7 @@ internal class LinuxPackageProfileInstaller(
             timeoutSeconds = INSTALL_TIMEOUT_SECONDS,
             environment = distribution.terminalEnvironment,
             linuxRootfsPath = rootfs.absolutePath,
+            onOutput = onOutput,
         )
         val launchFailure = LinuxLaunchDiagnostics.extractFailureTag(result.exitCode, result.output)
         AndroidAgentLogger.info(

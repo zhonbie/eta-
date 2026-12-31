@@ -8,6 +8,7 @@ import io.github.mangi.eta.agent.terminal.linux.InstallerShellRunner
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfileInstaller
 import io.github.mangi.eta.agent.terminal.linux.LinuxPackageProfiles
 import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,10 +31,11 @@ internal object CodingAgentInstaller {
         terminal: TerminalExecutionContext,
         command: String,
         seconds: Long,
+        onInputReady: ((OutputStream) -> Unit)? = null,
         onOutput: (String) -> Unit = {},
     ): InstallerCommandResult = InstallerShellRunner.run(
         command, seconds, terminal.linuxEnvironment, terminal.linuxRootfsPath,
-        identity = "user", onOutput = onOutput,
+        identity = "user", onInputReady = onInputReady, onOutput = onOutput,
     )
 
     suspend fun installed(terminal: TerminalExecutionContext): Map<CodingAgentBackend, String> {
@@ -82,20 +84,20 @@ internal object CodingAgentInstaller {
         }
         // DSH's current package needs Node 24.22.3 LTS or Node 26.13.1 and later.
         val dshNodeCheck = """node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number); process.exit((major===24&&(minor>22||minor===22&&patch>=3))||major>26||major===26&&(minor>13||minor===13&&patch>=1)?0:1)'"""
-        val probe = if (agent == CodingAgentBackend.DSH) "npm --version && $dshNodeCheck" else "npm --version"
+        val nodeCheck = if (agent == CodingAgentBackend.DSH) dshNodeCheck
+            else """node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number);process.exit(major>22||major===22&&(minor>19||minor===19&&patch>=0)?0:1)'"""
+        val probe = "$nodeCheck && npm --version"
         if (execute(terminal, probe, 15).exitCode == 0) return
         progress(CodingInstallProgress("正在安装 Node.js 和 npm"))
         val node = LinuxPackageProfileInstaller(context, distribution, LinuxPackageProfiles.NODE)
-        val result = node.install {
+        val result = node.install(onOutput = log) {
             progress(CodingInstallProgress("Node.js · ${it.stage.name}", it.downloadedBytes, it.totalBytes))
         }
         check(node.isReady() && execute(terminal, "npm --version", 15).exitCode == 0) {
             "安装 Node.js 和 npm 失败 · $result"
         }
-        if (agent == CodingAgentBackend.DSH) {
-            check(execute(terminal, dshNodeCheck, 15).exitCode == 0) {
-                "当前 Node.js 版本不满足 DSH 要求，请在 Linux 工具环境中选择 Debian 并重试。"
-            }
+        check(execute(terminal, nodeCheck, 15).exitCode == 0) {
+            "当前 Node.js 版本不满足 ${agent.label} 要求，请在 Linux 工具环境中选择 Debian 并重试。"
         }
     }
 
@@ -132,15 +134,16 @@ internal object CodingAgentInstaller {
                 val packages = agent.packages.joinToString(" ", transform = ::shellQuote)
                 val command = "npm install --global --prefix /usr/local --include=optional --no-audit --no-fund " +
                     "--loglevel=http --fetch-retries=1 --fetch-timeout=45000"
-                val official = execute(terminal, "$command --registry=https://registry.npmjs.org/ $packages", 300, log)
+                val official = execute(terminal, "$command --registry=https://registry.npmjs.org/ $packages", 300, onOutput = log)
                 if (official.exitCode == 0) official else {
                     log("官方 npm 源安装失败，正在尝试镜像。")
-                    execute(terminal, "$command --registry=https://registry.npmmirror.com/ $packages", 300, log)
+                    progress(CodingInstallProgress("正在从 npm 镜像下载安装 ${agent.label}"))
+                    execute(terminal, "$command --registry=https://registry.npmmirror.com/ $packages", 300, onOutput = log)
                 }
             }
             check(install.exitCode == 0) { "安装失败（退出码 ${install.exitCode}）" }
             progress(CodingInstallProgress("正在验证 ${agent.label}"))
-            val probe = execute(terminal, agent.versionCommand, 20, log)
+            val probe = execute(terminal, agent.versionCommand, 20, onOutput = log)
             check(probe.exitCode == 0) { "${agent.label} 在当前 Linux 环境启动失败（退出码 ${probe.exitCode}）" }
         }
     }
@@ -151,7 +154,7 @@ internal object CodingAgentInstaller {
         val packages = agent.packages.joinToString(" ") { shellQuote(it.substringBeforeLast('@').ifEmpty { it }) }
         val command = if (agent == CodingAgentBackend.AGY) "rm -f /usr/local/bin/agy"
         else "npm uninstall --global --prefix /usr/local $packages"
-        val result = execute(terminal, command, 120, log)
+        val result = execute(terminal, command, 120, onOutput = log)
         check(result.exitCode == 0) { "卸载失败（退出码 ${result.exitCode}）" }
     }
 }

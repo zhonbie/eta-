@@ -6,6 +6,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
@@ -479,6 +480,7 @@ internal object InstallerShellRunner {
         environment: TerminalEnvironment,
         linuxRootfsPath: String? = null,
         identity: String? = null,
+        onInputReady: ((OutputStream) -> Unit)? = null,
         onOutput: (String) -> Unit = {},
     ): InstallerCommandResult = runInterruptible(Dispatchers.IO) {
         val supervisor = ShellProcessSupervisor()
@@ -507,8 +509,9 @@ internal object InstallerShellRunner {
                 }
             }
         }
-        runCatching { process.outputStream.close() }
         try {
+            if (onInputReady == null) runCatching { process.outputStream.close() }
+            else onInputReady(process.outputStream)
             val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             if (!finished) {
                 supervisor.terminateProcessTree(process)

@@ -11,17 +11,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import io.github.mangi.eta.agent.terminal.CodingAgentAuth
 import io.github.mangi.eta.agent.terminal.CodingAgentBackend
 import io.github.mangi.eta.agent.terminal.CodingAgentInstaller
 import io.github.mangi.eta.agent.terminal.CodingAgentModels
@@ -33,6 +36,8 @@ import io.github.mangi.eta.ui.components.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.pane.CodingAgentSelection
+import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -55,23 +61,74 @@ private data class CodingAgentOperation(
     val lines: List<String> = emptyList(),
     val running: Boolean = true,
     val message: String? = null,
+    val authUrl: String? = null,
+    val deviceCode: String? = null,
+    val canSubmitCode: Boolean = false,
 )
 
 private object CodingAgentOperations {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val state = MutableStateFlow<CodingAgentOperation?>(null)
     private var job: Job? = null
+    private val loginInput = AtomicReference<OutputStream?>()
 
-    fun start(context: Context, agent: CodingAgentBackend, remove: Boolean, login: Boolean = false) {
+    fun submitCode(value: String) {
+        val code = value.trim()
+        if (!CodingAgentAuth.validCode(code)) return
+        val input = loginInput.getAndSet(null) ?: return
+        state.update { it?.copy(canSubmitCode = false) }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                input.use {
+                    it.write("$code\n".encodeToByteArray())
+                    it.flush()
+                }
+            }
+        }
+    }
+
+    fun start(context: Context, agent: CodingAgentBackend, remove: Boolean, login: Boolean = false, logout: Boolean = false) {
         if (state.value?.running == true) return
-        state.value = CodingAgentOperation(agent, when { login -> "登录"; remove -> "卸载"; else -> "安装" })
+        val title = when { login -> "登录"; logout -> "退出登录"; remove -> "卸载"; else -> "安装" }
+        state.value = CodingAgentOperation(agent, title)
         val block: suspend () -> Unit = {
             try {
-                if (login) {
+                if (login || logout) {
+                    val auth = checkNotNull(CodingAgentAuth.forBackend(agent))
                     val terminal = TerminalExecutionContext.capture(context)
-                    val result = CodingAgentInstaller.execute(terminal, "codex login --device-auth", 900, ::log)
-                    check(result.exitCode == 0) { "Codex 登录失败（退出码 ${result.exitCode}）" }
-                    state.update { it?.copy(lines = emptyList()) }
+                    check(terminal.linuxReady && terminal.linuxIdentity == "user") { "当前 PRoot 环境不可用" }
+                    state.update { it?.copy(progress = CodingInstallProgress(if (logout) "正在退出登录" else "正在启动授权")) }
+                    var expectDeviceCode = false
+                    val result = CodingAgentInstaller.execute(
+                        terminal, if (logout) checkNotNull(auth.logoutCommand) else auth.loginCommand,
+                        if (logout) 30 else 900,
+                        onInputReady = if (login && auth.requiresInput) ({ input -> loginInput.set(input) }) else null,
+                    ) { line ->
+                        if (login) {
+                            val clean = CodingAgentInstaller.cleanLine(line)
+                            val url = auth.authorizeUrl(clean)
+                            val deviceCode = clean.takeIf {
+                                expectDeviceCode && it.matches(Regex("[A-Za-z0-9-]{4,128}"))
+                            }
+                            expectDeviceCode = auth == CodingAgentAuth.CODEX && "one-time code" in clean.lowercase()
+                            state.update { current ->
+                                if (current?.running != true || current.title != title || current.agent != agent) current
+                                else current.copy(
+                                    authUrl = current.authUrl ?: url,
+                                    deviceCode = current.deviceCode ?: deviceCode,
+                                    canSubmitCode = if (current.authUrl == null && url != null) auth.requiresInput else current.canSubmitCode,
+                                )
+                            }
+                        }
+                    }
+                    check(result.exitCode == 0) {
+                        val detail = when (result.exitCode) {
+                            -1 -> "无法启动 CLI"
+                            -2 -> "操作超时"
+                            else -> "退出码 ${result.exitCode}，可在 Linux 终端查看详情"
+                        }
+                        "${agent.label} ${title}失败（$detail）"
+                    }
                 } else if (remove) {
                     CodingAgentInstaller.uninstall(context, agent, ::log)
                     if (CodingAgentSelection.current == agent.id) CodingAgentSelection.select("Eta")
@@ -81,13 +138,14 @@ private object CodingAgentOperations {
                     }, ::log)
                     CodingAgentSelection.select(agent.id)
                 }
-                finish(when { login -> "登录完成"; remove -> "已卸载"; else -> "安装完成" })
+                finish(when { login -> "登录完成"; logout -> "已退出登录"; remove -> "已卸载"; else -> "安装完成" })
             } catch (cancelled: CancellationException) {
                 finish("任务已取消")
                 throw cancelled
             } catch (error: Exception) {
                 finish(error.message ?: "任务失败")
             } finally {
+                loginInput.set(null)
                 CodingAgentSelection.invalidate()
                 scope.launch { CodingAgentSelection.refresh(context) }
             }
@@ -108,7 +166,7 @@ private object CodingAgentOperations {
     }
 
     private fun finish(message: String) {
-        state.update { it?.copy(running = false, message = message) }
+        state.update { it?.copy(running = false, message = message, authUrl = null, deviceCode = null, canSubmitCode = false) }
     }
 }
 
@@ -148,12 +206,17 @@ internal fun CodingAgentsScreen(
                         val done = Formatter.formatShortFileSize(context, progress.bytes)
                         val total = Formatter.formatShortFileSize(context, progress.total)
                         " · $done / $total"
+                    } else if (progress.bytes > 0) {
+                        " · 已下载 ${Formatter.formatShortFileSize(context, progress.bytes)}"
                     } else ""
                     BasicComponent(
                         title = "${task.title} ${task.agent.label}",
                         summary = task.message ?: progress.stage + size,
                         endActions = {
-                            if (task.running) TextButton(text = "取消", onClick = CodingAgentOperations::cancel)
+                            if (task.running) {
+                                if (progress.total <= 0) InfiniteProgressIndicator(size = 18.dp)
+                                TextButton(text = "取消", onClick = CodingAgentOperations::cancel)
+                            }
                         },
                     )
                     if (task.running && progress.total > 0) {
@@ -163,12 +226,29 @@ internal fun CodingAgentsScreen(
                             Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(MiuixTheme.colorScheme.primary))
                         }
                     }
-                    if (task.title == "登录" && task.running && task.lines.any { "auth.openai.com/codex/device" in it }) {
-                        TextButton(text = "打开 Codex 授权页面", onClick = {
+                    task.authUrl?.let { url ->
+                        TextButton(text = "打开 ${task.agent.label} 授权页面", onClick = {
                             runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://auth.openai.com/codex/device")))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             }.onFailure { Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show() }
                         })
+                    }
+                    task.deviceCode?.let { code ->
+                        SelectionContainer { Text(code, Modifier.padding(16.dp), fontFamily = FontFamily.Monospace) }
+                    }
+                    if (task.canSubmitCode) {
+                        val code = remember(task.agent, task.authUrl) { TextFieldState() }
+                        GlassTextField(
+                            state = code,
+                            label = "粘贴授权码或回调链接",
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        )
+                        TextButton(
+                            text = "提交授权码",
+                            enabled = CodingAgentAuth.validCode(code.text.toString().trim()),
+                            onClick = { CodingAgentOperations.submitCode(code.text.toString()) },
+                        )
                     }
                     if (task.lines.isNotEmpty()) SelectionContainer {
                         Text(task.lines.joinToString("\n"), Modifier.padding(16.dp), fontFamily = FontFamily.Monospace)
@@ -206,11 +286,20 @@ internal fun CodingAgentsScreen(
                             CodingAgentModels.save(agent, model.text.toString())
                             Toast.makeText(context, "模型已保存", Toast.LENGTH_SHORT).show()
                         })
-                        if (agent == CodingAgentBackend.CODEX) {
-                            TextButton(text = "设备码登录", enabled = operation?.running != true, onClick = {
-                                requestNotifications()
-                                CodingAgentOperations.start(appContext, agent, remove = false, login = true)
-                            })
+                        CodingAgentAuth.forBackend(agent)?.let { auth ->
+                            TextButton(
+                                text = if (auth.requiresInput) "浏览器登录" else "设备码登录",
+                                enabled = operation?.running != true,
+                                onClick = {
+                                    requestNotifications()
+                                    CodingAgentOperations.start(appContext, agent, remove = false, login = true)
+                                },
+                            )
+                            if (auth.logoutCommand != null) {
+                                TextButton(text = "退出登录", enabled = operation?.running != true, onClick = {
+                                    CodingAgentOperations.start(appContext, agent, remove = false, logout = true)
+                                })
+                            }
                         }
                         BasicComponent(title = "在 Linux 终端登录", summary = "打开代理自带的登录流程", onClick = {
                             val command = if (agent == CodingAgentBackend.PI) "pi" else agent.executable
