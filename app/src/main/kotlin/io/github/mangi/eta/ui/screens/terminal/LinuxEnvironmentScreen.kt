@@ -303,9 +303,9 @@ internal fun LinuxEnvironmentScreen(
                 busy = busyTarget != null,
                 message = resultMessage,
                 actionText = when {
+                    busyTarget != null -> "取消安装"
                     requiresRoot -> stringResource(R.string.capability_enhancements)
                     selectedToolsReady -> null
-                    busyTarget != null -> "取消安装"
                     selectedBaseReady -> stringResource(R.string.linux_install_base_tools)
                     else -> stringResource(R.string.linux_install_base)
                 },

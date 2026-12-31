@@ -54,6 +54,7 @@ internal object CodingAgentInstaller {
     suspend fun prepareLinux(
         context: Context,
         terminal: TerminalExecutionContext,
+        agent: CodingAgentBackend,
         progress: (CodingInstallProgress) -> Unit,
         log: (String) -> Unit,
     ) {
@@ -79,7 +80,10 @@ internal object CodingAgentInstaller {
             }
             check(terminal.linuxCommonToolsReady) { "安装 Linux 常用工具失败 · $result" }
         }
-        if (execute(terminal, "npm --version", 15).exitCode == 0) return
+        // DSH's current package needs Node 24.22.3 LTS or Node 26.13.1 and later.
+        val dshNodeCheck = """node -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number); process.exit((major===24&&(minor>22||minor===22&&patch>=3))||major>26||major===26&&(minor>13||minor===13&&patch>=1)?0:1)'"""
+        val probe = if (agent == CodingAgentBackend.DSH) "npm --version && $dshNodeCheck" else "npm --version"
+        if (execute(terminal, probe, 15).exitCode == 0) return
         progress(CodingInstallProgress("正在安装 Node.js 和 npm"))
         val node = LinuxPackageProfileInstaller(context, distribution, LinuxPackageProfiles.NODE)
         val result = node.install {
@@ -87,6 +91,11 @@ internal object CodingAgentInstaller {
         }
         check(node.isReady() && execute(terminal, "npm --version", 15).exitCode == 0) {
             "安装 Node.js 和 npm 失败 · $result"
+        }
+        if (agent == CodingAgentBackend.DSH) {
+            check(execute(terminal, dshNodeCheck, 15).exitCode == 0) {
+                "当前 Node.js 版本不满足 DSH 要求，请在 Linux 工具环境中选择 Debian 并重试。"
+            }
         }
     }
 
@@ -98,7 +107,7 @@ internal object CodingAgentInstaller {
     ) = mutex.withLock {
         withContext(Dispatchers.IO) {
             val terminal = TerminalExecutionContext.capture(context)
-            prepareLinux(context, terminal, progress, log)
+            prepareLinux(context, terminal, agent, progress, log)
             val stage = "正在下载安装 ${agent.label}"
             progress(CodingInstallProgress(stage))
             val install = if (agent == CodingAgentBackend.AGY) {

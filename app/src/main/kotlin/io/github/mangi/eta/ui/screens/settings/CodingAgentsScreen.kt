@@ -188,7 +188,7 @@ internal fun CodingAgentsScreen(
                         onClick = { if (version == null) start(agent) else CodingAgentSelection.select(agent.id) },
                         endActions = {
                             TextButton(
-                                text = if (version == null) "安装" else "更新",
+                                text = if (version == null) "安装" else "重新安装",
                                 enabled = operation?.running != true,
                                 onClick = { start(agent) },
                             )

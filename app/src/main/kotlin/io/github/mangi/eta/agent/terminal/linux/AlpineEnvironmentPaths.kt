@@ -20,7 +20,7 @@ internal object AlpineEnvironmentPaths {
     const val ANDROID_BUILD_REVISION = 1
     const val PYTHON_TOOLS_REVISION = 1
     // revision 2：Debian 规格补装 libatomic1，已就绪环境需重走安装补齐依赖。
-    const val NODE_TOOLS_REVISION = 2
+    const val NODE_TOOLS_REVISION = 3
     const val SSH_TOOLS_REVISION = 1
     const val MAGPIE_REVISION = 1
 
