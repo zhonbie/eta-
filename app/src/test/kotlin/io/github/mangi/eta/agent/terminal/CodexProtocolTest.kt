@@ -46,6 +46,29 @@ class CodexProtocolTest {
         assertEquals("new-model", fresh.getString("model"))
     }
 
+    @Test fun tokenUsageCountsOnlyTheCurrentTurnAndIgnoresDuplicateTotals() {
+        val turn = CodexTurnUsage()
+        val first = CodexTokenUsage(20, 5, 4, 2, 1)
+        val prior = CodexTokenUsage(100, 28, 12, 10, 0)
+        val next = CodexTokenUsage(30, 8, 16, 3, 0)
+        fun event(last: CodexTokenUsage, total: CodexTokenUsage) =
+            JSONObject().put("last", last.toJson()).put("total", total.toJson())
+
+        turn.update(event(first, prior + first))
+        val second = event(next, prior + first + next)
+        turn.update(second)
+        turn.update(second)
+        val stats = CodexReplyStats("recorded-model", turn.usage)
+        assertEquals(first + next, turn.usage)
+        assertEquals(stats, CodexReplyStats.parse(stats.toJson()))
+        val items = listOf(CodexItem("turn:first", "Codex", "progress", true),
+            CodexItem("turn:last", "Codex", "reply", true), CodexItem("turn:tool", "工具", "result"))
+            .withReplyStats(stats)
+        assertNull(items.first().reply)
+        assertEquals(stats, items[1].reply)
+        assertNull(items.last().reply)
+    }
+
     @Test fun channelsRequireHttpsAndNeverPutKeysIntoCommandArguments() {
         assertEquals("https://example.org/v1", CodexChannel.validateUrl("https://example.org/v1/responses/"))
         listOf("http://example.org", "https://key@example.org/v1", "https://example.org/v1?key=secret")

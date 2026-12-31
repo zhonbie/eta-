@@ -17,6 +17,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -90,6 +95,7 @@ import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.pane.rememberConversationPaneState
 import io.github.mangi.eta.ui.components.pane.CodingAgentSelection
@@ -175,7 +181,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -194,7 +199,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.ui.state.TerminalProjectTarget
@@ -753,22 +758,30 @@ fun AgentAppRoot(
             homeTitle = if (isHome && !showCodex) agentState.currentConversationTitle else null,
             homeHeader = if (showCodex) {
                 {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(codexTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Codex · ${codexChannel?.name ?: "官方登录"}",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f, fill = false).widthIn(max = 150.dp).glassSurface()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            Text(codexTitle, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (codexInstalled) Box(Modifier.size(6.dp).background(
+                                    androidx.compose.ui.graphics.Color(0xFF328257), CircleShape))
+                                Text("Codex · ${codexChannel?.name ?: "官方登录"}",
+                                    style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         val model = codexChannel?.model ?: activeCodexThread?.model.orEmpty()
                             .ifBlank { codexDefaultModel }.ifBlank { "默认模型" }
-                        TextButton(model.take(20), onClick = { pushRoute(AppRoute.CodexChannels) })
+                        Text("$model ⌄", modifier = Modifier.padding(start = 6.dp).widthIn(max = 150.dp)
+                            .glassSurface().clickable { pushRoute(AppRoute.CodexChannels) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             } else null,
             homeActions = if (showCodex) {
-                { TopBarActionButton(MiuixIcons.Symbol.Settings, "Codex 设置", { pushRoute(AppRoute.CodexDetails) }) }
+                { TopBarActionButton(MiuixIcons.Symbol.Share, "Codex 设置", { pushRoute(AppRoute.CodexDetails) }) }
             } else null,
             homeCharacter = if (isHome) agentState.homeState.roleplayChatUi() else null,
             homeModelPickerState = if (isHome) agentState.modelPickerState else null,

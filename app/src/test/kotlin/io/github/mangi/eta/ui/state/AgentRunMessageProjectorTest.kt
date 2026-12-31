@@ -105,7 +105,7 @@ class AgentRunMessageProjectorTest {
     }
 
     @Test
-    fun consecutiveRetriesMergeIntoSingleNodeAndRecoverOnResponse() {
+    fun consecutiveRetriesMergeAndRecoverOnlyAfterAssistantResponse() {
         var clock = 10_000L
         val projector = AgentRunMessageProjector(nowElapsedRealtime = { 1_000L }, nowEpochMs = { clock })
         val runId = "merge-run"
@@ -126,9 +126,12 @@ class AgentRunMessageProjectorTest {
         // 中途收到响应头但流再次断开，attempt 递增时仍合并为同一条节点。
         clock = 12_000L
         messages = projector.applyEvent(runId, AgentEvent.ProviderResponseStarted(3, 200), messages)
-        assertTrue(messages.filterIsInstance<SystemNoticeMessageUi>().single().retryInfo?.recovered == true)
+        assertFalse(messages.filterIsInstance<SystemNoticeMessageUi>().single().retryInfo?.recovered ?: true)
 
         clock = 15_000L
+        messages = projector.applyEvent(runId, AgentEvent.AssistantBlockDelta(
+            3, AgentEvent.AssistantBlockKind.THINKING, 0, 4, "想法片段",
+        ), messages)
         messages = projector.applyEvent(
             runId,
             AgentEvent.ModelRetryScheduled(3, 2, 8, 4_000, "STREAM_INCOMPLETE"),
@@ -136,14 +139,17 @@ class AgentRunMessageProjectorTest {
         )
         val merged = messages.filterIsInstance<SystemNoticeMessageUi>()
         assertEquals(1, merged.size)
+        assertTrue(messages.none { it is ThinkingMessageUi })
         assertEquals("assistant-$runId-retry-3", merged.single().id)
         assertTrue(merged.single().running)
         assertEquals(2, merged.single().retryInfo?.attempt)
         assertEquals("STREAM_INCOMPLETE", merged.single().retryInfo?.reasonCode)
         assertEquals(15_000L, merged.single().retryInfo?.scheduledAtEpochMs)
 
-        // 成功收到响应后转为静默已恢复态。
+        // 响应头只能确认连接打开，完整的模型回复才结束重试。
         messages = projector.applyEvent(runId, AgentEvent.ProviderResponseStarted(4, 200), messages)
+        assertTrue(messages.filterIsInstance<SystemNoticeMessageUi>().single().running)
+        messages = projector.applyEvent(runId, AgentEvent.AssistantReceived(4, 8, "", emptyList()), messages)
         val recovered = messages.filterIsInstance<SystemNoticeMessageUi>().single()
         assertFalse(recovered.running)
         assertTrue(recovered.retryInfo?.recovered == true)

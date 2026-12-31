@@ -165,13 +165,14 @@ internal class AgentRunMessageProjector(
             messages = messages,
             scheduledAtEpochMs = replayEpochMs ?: nowEpochMs(),
         )
-        is AgentEvent.ProviderResponseStarted -> markModelRetryRecovered(runId, messages)
+        is AgentEvent.ProviderResponseStarted -> messages
         is AgentEvent.RunFailed -> failRunningTools(
             event.reason,
             stopRunningModelRetries(runId, finalizeText(runId, finalizeThinking(runId, messages))),
         )
         is AgentEvent.AssistantReceived -> {
-            val recovered = markModelRetryRecovered(runId, messages)
+            val recovered = if (event.contentChars > 0 || event.toolNames.isNotEmpty())
+                markModelRetryRecovered(runId, messages) else messages
             if (event.reasoningContent.isBlank()) recovered else {
                 ensureCompletedThinking(runId, event.round, event.reasoningContent, recovered)
             }
@@ -336,9 +337,14 @@ internal class AgentRunMessageProjector(
         messages: List<AgentChatMessageUi>,
         scheduledAtEpochMs: Long = nowEpochMs(),
     ): List<AgentChatMessageUi> {
-        val finalized = finalizeTextRound(
-            runId, event.round, finalizeThinkingRound(runId, event.round, messages),
-        )
+        val finalized = finalizeTextRound(runId, event.round, messages.filterNot {
+            if (it !is ThinkingMessageUi || !isThinkingMessageForRound(it.id, runId, event.round)) {
+                false
+            } else {
+                thinkingStartedAt.remove(it.id)
+                true
+            }
+        })
         val previousIndex = lastRetryIndex(runId, finalized)
         val previous = finalized.getOrNull(previousIndex) as? SystemNoticeMessageUi
         val targetId = "assistant-$runId-retry-${event.round}"

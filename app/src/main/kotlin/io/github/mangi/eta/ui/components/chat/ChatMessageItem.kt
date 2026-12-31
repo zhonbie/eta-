@@ -271,6 +271,7 @@ internal fun ChatMessageItem(
     modelDisplayName: String? = null,
     // 是否为本轮最终结果消息；只有最终结果下方显示 token/费用小字。
     isFinalResult: Boolean = false,
+    showModelWithoutUsage: Boolean = false,
 ) {
     when (message) {
         is UserMessageUi -> UserMessageBubble(
@@ -299,6 +300,7 @@ internal fun ChatMessageItem(
             modelId = modelId,
             modelDisplayName = modelDisplayName,
             isFinalResult = isFinalResult,
+            showModelWithoutUsage = showModelWithoutUsage,
             modifier = modifier,
         )
         is SystemNoticeMessageUi -> when (message.code) {
@@ -905,6 +907,7 @@ private fun AgentMessageBlock(
     modelId: String? = null,
     modelDisplayName: String? = null,
     isFinalResult: Boolean = false,
+    showModelWithoutUsage: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -1010,11 +1013,11 @@ private fun AgentMessageBlock(
             }
         }
 
-        // 最终结果下方小字：模型 · 输入/输出/缓存 token · 费用估算（无 usage 不显示）。
+        // 仅在最终结果下显示该轮的模型和用量。
         if (isFinalResult && !assistantOverlay && !message.isStreaming) {
-            message.usage?.let { usage ->
+            if (message.usage != null || (showModelWithoutUsage && modelDisplayName != null)) {
                 AgentUsageCaption(
-                    usage = usage,
+                    usage = message.usage ?: TokenUsageUi(),
                     modelId = modelId,
                     modelDisplayName = modelDisplayName,
                     modifier = Modifier.padding(start = 4.dp, top = 6.dp),
@@ -1162,12 +1165,7 @@ private fun AgentUsageCaption(
         usage.inputTokens?.let { segments += "输入 ${formatTokenCount(it)}" }
         usage.outputTokens?.let { segments += "输出 ${formatTokenCount(it)}" }
         usage.cachedTokens?.takeIf { it > 0 }?.let { segments += "缓存 ${formatTokenCount(it)}" }
-        // 只有模型名、没有任何 token 段时不显示，避免一行孤零零的模型名。
-        if (segments.size <= 1 && usage.inputTokens == null &&
-            usage.outputTokens == null && (usage.cachedTokens ?: 0) <= 0
-        ) {
-            return@remember null
-        }
+        usage.reasoningTokens?.takeIf { it > 0 }?.let { segments += "思考 ${formatTokenCount(it)}" }
         estimate?.let { segments += "约 ${it.formatted()}（估算）" }
         segments.joinToString(" · ").takeIf(String::isNotBlank)
     } ?: return

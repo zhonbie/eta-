@@ -215,6 +215,7 @@ internal fun AgentChatInputBar(
     allowSubmitWhileStreaming: Boolean = true,
     leadingActions: (@Composable () -> Unit)? = null,
     streamingPlaceholderOverride: String? = null,
+    inlineComposer: Boolean = false,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -469,98 +470,101 @@ internal fun AgentChatInputBar(
                     )
                     .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 36.dp)
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.TopStart,
-                ) {
-                    // 占位文字与输入正文共用同一行高，首字输入时基线不跳动。
-                    val inputTextStyle = MiuixTheme.textStyles.body1.copy(
-                        lineHeight = 22.sp,
-                        lineHeightStyle = EditorialLineHeightStyle,
-                    )
-                    val character = LocalRoleplayChat.current
-                    if (textFieldState.text.isBlank()) {
-                        val hintColor by animateColorAsState(
-                            targetValue = when {
-                                isHoldingSpeech && holdCancelling -> StatusError
-                                isHoldingSpeech -> MiuixTheme.colorScheme.primary
-                                else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            },
-                            animationSpec = tween(durationMillis = 150),
-                            label = "input_hint_color",
-                        )
-                        Text(
-                            text = when {
-                                isHoldingSpeech && holdCancelling ->
-                                    stringResource(R.string.speech_hold_release_to_cancel)
-                                isHoldingSpeech -> stringResource(R.string.voice_release_to_send)
-                                // 角色对话的占位文字跟随角色，避免“交给 Eta”打断沉浸感。
-                                character != null && isStreaming ->
-                                    stringResource(R.string.chat_character_typing, character.characterName)
-                                character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
-                                isStreaming -> streamingPlaceholderOverride ?: stringResource(R.string.chat_eta_working)
-                                !placeholderOverride.isNullOrBlank() -> placeholderOverride
-                                hasMessages -> stringResource(R.string.chat_input_reply_hint)
-                                else -> stringResource(R.string.chat_input_hint)
-                            },
-                            style = inputTextStyle,
-                            color = hintColor,
-                        )
-                    }
-                    val textScrollState = rememberScrollState()
-                    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-                    val composerInputTransformation = rememberComposerInputTransformation(
-                        textFieldState = textFieldState,
-                        tokens = composerState.inlineTokens,
-                        armedTokenId = composerState.armedTokenId,
-                        onSyncInlineTokens = composerCallbacks.onSyncInlineTokens,
-                    )
-                    val composerOutputTransformation = rememberComposerOutputTransformation(
-                        tokens = composerState.inlineTokens,
-                        armedTokenId = composerState.armedTokenId,
-                    )
-                    BasicTextField(
-                        state = textFieldState,
+                val editor: @Composable () -> Unit = {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .composerHardwareKeyHandler(
-                                isPopupVisible = composerState.isPopupVisible,
-                                isComposing = { textFieldState.composition != null },
-                                callbacks = composerCallbacks,
+                            .defaultMinSize(minHeight = 36.dp)
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                        // 占位文字与输入正文共用同一行高，首字输入时基线不跳动。
+                        val inputTextStyle = MiuixTheme.textStyles.body1.copy(
+                            lineHeight = 22.sp,
+                            lineHeightStyle = EditorialLineHeightStyle,
+                        )
+                        val character = LocalRoleplayChat.current
+                        if (textFieldState.text.isBlank()) {
+                            val hintColor by animateColorAsState(
+                                targetValue = when {
+                                    isHoldingSpeech && holdCancelling -> StatusError
+                                    isHoldingSpeech -> MiuixTheme.colorScheme.primary
+                                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                },
+                                animationSpec = tween(durationMillis = 150),
+                                label = "input_hint_color",
                             )
-                            .drawComposerInlineTokenPills(
-                                textLayoutResultProvider = { textLayoutResult },
-                                scrollState = textScrollState,
-                                tokens = composerState.inlineTokens,
-                                armedTokenId = composerState.armedTokenId,
-                                primaryColor = MiuixTheme.colorScheme.primary,
-                                isDark = isDark,
+                            Text(
+                                text = when {
+                                    isHoldingSpeech && holdCancelling ->
+                                        stringResource(R.string.speech_hold_release_to_cancel)
+                                    isHoldingSpeech -> stringResource(R.string.voice_release_to_send)
+                                    // 角色对话的占位文字跟随角色，避免“交给 Eta”打断沉浸感。
+                                    character != null && isStreaming ->
+                                        stringResource(R.string.chat_character_typing, character.characterName)
+                                    character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
+                                    isStreaming -> streamingPlaceholderOverride ?: stringResource(R.string.chat_eta_working)
+                                    !placeholderOverride.isNullOrBlank() -> placeholderOverride
+                                    hasMessages -> stringResource(R.string.chat_input_reply_hint)
+                                    else -> stringResource(R.string.chat_input_hint)
+                                },
+                                style = inputTextStyle,
+                                color = hintColor,
+                            )
+                        }
+                        val textScrollState = rememberScrollState()
+                        var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                        val composerInputTransformation = rememberComposerInputTransformation(
+                            textFieldState = textFieldState,
+                            tokens = composerState.inlineTokens,
+                            armedTokenId = composerState.armedTokenId,
+                            onSyncInlineTokens = composerCallbacks.onSyncInlineTokens,
+                        )
+                        val composerOutputTransformation = rememberComposerOutputTransformation(
+                            tokens = composerState.inlineTokens,
+                            armedTokenId = composerState.armedTokenId,
+                        )
+                        BasicTextField(
+                            state = textFieldState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .composerHardwareKeyHandler(
+                                    isPopupVisible = composerState.isPopupVisible,
+                                    isComposing = { textFieldState.composition != null },
+                                    callbacks = composerCallbacks,
+                                )
+                                .drawComposerInlineTokenPills(
+                                    textLayoutResultProvider = { textLayoutResult },
+                                    scrollState = textScrollState,
+                                    tokens = composerState.inlineTokens,
+                                    armedTokenId = composerState.armedTokenId,
+                                    primaryColor = MiuixTheme.colorScheme.primary,
+                                    isDark = isDark,
+                                ),
+                            inputTransformation = composerInputTransformation,
+                            outputTransformation = composerOutputTransformation,
+                            scrollState = textScrollState,
+                            onTextLayout = { getResult -> textLayoutResult = getResult() },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                            textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                            lineLimits = TextFieldLineLimits.MultiLine(
+                                minHeightInLines = 1,
+                                maxHeightInLines = 6,
                             ),
-                        inputTransformation = composerInputTransformation,
-                        outputTransformation = composerOutputTransformation,
-                        scrollState = textScrollState,
-                        onTextLayout = { getResult -> textLayoutResult = getResult() },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                        textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                        lineLimits = TextFieldLineLimits.MultiLine(
-                            minHeightInLines = 1,
-                            maxHeightInLines = 6,
-                        ),
-                    )
-                    ComposerGhostArgumentHint(
-                        hint = composerState.ghostArgumentHint,
-                        leadingCommandToken = composerState.claimedCommandToken,
-                        textLayoutResult = textLayoutResult,
-                        scrollState = textScrollState,
-                        textStyle = inputTextStyle,
-                    )
-                }
+                        )
+                        ComposerGhostArgumentHint(
+                            hint = composerState.ghostArgumentHint,
+                            leadingCommandToken = composerState.claimedCommandToken,
+                            textLayoutResult = textLayoutResult,
+                            scrollState = textScrollState,
+                            textStyle = inputTextStyle,
+                        )
+                    }
 
+                }
+                if (!inlineComposer) editor()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -637,7 +641,8 @@ internal fun AgentChatInputBar(
                             }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        if (inlineComposer) Box(Modifier.weight(1f)) { editor() }
+                        else Spacer(modifier = Modifier.weight(1f))
 
                         if (showContextUsage && contextUsage.contextTokens != null) {
                             AgentContextUsageButton(
@@ -731,7 +736,7 @@ internal fun AgentChatInputBar(
                             animationSpec = tween(durationMillis = 160),
                             label = "send_button_color",
                         )
-                        Box(
+                        if (!inlineComposer || canSend || isStreaming || !recognitionEnabled) Box(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)

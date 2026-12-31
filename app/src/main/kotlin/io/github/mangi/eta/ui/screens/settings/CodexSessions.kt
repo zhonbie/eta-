@@ -6,6 +6,9 @@ import io.github.mangi.eta.agent.terminal.CodexAppServer
 import io.github.mangi.eta.agent.terminal.CodexApproval
 import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.CodexItem
+import io.github.mangi.eta.agent.terminal.CodexReplyStats
+import io.github.mangi.eta.agent.terminal.CodexTurnUsage
+import io.github.mangi.eta.agent.terminal.withReplyStats
 import io.github.mangi.eta.agent.terminal.CodexThread
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.codexObjects
@@ -32,6 +35,8 @@ internal object CodexSessions {
         val cwd: String,
         val prompt: String,
         val items: List<CodexItem> = emptyList(),
+        val turnId: String? = null,
+        val reply: CodexReplyStats? = null,
         val approval: CodexApproval? = null,
         val running: Boolean = true,
         val error: String? = null,
@@ -53,12 +58,21 @@ internal object CodexSessions {
             CodexThread.parse(server.call("thread/read", JSONObject().put("threadId", id)).getJSONObject("thread"))
         }
 
+    private fun replyPreferences(context: Context, threadId: String) =
+        context.getSharedPreferences("codex_reply_stats_$threadId", Context.MODE_PRIVATE)
+
     fun history(context: Context, id: String, cursor: String?): CodexPage<CodexItem> =
         CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
             val page = server.call("thread/turns/list", JSONObject().put("threadId", id).put("limit", 25)
                 .put("itemsView", "full").put("sortDirection", "desc").apply { cursor?.let { put("cursor", it) } })
+            val stats = replyPreferences(context, id)
             val items = page.optJSONArray("data").codexObjects().asReversed().flatMap { turn ->
-                turn.optJSONArray("items").codexObjects().mapNotNull { CodexItem.parse(it, turn.getString("id")) }
+                val turnId = turn.getString("id")
+                val reply = stats.getString(turnId, null)?.let { raw ->
+                    runCatching { CodexReplyStats.parse(JSONObject(raw)) }.getOrNull()
+                }
+                turn.optJSONArray("items").codexObjects().mapNotNull { CodexItem.parse(it, turnId) }
+                    .withReplyStats(reply)
             }
             CodexPage(items, page.string("nextCursor").ifBlank { null })
         }
@@ -85,6 +99,12 @@ internal object CodexSessions {
                     val secret = channel?.let(channels::secret)
                     CodexAppServer(terminal, channel, secret, runController).use { server ->
                         var activeThread: String? = null
+                        var activeTurn: String? = null
+                        var model = ""
+                        val usage = CodexTurnUsage()
+                        fun publishStats() {
+                            latestRun.update { it?.copy(reply = CodexReplyStats(model, usage.usage)) }
+                        }
                         server.onApproval = { approval ->
                             if (activeThread == null || runController.isCancelled) false else approve(approval)
                         }
@@ -92,6 +112,16 @@ internal object CodexSessions {
                             val params = message.optJSONObject("params")
                             if (activeThread != null && params?.string("threadId") == activeThread) {
                                 when (message.string("method")) {
+                                    "thread/tokenUsage/updated" -> if (activeTurn == null || params.string("turnId") == activeTurn) {
+                                        params.optJSONObject("tokenUsage")?.let(usage::update)
+                                        publishStats()
+                                    }
+                                    "model/rerouted" -> if (activeTurn == null || params.string("turnId") == activeTurn) {
+                                        params.string("toModel").takeIf { it.isNotBlank() }?.let {
+                                            model = it
+                                            publishStats()
+                                        }
+                                    }
                                     "item/agentMessage/delta" -> {
                                         val id = "${params.string("turnId")}:${params.string("itemId")}"
                                         val delta = server.redact(params.string("delta"))
@@ -111,12 +141,26 @@ internal object CodexSessions {
                             CodexAppServer.threadParams(cwd, defaults, thread, channel, instructions))
                         val native = CodexThread.parse(open.getJSONObject("thread"))
                         activeThread = native.id
+                        model = open.string("model").ifBlank { native.model }
                         val input = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
                         val start = server.call("turn/start", JSONObject().put("threadId", native.id).put("input", input)
                             .apply { if (defaults.effort.isNotBlank()) put("effort", defaults.effort) })
                         // Codex materializes the thread when the first input is accepted.
-                        latestRun.update { it?.copy(thread = native) }
-                        val turn = server.runTurn(native.id, start.getJSONObject("turn").getString("id"))
+                        val turnId = start.getJSONObject("turn").getString("id")
+                        activeTurn = turnId
+                        latestRun.update { it?.copy(thread = native, turnId = turnId) }
+                        publishStats()
+                        val turn = try {
+                            server.runTurn(native.id, turnId)
+                        } finally {
+                            val reply = latestRun.value?.reply
+                            if (reply != null && (reply.model.isNotBlank() || reply.usage != null)) {
+                                replyPreferences(app, native.id).edit().putString(turnId, reply.toJson().toString()).apply()
+                            }
+                        }
+                        val finalItems = turn.optJSONArray("items").codexObjects().mapNotNull { CodexItem.parse(it, turnId) }
+                        finalItems.filter { it.isReply && it.text.isNotBlank() }
+                            .forEach { record(it.copy(text = server.redact(it.text))) }
                         check(turn.string("status") == "completed") {
                             server.redact(turn.optJSONObject("error")?.string("message").orEmpty()).take(1200).ifBlank {
                                 if (turn.string("status") == "interrupted") "已停止。" else "Codex 执行失败。"

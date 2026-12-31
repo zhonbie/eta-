@@ -1,6 +1,9 @@
 package io.github.mangi.eta.ui.screens.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,6 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,9 +51,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.CodexItem
 import io.github.mangi.eta.agent.terminal.CodexThread
+import io.github.mangi.eta.agent.terminal.withReplyStats
 import io.github.mangi.eta.agent.terminal.TerminalDirectoryBrowser
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.app.rememberExecutionNotificationRequest
 import io.github.mangi.eta.ui.components.ChoiceChip
@@ -62,6 +71,17 @@ import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.model.TokenUsageUi
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Document
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.ListView
+import top.yukonga.miuix.kmp.icon.symbol.Processor
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -322,10 +342,11 @@ internal fun CodexChat(
         fill = value
         fillVersion++
     }
-    val list = rememberLazyListState()
+    val list = androidx.compose.runtime.key(id) { rememberLazyListState() }
     var cwd by rememberSaveable(id) { mutableStateOf(initialCwd) }
     var browsing by remember { mutableStateOf(false) }
     var showSandbox by remember { mutableStateOf(false) }
+    var showActions by remember { mutableStateOf(false) }
     val store = remember(context) { CodexChannels(context) }
     var defaults by remember { mutableStateOf(store.defaults()) }
     LifecycleResumeEffect(context) {
@@ -343,7 +364,7 @@ internal fun CodexChat(
                     CodexSessions.history(context, threadId, older)
             }
             loaded.first?.let { session = it }
-            val previousFirstItem = history.getOrNull((list.firstVisibleItemIndex - 1).coerceAtLeast(0))?.id
+            val previousFirstItem = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
             val previousOffset = list.firstVisibleItemScrollOffset
             history = if (older == null) loaded.second.items else (loaded.second.items + history).distinctBy { it.id }
             cursor = loaded.second.cursor
@@ -364,16 +385,19 @@ internal fun CodexChat(
         }
     }
 
-    LaunchedEffect(installed, active?.thread?.id, active?.running, revision) {
+    LaunchedEffect(id, installed, active?.thread?.id, active?.running, revision) {
         active?.thread?.let { restoredId = it.id; session = it }
         val threadId = restoredId
         if (installed && threadId != null && active?.running != true) load(threadId)
     }
     val native = active?.thread ?: session
     val sessionCwd = native?.cwd ?: cwd
-    val live = active?.takeIf { it.running || (history.isEmpty() && (it.error != null || loading)) }
+    val live = active?.takeIf { candidate ->
+        candidate.turnId?.let { turn -> history.none { it.id.startsWith("$turn:") } } ?: true
+    }
     val messages = if (live == null) history else
-        (history + CodexItem("live-prompt", "你", live.prompt, true) + live.items).distinctBy { it.id }
+        (history + CodexItem("live-prompt", "你", live.prompt, true) +
+            live.items.withReplyStats(live.reply.takeUnless { live.running })).distinctBy { it.id }
     val working = active?.running == true
     val busy = run?.running == true || loading || archiving
     val title = native?.title ?: "新对话"
@@ -399,7 +423,14 @@ internal fun CodexChat(
         }
     }
 
-    Column(Modifier.fillMaxSize().horizontalCutoutPadding().padding(top = topInset).navigationBarsPadding()
+    val colors = MiuixTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val gradient = if (dark) listOf(Color(0xFF202C46), colors.surface, Color(0xFF262338))
+        else listOf(Color(0xFFDAE5FB), Color(0xFFF6F8FE), Color(0xFFF1EDF8))
+    val customBackground = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    Column(Modifier.fillMaxSize()
+        .then(if (customBackground) Modifier else Modifier.background(Brush.verticalGradient(gradient)))
+        .horizontalCutoutPadding().padding(top = topInset).navigationBarsPadding()
         .then(if (drawerOpen) Modifier else Modifier.imePadding()), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (messages.isEmpty() && !loading && error == null && active?.error == null) {
@@ -455,14 +486,6 @@ internal fun CodexChat(
                 if (threadId != null) changeArchive(threadId, false)
             })
         } else if (installed) {
-            if (native != null) {
-                Row(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(sessionCwd, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MiuixTheme.colorScheme.onSurfaceSecondary)
-                    TextButton("归档", enabled = !busy, onClick = { changeArchive(native.id, true) })
-                }
-            }
             AgentChatInputBar(
                 conversationKey = id, input = "", isCompacting = false, contextUsage = AgentContextUsageUi(null, null),
                 showContextUsage = false, hasMessages = messages.isNotEmpty(), isStreaming = working,
@@ -484,13 +507,30 @@ internal fun CodexChat(
                 streamingPlaceholderOverride = "Codex 正在运行…",
                 submitEnabled = !busy && (native != null || restoredId == null) && sessionCwd.isNotBlank(),
                 allowSubmitWhileStreaming = false,
+                inlineComposer = true,
                 leadingActions = {
-                    TextButton(if (native == null) "项目目录" else "设置", enabled = !busy, onClick = {
-                        if (native == null) browsing = true else onOpenSettings()
-                    })
+                    IconButton(onClick = { showActions = true }) {
+                        Box(Modifier.size(34.dp).background(colors.surfaceContainerHigh, CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Add), "会话操作",
+                                Modifier.size(22.dp), tint = colors.onSurface)
+                        }
+                    }
                 },
                 modifier = Modifier.widthIn(max = 760.dp).padding(horizontal = 12.dp, vertical = 6.dp),
             )
+        }
+    }
+    if (showActions) {
+        GlassDialog(show = true, backdrop = currentGlassOverlayBackdrop(), title = "会话操作",
+            onDismissRequest = { showActions = false }) {
+            if (native == null) ArrowPreference(title = "项目目录", summary = sessionCwd, enabled = !busy,
+                onClick = { showActions = false; browsing = true })
+            ArrowPreference(title = "权限", summary = if (defaults.sandbox == "read-only") "只读" else "项目目录可写",
+                enabled = !busy, onClick = { showActions = false; showSandbox = true })
+            ArrowPreference(title = "设置", onClick = { showActions = false; onOpenSettings() })
+            if (native != null) ArrowPreference(title = "归档", enabled = !busy,
+                onClick = { showActions = false; changeArchive(native.id, true) })
         }
     }
     if (browsing) {
@@ -536,40 +576,66 @@ private fun CodexChatWelcome(
     onHistory: () -> Unit,
     onPrompt: (String) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        CodingAgentIcon(large = true)
-        Text("Codex", style = MiuixTheme.textStyles.title2)
-        Text("OpenAI 的编程 Agent", color = MiuixTheme.colorScheme.onSurfaceSecondary)
+    val colors = MiuixTheme.colorScheme
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        CodingAgentIcon()
+        Text("Codex", Modifier.padding(top = 6.dp), style = MiuixTheme.textStyles.title2)
+        Text("OpenAI 的编程 Agent", color = colors.onSurfaceSecondary)
         if (!installed) {
             TextButton("前往 Codex 设置", onClick = onOpenSettings)
         } else {
-            FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ChoiceChip("Codex ▾", false, onOpenSettings)
-                ChoiceChip(if (sandbox == "read-only") "只读 ▾" else "项目目录可写 ▾", false, onSandbox, enabled = enabled)
-                ChoiceChip("${cwd.trimEnd('/').substringAfterLast('/').ifBlank { "/" }} ▾", false, onBrowse, enabled = enabled)
+            FlowRow(Modifier.padding(top = 4.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CodexWelcomeAction("Codex", { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Processor), null, Modifier.size(16.dp)) },
+                    enabled, onOpenSettings)
+                CodexWelcomeAction(if (sandbox == "read-only") "只读" else "项目目录可写",
+                    { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info), null, Modifier.size(16.dp)) }, enabled, onSandbox)
+                CodexWelcomeAction(cwd.trimEnd('/').substringAfterLast('/').ifBlank { "/" },
+                    { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Folder), null, Modifier.size(16.dp)) }, enabled, onBrowse)
             }
             val prompts = listOf(
                 Triple("讲讲这个项目", "结构、入口和运行", "帮我梳理这个项目的目录结构、主要入口和运行方式。"),
-                Triple("找个 bug 修掉", "定位、修复和验证", "检查这个项目，找到一个能验证的 bug，修复它并运行相关验证。"),
-                Triple("补几个测试", "覆盖缺少测试的路径", "检查项目的测试覆盖，给最需要的行为补充测试。"),
+                Triple("找个 bug 修掉", "复现、修好再验证", "检查这个项目，找到一个能验证的 bug，修复它并运行相关验证。"),
+                Triple("补几个测试", "挑最缺测试的地方", "检查项目的测试覆盖，给最需要的行为补充测试。"),
                 Triple("看看最近的改动", "提交和本地修改", "查看最近的提交和本地改动，概括改动及需要复查的地方。"),
             )
-            prompts.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { (title, detail, prompt) ->
-                        GlassCard(Modifier.weight(1f).clickable(enabled = enabled, onClick = { onPrompt(prompt) })) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(title, style = MiuixTheme.textStyles.body1)
-                                Text(detail, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceSecondary)
+            val icons = listOf(MiuixIcons.Symbol.Folder, MiuixIcons.Symbol.Document, MiuixIcons.Symbol.ListView, MiuixIcons.Symbol.Share)
+            val accents = listOf(Color(0xFF367457), Color(0xFF9A732F), Color(0xFF735E98), Color(0xFF387B98))
+            repeat(2) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    repeat(2) { column ->
+                        val index = row * 2 + column
+                        val (title, detail, prompt) = prompts[index]
+                        Row(Modifier.weight(1f).heightIn(min = 62.dp)
+                            .background(colors.onSurface.copy(alpha = 0.055f), RoundedCornerShape(20.dp))
+                            .clickable(enabled = enabled, onClick = { onPrompt(prompt) })
+                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(33.dp).background(accents[index].copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center) {
+                                Icon(rememberSymbolPainter(icons[index]), null, Modifier.size(20.dp), tint = accents[index])
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(title, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(detail, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceSecondary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
             }
-            TextButton("打开历史会话", onClick = onHistory)
+            ArrowPreference(title = "打开历史会话", onClick = onHistory,
+                startAction = { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info), null, Modifier.size(19.dp)) })
         }
+    }
+}
+
+@Composable
+private fun CodexWelcomeAction(label: String, icon: @Composable () -> Unit, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.clickable(enabled = enabled, onClick = onClick).padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon()
+        Text("$label ⌄", style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -578,9 +644,15 @@ private fun CodexMessage(entry: CodexItem, running: Boolean, onSuggestion: (Stri
     var open by remember(entry.id) { mutableStateOf(false) }
     if (entry.isMessage) {
         val message = if (entry.title == "你") UserMessageUi(entry.id, entry.text)
-        else AgentMessageUi(entry.id, entry.text, isStreaming = running)
+        else AgentMessageUi(entry.id, entry.text, isStreaming = running, usage = entry.reply?.usage?.let {
+            TokenUsageUi(inputTokens = it.input, outputTokens = it.output, cachedTokens = it.cached,
+                reasoningTokens = it.reasoning, cacheWriteTokens = it.cacheWrite)
+        })
         ChatMessageItem(message, onSuggestion, onRunTraceClick = {}, onOpenBrowser = {},
-            showBrowserShortcut = false, messageActionsEnabled = false)
+            showBrowserShortcut = false, messageActionsEnabled = false,
+            isFinalResult = entry.reply != null,
+            showModelWithoutUsage = true,
+            modelDisplayName = entry.reply?.model?.takeIf { it.isNotBlank() })
     } else {
         CodingCard {
             ArrowPreference(title = entry.title, summary = entry.text.lineSequence().firstOrNull()?.take(140), onClick = { open = !open })

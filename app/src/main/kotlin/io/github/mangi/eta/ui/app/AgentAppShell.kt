@@ -84,6 +84,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.NewMessage
+import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
 import top.yukonga.miuix.kmp.icon.symbol.VolumeOff
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
@@ -324,6 +325,7 @@ private fun AgentTopBar(
             onOpenBrowser = onOpenBrowser,
             onEditCurrentProject = onEditCurrentProject,
             actions = homeActions,
+            compactNavigation = homeHeader != null,
         ) { topBarBackdrop ->
             if (homeHeader != null) homeHeader()
             else if (homeModelPickerState != null) AgentTopBarChatHeader(
@@ -361,6 +363,7 @@ private fun HomeTopBar(
     onOpenBrowser: () -> Unit,
     onEditCurrentProject: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
+    compactNavigation: Boolean = false,
     centerContent: @Composable (Backdrop?) -> Unit,
 ) {
     // 有背景图时顶栏带只留薄色，背景图透出；无图保持原实色带。
@@ -428,7 +431,7 @@ private fun HomeTopBar(
             ) {
                 Box {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Sidebar),
+                        painter = rememberSymbolPainter(if (compactNavigation) MiuixIcons.Symbol.ListView else MiuixIcons.Symbol.Sidebar),
                         modifier = Modifier.size(28.dp),
                         tint = sidebarIconTint,
                         contentDescription = stringResource(R.string.action_conversation_history),
