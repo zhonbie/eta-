@@ -5,6 +5,9 @@ import io.github.mangi.eta.agent.auth.CodexOAuthFixture
 import io.github.mangi.eta.agent.auth.ProviderAuthException
 import io.github.mangi.eta.agent.auth.ProviderCredentialBinding
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.data.model.CustomHeader
+import io.github.mangi.eta.data.model.CustomProviderSetting
+import io.github.mangi.eta.data.model.OpenAiEndpointMode
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
 import io.github.mangi.eta.data.model.ProviderAuthModes
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -123,6 +126,37 @@ class RemoteModelCatalogHttpTest {
         }
     }
 
+    @Test
+    fun responsesGatewayReadsBothCatalogFormatsAtTheConfiguredEndpoint() = runBlocking {
+        val catalogs = listOf(
+            """{"data":[{"id":"gateway-model"}]}""",
+            """{"models":[{"slug":"gateway-model","visibility":"list"},{"slug":"hidden","visibility":"hide"}]}""",
+        )
+        for (body in catalogs) {
+            withServer(listOf(200 to body), path = "/catalog") { url, seen ->
+                val provider = CustomProviderSetting(
+                    id = "gateway",
+                    name = "Responses gateway",
+                    baseUrl = url.removeSuffix("/catalog") + "/v1",
+                    apiKey = "gateway-key",
+                    endpointMode = OpenAiEndpointMode.RESPONSES,
+                    modelCatalogUrl = url + "?format=json",
+                    customHeaders = listOf(CustomHeader("X-Gateway-Route", "fixture")),
+                )
+                val credentials = FixtureCredentials(provider.id, provider.authMode)
+                val result = RemoteModelFetcher.fetchCatalog(provider, OkHttpClient(), credentials).getOrThrow()
+
+                assertEquals("gateway-model", result.models.single().modelId)
+                assertEquals("Bearer gateway-key", seen.single().authorization)
+                assertEquals("fixture", seen.single().gatewayRoute)
+                assertEquals("/catalog?format=json", seen.single().target)
+                assertEquals(null, result.accountBinding)
+                assertTrue(result.matches(provider))
+                assertFalse(result.matches(provider.copy(modelCatalogUrl = "")))
+            }
+        }
+    }
+
     private class FixtureCredentials(providerId: String, authMode: String) : RemoteModelFetcher.Credentials {
         val binding = ProviderCredentialBinding(providerId, authMode, 7)
         @Volatile var current = true
@@ -140,16 +174,19 @@ class RemoteModelCatalogHttpTest {
     private data class SeenRequest(
         val authorization: String?, val tokenAuth: String?, val accept: String?, val accountId: String?, val originator: String?,
         val clientVersion: String?,
+        val gatewayRoute: String?,
+        val target: String?,
     )
 
     private suspend fun withServer(
         responses: List<Pair<Int, String>>,
+        path: String = "/models",
         block: suspend (String, List<SeenRequest>) -> Unit,
     ) {
         val seen = Collections.synchronizedList(mutableListOf<SeenRequest>())
         val calls = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/models") { exchange ->
+        server.createContext(path) { exchange ->
             seen += SeenRequest(
                 exchange.requestHeaders.getFirst("Authorization"),
                 exchange.requestHeaders.getFirst("X-XAI-Token-Auth"),
@@ -157,6 +194,8 @@ class RemoteModelCatalogHttpTest {
                 exchange.requestHeaders.getFirst("ChatGPT-Account-Id"),
                 exchange.requestHeaders.getFirst("originator"),
                 exchange.requestHeaders.getFirst("x-grok-client-version"),
+                exchange.requestHeaders.getFirst("X-Gateway-Route"),
+                exchange.requestURI.toString(),
             )
             val (status, body) = responses[calls.getAndIncrement().coerceAtMost(responses.lastIndex)]
             val bytes = body.toByteArray(Charsets.UTF_8)
@@ -167,7 +206,7 @@ class RemoteModelCatalogHttpTest {
         }
         server.start()
         try {
-            block("http://127.0.0.1:${server.address.port}/models", seen)
+            block("http://127.0.0.1:${server.address.port}$path", seen)
         } finally {
             server.stop(0)
         }

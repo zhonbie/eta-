@@ -434,6 +434,11 @@ internal fun ModelProviderListScreen(
                             onClick = { onNavigate(AppRoute.ModelProviderNew(NewProviderType.Custom)) },
                         )
                         ArrowPreference(
+                            title = stringResource(R.string.provider_i18n_add_codex_responses),
+                            summary = stringResource(R.string.provider_i18n_add_codex_responses_summary),
+                            onClick = { onNavigate(AppRoute.ModelProviderNew(NewProviderType.CodexResponses)) },
+                        )
+                        ArrowPreference(
                             title = stringResource(R.string.catalog_i18n_title),
                             summary = stringResource(R.string.catalog_i18n_entry_summary),
                             startAction = {

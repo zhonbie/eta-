@@ -39,6 +39,30 @@ class ProviderUrlsTest {
     }
 
     @Test
+    fun customModelCatalogCanChangeThePathAndQueryOnTheSameOrigin() {
+        val baseUrl = "https://gateway.example/v1"
+        assertEquals(
+            "https://gateway.example/catalog?format=codex",
+            ProviderUrls.openAiModelsUrl(baseUrl, " https://gateway.example/catalog?format=codex "),
+        )
+    }
+
+    @Test
+    fun customModelCatalogCannotSendGatewayCredentialsToAnotherOrigin() {
+        val baseUrl = "https://gateway.example/v1"
+        for (url in listOf(
+            "https://other.example/catalog",
+            "http://gateway.example/catalog",
+            "https://gateway.example:8443/catalog",
+            "https://user:password@gateway.example/catalog",
+        )) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                ProviderUrls.openAiModelsUrl(baseUrl, url)
+            }
+        }
+    }
+
+    @Test
     fun anthropicUrlsAvoidDuplicatingTrailingV1Segment() {
         assertEquals(
             "https://api.anthropic.com/v1/messages",

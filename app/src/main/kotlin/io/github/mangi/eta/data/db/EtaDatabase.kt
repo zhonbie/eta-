@@ -33,7 +33,7 @@ import androidx.room.migration.Migration
         MindSuppressionTombstoneEntity::class,
         MindProactiveDispatchEntity::class,
     ],
-    version = 39,
+    version = 40,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -93,6 +93,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_36_37,
                         MIGRATION_37_38,
                         MIGRATION_38_39,
+                        MIGRATION_39_40,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -323,6 +324,10 @@ internal abstract class EtaDatabase : RoomDatabase() {
             )
             createTextChunkCleanup(database)
             createSubagentCleanup(database)
+        }
+
+        internal val MIGRATION_39_40 = Migration(39, 40) { database ->
+            database.execSQL("ALTER TABLE model_providers ADD COLUMN model_catalog_url TEXT NOT NULL DEFAULT ''")
         }
 
         internal val MIGRATION_38_39 = Migration(38, 39) { database ->

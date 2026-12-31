@@ -27,8 +27,22 @@ internal object ProviderUrls {
     fun openAiResponsesUrl(baseUrl: String): String =
         appendPath(baseUrl, "responses")
 
-    fun openAiModelsUrl(baseUrl: String): String =
-        appendPath(baseUrl, "models")
+    fun openAiModelsUrl(baseUrl: String, catalogUrl: String = ""): String {
+        if (catalogUrl.isBlank()) return appendPath(baseUrl, "models")
+        val base = normalizeBaseUrl(baseUrl).toHttpUrlOrNull()
+        val catalog = catalogUrl.trim().toHttpUrlOrNull()
+        require(
+            base != null && catalog != null &&
+                catalog.scheme == base.scheme && catalog.host == base.host && catalog.port == base.port &&
+                catalog.username.isEmpty() && catalog.password.isEmpty() && catalog.fragment == null,
+        ) {
+            AppStrings.get(
+                R.string.provider_i18n_model_catalog_url_invalid,
+                "模型目录地址必须和 Base URL 使用相同的协议、主机和端口，且不能包含登录凭据或片段。",
+            )
+        }
+        return catalog.toString()
+    }
 
     fun openAiImagesGenerationsUrl(baseUrl: String): String =
         appendPath(baseUrl, "images/generations")

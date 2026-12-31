@@ -53,6 +53,8 @@ internal data class ProviderEntity(
     val vertexProject: String = "",
     @ColumnInfo(name = "vertex_location", defaultValue = "'global'")
     val vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
+    @ColumnInfo(name = "model_catalog_url", defaultValue = "''")
+    val modelCatalogUrl: String = "",
 )
 
 @Serializable
@@ -120,6 +122,7 @@ internal fun ProviderSetting.toEntity(): ProviderEntity =
         type = storageType,
         name = name,
         baseUrl = baseUrl,
+        modelCatalogUrl = modelCatalogUrl,
         apiKey = apiKey.takeIf { authMode == ProviderAuthModes.API_KEY }.orEmpty(),
         authMode = authMode,
         isEnabled = isEnabled,
@@ -216,6 +219,7 @@ internal fun ProviderWithModels.toDomain(): ProviderSetting {
             customBody = ProviderJson.decodeBody(provider.customBodyJson),
             createdAt = provider.createdAt,
             endpointMode = provider.endpointMode.ifBlank { OpenAiEndpointMode.CHAT_COMPLETIONS },
+            modelCatalogUrl = provider.modelCatalogUrl,
             hostedWebSearchEnabled = provider.hostedWebSearchEnabled,
         )
 
@@ -235,6 +239,7 @@ internal fun ProviderWithModels.toDomain(): ProviderSetting {
             customBody = ProviderJson.decodeBody(provider.customBodyJson),
             createdAt = provider.createdAt,
             endpointMode = provider.endpointMode.ifBlank { OpenAiEndpointMode.CHAT_COMPLETIONS },
+            modelCatalogUrl = provider.modelCatalogUrl,
             hostedWebSearchEnabled = provider.hostedWebSearchEnabled,
         )
     }

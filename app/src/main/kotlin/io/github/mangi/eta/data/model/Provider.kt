@@ -61,6 +61,8 @@ sealed interface ProviderSetting {
     val id: String
     val name: String
     val baseUrl: String
+    val modelCatalogUrl: String
+        get() = ""
     val sourceType: String
     val apiKey: String
     val authMode: String
@@ -95,6 +97,7 @@ data class OpenAiCompatibleProviderSetting(
     val endpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
     override val hostedWebSearchEnabled: Boolean = false,
     override val authMode: String = ProviderAuthModes.API_KEY,
+    override val modelCatalogUrl: String = "",
 ) : ProviderSetting
 
 @Serializable
@@ -173,6 +176,7 @@ data class CustomProviderSetting(
     val endpointMode: String = OpenAiEndpointMode.CHAT_COMPLETIONS,
     override val hostedWebSearchEnabled: Boolean = false,
     override val authMode: String = ProviderAuthModes.API_KEY,
+    override val modelCatalogUrl: String = "",
 ) : ProviderSetting
 
 internal val ProviderSetting.runtimeProviderType: String

@@ -28,6 +28,7 @@ class ProviderComponentsTest {
             name = "临时提供商",
             baseUrl = "https://api.example.com/v1",
             apiKey = "temporary-key",
+            modelCatalogUrl = "https://api.example.com/catalog",
             systemPrompt = "临时提示词",
             isEnabled = false,
             protocol = ApiProtocol.OPENAI_RESPONSES,
@@ -40,7 +41,7 @@ class ProviderComponentsTest {
             SaverScope { true }.save(draft)
         }
 
-        assertEquals(draft, ProviderConfigDraftSaver.restore(requireNotNull(saved)))
+        assertEquals(draft.copy(apiKey = ""), ProviderConfigDraftSaver.restore(requireNotNull(saved)))
     }
 
     @Test

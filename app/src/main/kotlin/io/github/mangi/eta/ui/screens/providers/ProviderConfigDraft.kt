@@ -38,6 +38,7 @@ internal data class ProviderConfigDraft(
     val anthropicVersion: String,
     val headers: List<ProviderHeaderDraft> = emptyList(),
     val customBodyJson: String = "",
+    val modelCatalogUrl: String = "",
     val authMode: String = ProviderAuthModes.API_KEY,
     val vertexProject: String = "",
     val vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
@@ -50,6 +51,7 @@ internal data class ProviderConfigDraft(
                 customBodyJson = CustomBodyFilter.formatJsonObject(provider.customBody),
                 name = provider.name,
                 baseUrl = profile?.baseUrl ?: provider.baseUrl,
+                modelCatalogUrl = provider.modelCatalogUrl,
                 apiKey = provider.apiKey,
                 authMode = provider.authMode,
                 systemPrompt = provider.systemPrompt.orEmpty(),
@@ -74,6 +76,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
             "customBodyJson" to draft.customBodyJson,
             "name" to draft.name,
             "baseUrl" to draft.baseUrl,
+            "modelCatalogUrl" to draft.modelCatalogUrl,
             // API Key 不进 savedState，避免明文落盘；恢复后由详情页从供应商数据补回。
             "authMode" to draft.authMode,
             "systemPrompt" to draft.systemPrompt,
@@ -96,6 +99,7 @@ internal val ProviderConfigDraftSaver = mapSaver(
             customBodyJson = state["customBodyJson"] as? String ?: "",
             name = state["name"] as? String ?: "",
             baseUrl = state["baseUrl"] as? String ?: "",
+            modelCatalogUrl = state["modelCatalogUrl"] as? String ?: "",
             apiKey = state["apiKey"] as? String ?: "",
             authMode = state["authMode"] as? String ?: ProviderAuthModes.API_KEY,
             systemPrompt = state["systemPrompt"] as? String ?: "",
@@ -127,6 +131,7 @@ internal fun buildUpdatedProvider(
     authMode: String = source.authMode,
     vertexProject: String = "",
     vertexLocation: String = GeminiProviderSetting.DEFAULT_VERTEX_LOCATION,
+    modelCatalogUrl: String = source.modelCatalogUrl,
 ): ProviderSetting {
     val trimmedName = name.trim()
     val trimmedUrl = baseUrl.trim()
@@ -239,6 +244,7 @@ internal fun buildUpdatedProvider(
                 customBody = customBody,
                 createdAt = source.createdAt,
                 endpointMode = protocol.openAiEndpointMode,
+                modelCatalogUrl = modelCatalogUrl.trim(),
                 hostedWebSearchEnabled = effectiveWebSearch,
                 authMode = authMode,
             )
@@ -258,6 +264,7 @@ internal fun buildUpdatedProvider(
                 customBody = customBody,
                 createdAt = source.createdAt,
                 endpointMode = protocol.openAiEndpointMode,
+                modelCatalogUrl = modelCatalogUrl.trim(),
                 hostedWebSearchEnabled = effectiveWebSearch,
                 authMode = authMode,
             )
@@ -285,6 +292,7 @@ internal fun ProviderConfigDraft.toProvider(source: ProviderSetting): ProviderSe
         authMode = authMode,
         vertexProject = vertexProject,
         vertexLocation = vertexLocation,
+        modelCatalogUrl = modelCatalogUrl,
     )
 }
 
@@ -356,6 +364,15 @@ internal fun validateProviderDraft(context: android.content.Context, draft: Prov
             ProviderUrls.validateVertexChatEndpoint(draft.baseUrl, draft.vertexProject, draft.vertexLocation)
         } catch (failure: IllegalArgumentException) {
             return failure.message ?: context.getString(R.string.provider_i18n_vertex_config_invalid)
+        }
+    }
+    if (draft.authMode == ProviderAuthModes.API_KEY &&
+        (draft.protocol == ApiProtocol.OPENAI_RESPONSES || draft.protocol == ApiProtocol.OPENAI_CHAT_COMPLETIONS)
+    ) {
+        try {
+            ProviderUrls.openAiModelsUrl(draft.baseUrl, draft.modelCatalogUrl)
+        } catch (_: IllegalArgumentException) {
+            return context.getString(R.string.provider_i18n_model_catalog_url_invalid)
         }
     }
     return CustomHeaderFilter.validationError(draft.headers.map { it.header })

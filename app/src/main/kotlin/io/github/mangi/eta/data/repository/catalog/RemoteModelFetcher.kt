@@ -14,6 +14,7 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
+import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ModelSource
@@ -22,6 +23,7 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.OfficialModelCatalog
 import io.github.mangi.eta.data.provider.ProviderConnectionProfile
+import io.github.mangi.eta.data.provider.effectiveProtocol
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -161,7 +163,19 @@ internal object RemoteModelFetcher {
     }
 
     internal fun parseOpenAiModels(body: String): List<Model> =
-        modelArray(body, "data").map { element ->
+        parseOpenAiModelEntries(modelArray(body, "data"))
+
+    private fun parseResponsesCatalog(body: String): List<Model> {
+        val root = modelObject(body)
+        return if ("models" in root && "data" !in root) {
+            CodexModelCatalog.parse(modelArray(root, "models"))
+        } else {
+            parseOpenAiModelEntries(modelArray(root, "data"))
+        }
+    }
+
+    private fun parseOpenAiModelEntries(entries: JsonArray): List<Model> =
+        entries.map { element ->
             element.jsonObjectOrNull()?.toModel(defaultOwnedBy = null)
                 ?: error(
                     AppStrings.get(
@@ -191,7 +205,19 @@ internal object RemoteModelFetcher {
                 )
         }
 
-    private fun modelArray(body: String, field: String): JsonArray {
+    private fun modelArray(body: String, field: String): JsonArray =
+        modelArray(modelObject(body), field)
+
+    private fun modelArray(root: JsonObject, field: String): JsonArray =
+        root[field]?.jsonArrayOrNull() ?: error(
+            AppStrings.get(
+                R.string.repo_err_provider_catalog_missing_list,
+                "服务商模型目录缺少 %1\$s 列表",
+                field,
+            ),
+        )
+
+    private fun modelObject(body: String): JsonObject {
         val root = try {
             json.parseToJsonElement(body).jsonObjectOrNull()
         } catch (_: SerializationException) {
@@ -214,13 +240,7 @@ internal object RemoteModelFetcher {
                 "服务商返回了模型目录错误",
             )
         }
-        return root[field]?.jsonArrayOrNull() ?: error(
-            AppStrings.get(
-                R.string.repo_err_provider_catalog_missing_list,
-                "服务商模型目录缺少 %1\$s 列表",
-                field,
-            ),
-        )
+        return root
     }
 
     private fun fetchOpenAiCompatible(
@@ -233,7 +253,7 @@ internal object RemoteModelFetcher {
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
         val baseUrl = baseUrlOverride ?: profile?.baseUrl ?: provider.baseUrl
         val request = Request.Builder()
-            .url(profile?.modelsUrl ?: ProviderUrls.openAiModelsUrl(baseUrl))
+            .url(profile?.modelsUrl ?: ProviderUrls.openAiModelsUrl(baseUrl, provider.modelCatalogUrl))
             .headers(
                 okhttp3.Headers.Builder()
                     .add("Accept", "application/json")
@@ -255,7 +275,14 @@ internal object RemoteModelFetcher {
             ProviderConnectionProfile.XAI_GROK -> parseGrokModels(body) { count ->
                 AndroidAgentLogger.info("Provider catalog skipped unsupported protocols: count=$count")
             }
-            else -> OfficialModelCatalog.enrich(provider, parseOpenAiModels(body))
+            else -> {
+                val models = if (provider.effectiveProtocol() == ApiProtocol.OPENAI_RESPONSES) {
+                    parseResponsesCatalog(body)
+                } else {
+                    parseOpenAiModels(body)
+                }
+                OfficialModelCatalog.enrich(provider, models)
+            }
         }
     }
 

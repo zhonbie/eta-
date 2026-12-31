@@ -113,6 +113,12 @@ internal fun ModelProviderDetailScreen(
                 name = "",
                 baseUrl = "",
             )
+            NewProviderType.CodexResponses -> CustomProviderSetting(
+                id = "",
+                name = "",
+                baseUrl = "",
+                endpointMode = OpenAiEndpointMode.RESPONSES,
+            )
             NewProviderType.OpenAiCompatible -> CustomProviderSetting(
                 id = "",
                 name = "",

@@ -53,6 +53,9 @@ internal fun ProviderConnectionFields(
 ) {
     val nameState = rememberDraftTextFieldState(draft.name) { onDraftChange(draft.copy(name = it)) }
     val baseUrlState = rememberDraftTextFieldState(draft.baseUrl) { onDraftChange(draft.copy(baseUrl = it)) }
+    val modelCatalogUrlState = rememberDraftTextFieldState(draft.modelCatalogUrl) {
+        onDraftChange(draft.copy(modelCatalogUrl = it))
+    }
     val apiKeyState = rememberDraftTextFieldState(draft.apiKey) { onDraftChange(draft.copy(apiKey = it)) }
     val vertexProjectState = rememberDraftTextFieldState(draft.vertexProject) { onDraftChange(draft.copy(vertexProject = it)) }
     val vertexLocationState = rememberDraftTextFieldState(draft.vertexLocation) { onDraftChange(draft.copy(vertexLocation = it)) }
@@ -154,6 +157,16 @@ internal fun ProviderConnectionFields(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+            if (draft.protocol == ApiProtocol.OPENAI_RESPONSES || draft.protocol == ApiProtocol.OPENAI_CHAT_COMPLETIONS) {
+                TextField(
+                    state = modelCatalogUrlState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    label = stringResource(R.string.provider_i18n_model_catalog_url),
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             SecureTextField(
                 state = apiKeyState,
                 label = "API Key",

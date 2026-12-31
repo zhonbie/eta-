@@ -66,6 +66,7 @@ class AppRouteSerializationTest {
             AppRoute.ModelProviderNew(NewProviderType.OpenAiCompatible),
             AppRoute.ModelProviderNew(NewProviderType.Anthropic),
             AppRoute.ModelProviderNew(NewProviderType.Gemini),
+            AppRoute.ModelProviderNew(NewProviderType.CodexResponses),
             AppRoute.ModelEditor("provider"),
             AppRoute.ModelEditor("provider", "model-1"),
         )
