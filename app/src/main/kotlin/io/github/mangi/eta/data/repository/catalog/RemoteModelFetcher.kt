@@ -51,9 +51,12 @@ internal object RemoteModelFetcher {
     suspend fun fetch(provider: ProviderSetting): Result<List<Model>> =
         fetchCatalog(provider).map(RemoteModelCatalog::models)
 
-    suspend fun fetchCatalog(provider: ProviderSetting): Result<RemoteModelCatalog> =
+    suspend fun fetchCatalog(
+        provider: ProviderSetting,
+        client: OkHttpClient = AgentHttpClient.client,
+    ): Result<RemoteModelCatalog> =
         withTimeoutOrNull(FETCH_CATALOG_TIMEOUT_MS) {
-            fetchCatalog(provider, AgentHttpClient.client, StoredCredentials)
+            fetchCatalog(provider, client, StoredCredentials)
         } ?: Result.failure(
             IllegalStateException("拉取模型超时，请检查网络或服务商地址后重试"),
         )

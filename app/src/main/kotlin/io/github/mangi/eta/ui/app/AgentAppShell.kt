@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -122,7 +123,8 @@ internal fun AgentAppShell(
     onProjectEdit: (String) -> Unit = {},
     onProjectDelete: (String) -> Unit = {},
     onOpenWorkspaceFiles: () -> Unit = {},
-    onOpenCodex: () -> Unit = {},
+    onSelectCodex: ((Boolean) -> Unit)? = null,
+    codexHistory: (LazyListScope.() -> Unit)? = null,
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
     onConversationsMoveToProject: (List<ConversationSummaryUi>, () -> Unit) -> Unit = { _, _ -> },
@@ -132,6 +134,8 @@ internal fun AgentAppShell(
     onOpenModelProviders: () -> Unit,
     modifier: Modifier = Modifier,
     homeTitle: String? = null,
+    homeHeader: (@Composable () -> Unit)? = null,
+    homeActions: (@Composable () -> Unit)? = null,
     homeCharacter: RoleplayChatUi? = null,
     homeModelPickerState: AgentModelPickerUiState? = null,
     isHomeStreaming: Boolean = false,
@@ -204,6 +208,8 @@ internal fun AgentAppShell(
                         onOpenTerminal = onOpenTerminal,
                         onOpenBrowser = onOpenBrowser,
                         homeTitle = homeTitle,
+                        homeHeader = homeHeader,
+                        homeActions = homeActions,
                         homeCharacter = homeCharacter,
                         homeModelPickerState = homeModelPickerState,
                         isHomeStreaming = isHomeStreaming,
@@ -250,7 +256,8 @@ internal fun AgentAppShell(
                 onProjectEdit = onProjectEdit,
                 onProjectDelete = onProjectDelete,
                 onOpenWorkspaceFiles = onOpenWorkspaceFiles,
-                onOpenCodex = onOpenCodex,
+                onSelectCodex = onSelectCodex,
+                codexHistory = codexHistory,
                 onOpenTerminal = onOpenTerminal,
                 onConversationMoveToProject = onConversationMoveToProject,
                 onConversationRemoveFromProject = onConversationRemoveFromProject,
@@ -295,6 +302,8 @@ private fun AgentTopBar(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     homeTitle: String?,
+    homeHeader: (@Composable () -> Unit)?,
+    homeActions: (@Composable () -> Unit)?,
     homeCharacter: RoleplayChatUi?,
     homeModelPickerState: AgentModelPickerUiState?,
     isHomeStreaming: Boolean,
@@ -303,7 +312,7 @@ private fun AgentTopBar(
     onEditCurrentProject: (() -> Unit)? = null,
 ) {
     val isHome = route is AppRoute.Home
-    if (isHome && homeModelPickerState != null) {
+    if (isHome && (homeHeader != null || homeModelPickerState != null)) {
         HomeTopBar(
             backdrop = backdrop,
             isCurrentRoute = isCurrentRoute,
@@ -314,8 +323,10 @@ private fun AgentTopBar(
             onOpenTerminal = onOpenTerminal,
             onOpenBrowser = onOpenBrowser,
             onEditCurrentProject = onEditCurrentProject,
+            actions = homeActions,
         ) { topBarBackdrop ->
-            AgentTopBarChatHeader(
+            if (homeHeader != null) homeHeader()
+            else if (homeModelPickerState != null) AgentTopBarChatHeader(
                 conversationTitle = homeTitle,
                 character = homeCharacter,
                 state = homeModelPickerState,
@@ -349,6 +360,7 @@ private fun HomeTopBar(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onEditCurrentProject: (() -> Unit)? = null,
+    actions: (@Composable () -> Unit)? = null,
     centerContent: @Composable (Backdrop?) -> Unit,
 ) {
     // 有背景图时顶栏带只留薄色，背景图透出；无图保持原实色带。
@@ -439,7 +451,8 @@ private fun HomeTopBar(
             ) {
                 centerContent(buttonBackdrop)
             }
-            TopBarOverflowMenu(
+            if (actions != null) actions()
+            else TopBarOverflowMenu(
                 backdrop = buttonBackdrop,
                 isCurrentRoute = isCurrentRoute,
                 onNewConversation = onNewConversation,

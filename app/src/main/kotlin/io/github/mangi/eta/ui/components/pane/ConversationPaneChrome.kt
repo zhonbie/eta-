@@ -11,6 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -60,6 +64,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -445,6 +450,47 @@ private fun PaneMultiSelectButton(
 }
 
 @Composable
+internal fun ConversationPaneSearch(query: String, onSearchChange: (String) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val focusManager = LocalFocusManager.current
+    val label = stringResource(R.string.conversation_search_hint)
+    BasicTextField(
+        value = query,
+        onValueChange = onSearchChange,
+        singleLine = true,
+        textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .semantics { contentDescription = label },
+        decorationBox = { input ->
+            Row(
+                Modifier.fillMaxWidth().height(44.dp).clip(CircleShape)
+                    .background(colors.surfaceContainer).padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Search), null, Modifier.size(19.dp),
+                    tint = colors.onSurfaceSecondary)
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(label, color = colors.onSurfaceSecondary)
+                    input()
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        rememberSymbolPainter(MiuixIcons.Symbol.SearchBoxClear),
+                        stringResource(R.string.page_clear_84fcd7),
+                        Modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button) { onSearchChange("") }.padding(4.dp),
+                        tint = colors.onSurfaceSecondary,
+                    )
+                }
+            }
+        },
+    )
+}
+
+@Composable
 internal fun ConversationPaneBottomDock(
     query: String,
     isRevealed: Boolean,
@@ -462,6 +508,7 @@ internal fun ConversationPaneBottomDock(
     selectedCount: Int = 0,
     onBatchMove: () -> Unit = {},
     onBatchDelete: () -> Unit = {},
+    searchInHeader: Boolean = false,
 ) {
     // 仅在侧边栏实际展开且当前窗口持有焦点时避让 IME，防止弹窗或主聊天页键盘触发侧栏重排。
     val applyIme = isRevealed && !selectionMode && LocalWindowInfo.current.isWindowFocused
@@ -563,7 +610,22 @@ internal fun ConversationPaneBottomDock(
                                 outsets = shadowOutsets
                             },
                     ) {
-                        CoordinatedDockSearchLayout(
+                        if (searchInHeader) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(horizontal = ConversationPanelMetrics.PaneHorizontalPadding + 4.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                PaneDockActionButtons(
+                                    enabled = !selectionMode,
+                                    hasPermissionAttention = hasPermissionAttention,
+                                    permissionsDesc = permissionsDesc,
+                                    settingsDesc = settingsDesc,
+                                    backdrop = activeBackdrop,
+                                    onOpenPermissions = onOpenPermissions,
+                                    onOpenSettings = onOpenSettings,
+                                )
+                            }
+                        } else CoordinatedDockSearchLayout(
                 searchExpanded = searchExpanded,
                 buttonsProgress = { buttonsProgress },
                 horizontalMargin = ConversationPanelMetrics.PaneHorizontalPadding + 4.dp,

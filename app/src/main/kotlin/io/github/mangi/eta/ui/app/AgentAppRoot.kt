@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,12 +36,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -60,6 +64,7 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
@@ -67,6 +72,9 @@ import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.terminal.shellQuote
+import io.github.mangi.eta.agent.terminal.CodingAgentBackend
+import io.github.mangi.eta.agent.terminal.CodexChannels
+import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
 import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
@@ -82,7 +90,9 @@ import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.TopBarActionButton
 import io.github.mangi.eta.ui.components.pane.rememberConversationPaneState
+import io.github.mangi.eta.ui.components.pane.CodingAgentSelection
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
 import io.github.mangi.eta.ui.layout.DualPaneDividerWidth
 import io.github.mangi.eta.ui.layout.DualPaneMinWidth
@@ -97,6 +107,7 @@ import io.github.mangi.eta.ui.model.AgentSystemEnhanceAction
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentToolsAction
 import io.github.mangi.eta.ui.model.ConversationSummaryUi
+import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.LOCAL_NETWORK_PERMISSION_ITEM_ID
 import io.github.mangi.eta.ui.model.PermissionHealthAction
 import io.github.mangi.eta.ui.model.PermissionStatusUi
@@ -142,6 +153,9 @@ import io.github.mangi.eta.ui.screens.terminal.LocalMagpieScreen
 import io.github.mangi.eta.ui.screens.settings.CodingAgentsScreen
 import io.github.mangi.eta.ui.screens.settings.CodexWorkspaceScreen
 import io.github.mangi.eta.ui.screens.settings.CodexConversationScreen
+import io.github.mangi.eta.ui.screens.settings.CodexChat
+import io.github.mangi.eta.ui.screens.settings.CodexSessions
+import io.github.mangi.eta.ui.screens.settings.rememberCodexHistory
 import io.github.mangi.eta.ui.screens.settings.CodexDetailsScreen
 import io.github.mangi.eta.ui.screens.settings.CodexChannelsScreen
 import io.github.mangi.eta.ui.screens.settings.CodexChannelEditorScreen
@@ -161,6 +175,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -178,6 +193,8 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import io.github.mangi.eta.ui.state.TerminalProjectTarget
@@ -355,6 +372,34 @@ fun AgentAppRoot(
 
     val conversationPaneController = rememberConversationPaneState()
     var dockedPaneExpanded by rememberSaveable { mutableStateOf(true) }
+    var isCodexSelected by rememberSaveable { mutableStateOf(false) }
+    var codexId by rememberSaveable { mutableStateOf("draft:${java.util.UUID.randomUUID()}") }
+    var codexCwd by rememberSaveable { mutableStateOf(TerminalRuntime.LINUX_WORKSPACE_PATH) }
+    var codexArchived by rememberSaveable { mutableStateOf(false) }
+    var codexQuery by rememberSaveable { mutableStateOf("") }
+    var codexTitle by rememberSaveable { mutableStateOf("新对话") }
+    var codexHistoryVersion by remember { mutableIntStateOf(0) }
+    val chatStateHolder = rememberSaveableStateHolder()
+    val codexStore = remember(context) { CodexChannels(context) }
+    var codexChannel by remember(codexStore) { mutableStateOf(codexStore.active()) }
+    var codexDefaultModel by remember(codexStore) { mutableStateOf(codexStore.defaults().model) }
+    val codexRun by CodexSessions.latestRun.collectAsState()
+    val codexInstalled = CodingAgentBackend.CODEX in CodingAgentSelection.installed
+    LifecycleResumeEffect(context, CodingAgentSelection.revision, backStack.lastOrNull() to isCodexSelected) {
+        val probe = if (backStack.lastOrNull() == AppRoute.Home) {
+            codexChannel = codexStore.active()
+            codexDefaultModel = codexStore.defaults().model
+            if (isCodexSelected) uiScope.launch { CodingAgentSelection.refresh(context) } else null
+        } else null
+        onPauseOrDispose { probe?.cancel() }
+    }
+    val activeCodexThread by remember {
+        derivedStateOf { codexRun?.takeIf { it.draftId == codexId || it.thread?.id == codexId }?.thread }
+    }
+    LaunchedEffect(activeCodexThread?.id) {
+        val thread = activeCodexThread ?: return@LaunchedEffect
+        codexTitle = thread.title
+    }
     var conversationRenameTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     var conversationDeleteTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     var conversationBatchDeleteTarget by remember { mutableStateOf<BatchConversationDeleteRequest?>(null) }
@@ -415,6 +460,7 @@ fun AgentAppRoot(
         val request = requestedArchivedConversation ?: return@LaunchedEffect
         // 外部入口的结果要先导入归档才有会话；找不到时停在当前界面，不切到无关的会话。
         if (agentState.openArchivedConversation(request.source, request.conversationKey)) {
+            isCodexSelected = false
             closeConversationPane(animate = false)
             settingsDetailStack.clear()
             navigator.popToHome()
@@ -439,6 +485,7 @@ fun AgentAppRoot(
         val conversationKey = assistantConversationKey ?: return@LaunchedEffect
         val opened = agentState.openAssistantConversation(conversationKey)
         if (opened) {
+            isCodexSelected = false
             closeConversationPane(animate = false)
             settingsDetailStack.clear()
             // 接管落到主聊天舞台：与主界面同一页面、同一侧边对话列表，不再开独立对话页。
@@ -450,6 +497,7 @@ fun AgentAppRoot(
     LaunchedEffect(sharedContent) {
         val request = sharedContent ?: return@LaunchedEffect
         focusManager.clearFocus()
+        isCodexSelected = false
         closeConversationPane(animate = false)
         settingsDetailStack.clear()
         if (backStack.lastOrNull() != AppRoute.Home) {
@@ -486,6 +534,7 @@ fun AgentAppRoot(
     fun selectConversation(conversationId: String) {
         val onHome = backStack.lastOrNull() == AppRoute.Home
         focusManager.clearFocus()
+        isCodexSelected = false
         agentState.selectConversation(conversationId)
         settingsDetailStack.clear()
         navigator.popToHome()
@@ -501,10 +550,31 @@ fun AgentAppRoot(
     fun createConversation(projectId: String? = null) {
         val onHome = backStack.lastOrNull() == AppRoute.Home
         focusManager.clearFocus()
+        isCodexSelected = false
         agentState.createConversation(projectId = projectId)
         settingsDetailStack.clear()
         navigator.popToHome()
         closeConversationPane(animate = onHome)
+    }
+
+    fun openCodexChat(id: String, cwd: String, archived: Boolean, title: String) {
+        focusManager.clearFocus()
+        if (codexId != id) chatStateHolder.removeState(codexId)
+        codexId = id
+        codexCwd = cwd
+        codexArchived = archived
+        codexTitle = title
+        closeConversationPane(animate = true)
+    }
+
+    fun newCodexChat() {
+        openCodexChat("draft:${java.util.UUID.randomUUID()}", codexCwd, false, "新对话")
+    }
+
+    fun openCodexHistory() {
+        focusManager.clearFocus()
+        if (isHomeDockedMode) dockedPaneExpanded = true
+        else uiScope.launch { conversationPaneController.open() }
     }
 
     fun removeConversationFromProject(conversation: ConversationSummaryUi) {
@@ -565,7 +635,24 @@ fun AgentAppRoot(
         content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit,
     ) {
         val isHome = route is AppRoute.Home
-        val currentProject = if (isHome) agentState.currentConversationProject else null
+        val showCodex = isHome && isCodexSelected
+        val currentProject = if (isHome && !showCodex) agentState.currentConversationProject else null
+        val codexHistory: (LazyListScope.() -> Unit)? = if (showCodex) {
+            rememberCodexHistory(
+                query = codexQuery,
+                selectedId = activeCodexThread?.id ?: codexId,
+                revision = codexHistoryVersion,
+                installed = codexInstalled,
+                onOpen = { thread, archived ->
+                    openCodexChat(thread.id, thread.cwd, archived, thread.title)
+                },
+                onOpenRunning = { run ->
+                    openCodexChat(run.draftId, run.cwd, false, run.thread?.title ?: "新对话")
+                },
+                onChannels = { pushRoute(AppRoute.CodexChannels) },
+                channelName = codexChannel?.name ?: "官方登录",
+            )
+        } else null
         val hasPermissionAttention = permissionHealth.permissionHealthState.items.any { item ->
             item.id in CorePermissionAttentionIds &&
                 (item.status == PermissionStatusUi.Missing || item.status == PermissionStatusUi.Warning)
@@ -573,11 +660,15 @@ fun AgentAppRoot(
         AgentAppShell(
             currentRoute = route,
             isCurrentRoute = backStack.lastOrNull() == route,
-            conversationPaneState = agentState.conversationPaneState,
+            conversationPaneState = if (showCodex) {
+                ConversationPaneUiState(emptyList(), null, codexQuery)
+            } else agentState.conversationPaneState,
             conversationPaneController = conversationPaneController,
             onBack = { popRoute() },
-            onSearchConversations = { query -> agentState.updateSearchQuery(query) },
-            onNewConversation = { createConversation() },
+            onSearchConversations = { query ->
+                if (showCodex) codexQuery = query else agentState.updateSearchQuery(query)
+            },
+            onNewConversation = { if (showCodex) newCodexChat() else createConversation() },
             onOpenTerminal = { openTerminal(currentProject) },
             onOpenBrowser = { openConversationBrowser() },
             onSelectConversation = { conversationId -> selectConversation(conversationId) },
@@ -631,10 +722,13 @@ fun AgentAppRoot(
                 }
             },
             onOpenWorkspaceFiles = { pushRoute(AppRoute.Workspace) },
-            onOpenCodex = {
-                closeConversationPane(animate = false)
-                pushRoute(AppRoute.CodexWorkspace)
-            },
+            onSelectCodex = if (isHome) { selected ->
+                if (isCodexSelected != selected) {
+                    focusManager.clearFocus()
+                    isCodexSelected = selected
+                }
+            } else null,
+            codexHistory = codexHistory,
             onConversationMoveToProject = { conversation ->
                 moveToProjectRequest = MoveToProjectRequest(
                     conversations = listOf(conversation),
@@ -656,7 +750,26 @@ fun AgentAppRoot(
             onOpenPermissions = { pushRoute(AppRoute.Permissions) },
             onOpenSettings = { pushRoute(AppRoute.Settings) },
             onOpenModelProviders = { pushRoute(AppRoute.ModelProviders) },
-            homeTitle = if (isHome) agentState.currentConversationTitle else null,
+            homeTitle = if (isHome && !showCodex) agentState.currentConversationTitle else null,
+            homeHeader = if (showCodex) {
+                {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(codexTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Codex · ${codexChannel?.name ?: "官方登录"}",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val model = codexChannel?.model ?: activeCodexThread?.model.orEmpty()
+                            .ifBlank { codexDefaultModel }.ifBlank { "默认模型" }
+                        TextButton(model.take(20), onClick = { pushRoute(AppRoute.CodexChannels) })
+                    }
+                }
+            } else null,
+            homeActions = if (showCodex) {
+                { TopBarActionButton(MiuixIcons.Symbol.Settings, "Codex 设置", { pushRoute(AppRoute.CodexDetails) }) }
+            } else null,
             homeCharacter = if (isHome) agentState.homeState.roleplayChatUi() else null,
             homeModelPickerState = if (isHome) agentState.modelPickerState else null,
             isHomeStreaming = isHome && agentState.homeState.isStreaming,
@@ -665,7 +778,7 @@ fun AgentAppRoot(
             onOpenCharacter = {
                 agentState.homeState.roleplay?.let { pushRoute(AppRoute.CharacterDetail(it.characterId)) }
             },
-            onHomeNewConversationInContext = if (isHome) {
+            onHomeNewConversationInContext = if (isHome && !showCodex) {
                 { createConversation(projectId = currentProject?.id) }
             } else null,
             onEditCurrentProject = currentProject?.let { project ->
@@ -1325,49 +1438,69 @@ fun AgentAppRoot(
                     entry<AppRoute.Home>(swipeDismiss = activeSwipeDismiss) {
                         HomeChatTheme {
                             RoutedShell(route = AppRoute.Home, applyShellPadding = false) { shellPadding ->
-                                val activeProject = agentState.currentConversationProject
-                                val isBlankProjectDraft = activeProject != null &&
-                                    agentState.homeState.messages.isEmpty() &&
-                                    !agentState.homeState.hasEarlierMessages
-                                // 平板常驻侧栏与聊天舞台并排同时可交互，不能复用窄屏模态抽屉状态抑制聊天区输入法避让。
-                                AgentHomeScreen(
-                                    state = agentState.homeState,
-                                    modelPickerState = agentState.modelPickerState,
-                                    isBranching = agentState.isBranchingCurrentConversation,
-                                    conversationKey = agentState.conversationPaneState.selectedConversationId,
-                                    topInset = shellPadding.calculateTopPadding(),
-                                    onAction = handleChatAction,
-                                    isLoadingConversation = agentState.isLoadingConversation,
-                                    conversationLoadFailed = agentState.conversationLoadFailed,
-                                    historyLoadState = agentState.historyLoadState,
-                                    isDrawerOpen = !isHomeDockedMode &&
-                                        (conversationPaneController.isOpen || conversationPaneController.isRevealed),
-                                    onBrowserCompanionVisibilityChanged = { visible ->
-                                        // 840–1180dp 宽屏打开伴随浏览器时自动礼让折叠左侧会话栏，避免三栏过度挤压聊天区。
-                                        if (visible && isHomeDockedMode && windowWidthDp < 1180.dp) {
-                                            dockedPaneExpanded = false
-                                        }
-                                    },
-                                    emptyContent = activeProject?.let { project ->
-                                        { emptyModifier ->
-                                            ProjectEmptyChatState(
-                                                project = project,
-                                                onEditProject = {
-                                                    projectEditorRequest = ProjectEditorRequest(
-                                                        editingProject = project,
-                                                        openAfterCreate = false,
-                                                    )
-                                                },
-                                                onOpenWorkspaceFiles = { pushRoute(AppRoute.Workspace) },
-                                                onOpenTerminal = { openTerminal(project) },
-                                                modifier = emptyModifier,
-                                            )
-                                        }
-                                    },
-                                    inputPlaceholderOverride = if (isBlankProjectDraft) {
-                                        stringResource(R.string.project_hub_input_placeholder, activeProject.name)
-                                    } else null,
-                                )
+                                if (isCodexSelected) {
+                                    chatStateHolder.SaveableStateProvider(codexId) {
+                                        CodexChat(
+                                            id = codexId,
+                                            initialCwd = codexCwd,
+                                            archived = codexArchived,
+                                            topInset = shellPadding.calculateTopPadding(),
+                                            onArchiveChanged = {
+                                                codexHistoryVersion++
+                                                newCodexChat()
+                                            },
+                                            onOpenSettings = { pushRoute(AppRoute.CodexDetails) },
+                                            onOpenHistory = ::openCodexHistory,
+                                            onTitleChanged = { codexTitle = it },
+                                            installed = codexInstalled,
+                                            drawerOpen = !isHomeDockedMode && conversationPaneController.isRevealed,
+                                        )
+                                    }
+                                } else chatStateHolder.SaveableStateProvider("eta") {
+                                    val activeProject = agentState.currentConversationProject
+                                    val isBlankProjectDraft = activeProject != null &&
+                                        agentState.homeState.messages.isEmpty() &&
+                                        !agentState.homeState.hasEarlierMessages
+                                    // 平板常驻侧栏与聊天舞台并排同时可交互，不能复用窄屏模态抽屉状态抑制聊天区输入法避让。
+                                    AgentHomeScreen(
+                                        state = agentState.homeState,
+                                        modelPickerState = agentState.modelPickerState,
+                                        isBranching = agentState.isBranchingCurrentConversation,
+                                        conversationKey = agentState.conversationPaneState.selectedConversationId,
+                                        topInset = shellPadding.calculateTopPadding(),
+                                        onAction = handleChatAction,
+                                        isLoadingConversation = agentState.isLoadingConversation,
+                                        conversationLoadFailed = agentState.conversationLoadFailed,
+                                        historyLoadState = agentState.historyLoadState,
+                                        isDrawerOpen = !isHomeDockedMode &&
+                                            (conversationPaneController.isOpen || conversationPaneController.isRevealed),
+                                        onBrowserCompanionVisibilityChanged = { visible ->
+                                            // 840–1180dp 宽屏打开伴随浏览器时自动礼让折叠左侧会话栏，避免三栏过度挤压聊天区。
+                                            if (visible && isHomeDockedMode && windowWidthDp < 1180.dp) {
+                                                dockedPaneExpanded = false
+                                            }
+                                        },
+                                        emptyContent = activeProject?.let { project ->
+                                            { emptyModifier ->
+                                                ProjectEmptyChatState(
+                                                    project = project,
+                                                    onEditProject = {
+                                                        projectEditorRequest = ProjectEditorRequest(
+                                                            editingProject = project,
+                                                            openAfterCreate = false,
+                                                        )
+                                                    },
+                                                    onOpenWorkspaceFiles = { pushRoute(AppRoute.Workspace) },
+                                                    onOpenTerminal = { openTerminal(project) },
+                                                    modifier = emptyModifier,
+                                                )
+                                            }
+                                        },
+                                        inputPlaceholderOverride = if (isBlankProjectDraft) {
+                                            stringResource(R.string.project_hub_input_placeholder, activeProject.name)
+                                        } else null,
+                                    )
+                                }
                             }
                         }
                     }

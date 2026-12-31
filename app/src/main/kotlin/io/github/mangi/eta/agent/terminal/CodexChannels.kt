@@ -8,21 +8,37 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal enum class CodexChannelProtocol(val label: String, val suffix: String) {
+    RESPONSES("OpenAI Responses", "/responses"),
+    CHAT_COMPLETIONS("OpenAI 兼容", "/chat/completions"),
+    ANTHROPIC("Anthropic", "/messages"),
+    GEMINI("Gemini", ""),
+}
+
 internal data class CodexChannel(
     val id: String,
     val name: String,
     val endpoint: String,
     val model: String,
     val note: String = "",
+    val alternateAddresses: Map<CodexChannelProtocol, String> = emptyMap(),
 ) {
-    val host: String get() = URI(endpoint).host
+    val addresses: Map<CodexChannelProtocol, String>
+        get() = buildMap {
+            if (endpoint.isNotEmpty()) put(CodexChannelProtocol.RESPONSES, endpoint)
+            putAll(alternateAddresses)
+        }
+
+    val supportsCodex: Boolean get() = endpoint.isNotEmpty()
+    val host: String get() = URI(addresses.values.first()).host
 
     companion object {
-        fun validateUrl(raw: String): String {
+        fun validateUrl(raw: String, protocol: CodexChannelProtocol = CodexChannelProtocol.RESPONSES): String {
             val uri = runCatching { URI(raw.trim()) }.getOrNull()
             require(uri?.scheme == "https" && uri.host != null && uri.rawUserInfo == null &&
                 uri.rawQuery == null && uri.fragment == null) { "请输入 HTTPS API 地址，地址中不要包含凭据、查询参数或片段。" }
-            return uri.toASCIIString().trimEnd('/').removeSuffix("/responses")
+            val address = uri.toASCIIString().trimEnd('/')
+            return if (protocol.suffix.isEmpty()) address else address.removeSuffix(protocol.suffix).trimEnd('/')
         }
     }
 }
@@ -37,8 +53,17 @@ internal class CodexChannels(context: Context) {
         val data = JSONArray(preferences.getString("channels", "[]") ?: "[]")
         return (0 until data.length()).map { index ->
             val row = data.getJSONObject(index)
-            CodexChannel(row.getString("id"), row.getString("name"), row.getString("endpoint"),
-                row.getString("model"), row.optString("note"))
+            val alternate = row.optJSONObject("alternateAddresses")
+            CodexChannel(
+                id = row.getString("id"),
+                name = row.getString("name"),
+                endpoint = row.getString("endpoint"),
+                model = row.getString("model"),
+                note = row.optString("note"),
+                alternateAddresses = CodexChannelProtocol.entries
+                    .filter { it != CodexChannelProtocol.RESPONSES && alternate?.has(it.name) == true }
+                    .associateWith { requireNotNull(alternate).getString(it.name) },
+            )
         }
     }
 
@@ -47,33 +72,69 @@ internal class CodexChannels(context: Context) {
         checkNotNull(list().find { it.id == id }) { "所选渠道已不存在，请到模型渠道重新选择。" }
     }
 
-    fun select(id: String?) {
-        require(id == null || list().any { it.id == id })
+    fun select(id: String?) = synchronized(channelLock) {
+        require(id == null || list().any { it.id == id && it.supportsCodex }) {
+            "先添加支持 Codex 的 OpenAI Responses 地址。"
+        }
         check(preferences.edit().putString("active_channel", id).commit()) { "无法保存渠道选择" }
     }
 
-    fun save(existing: CodexChannel?, name: String, url: String, model: String, note: String, key: String) {
+    fun save(
+        id: String?,
+        name: String,
+        addresses: Map<CodexChannelProtocol, String>,
+        model: String,
+        note: String,
+        key: String,
+    ) = synchronized(channelLock) {
         require(name.trim().length in 1..100 && model.trim().length in 1..200 && note.length <= 200) {
             "请填写名称和模型 ID，名称最多 100 字，模型 ID 和备注最多 200 字。"
         }
-        val endpoint = CodexChannel.validateUrl(url)
-        val channel = CodexChannel(existing?.id ?: UUID.randomUUID().toString(), name.trim(), endpoint, model.trim(), note.trim())
-        require(key.isNotBlank() || (existing != null && endpoint == existing.endpoint)) {
-            "新增渠道或更改 API 地址时，请输入该地址的 API Key。"
-        }
-        if (key.isNotBlank()) {
-            val trimmed = key.trim()
-            require(trimmed.length <= 4096 && trimmed.all { it in '!'..'~' }) { "API Key 格式不正确。" }
-            credentials.write(keyId(channel), ProviderCredential("codex_channel", "eta", accessToken = trimmed))
-        }
+        require(addresses.isNotEmpty() && addresses.values.all { it.isNotBlank() }) { "请填写接口地址。" }
         val all = list()
-        write(if (existing == null) all + channel else all.map { if (it.id == channel.id) channel else it }, activeId())
-        if (existing != null && existing.endpoint != channel.endpoint) credentials.delete(keyId(existing))
+        val existing = id?.let { channelId ->
+            checkNotNull(all.find { it.id == channelId }) { "渠道已删除。" }
+        }
+        val normalized = addresses.mapValues { (protocol, address) -> CodexChannel.validateUrl(address, protocol) }
+        val channel = CodexChannel(
+            id = existing?.id ?: UUID.randomUUID().toString(),
+            name = name.trim(),
+            endpoint = normalized[CodexChannelProtocol.RESPONSES].orEmpty(),
+            model = model.trim(),
+            note = note.trim(),
+            alternateAddresses = normalized - CodexChannelProtocol.RESPONSES,
+        )
+        val previousKeyId = existing?.let(::keyId)
+        val credentialId = keyId(channel)
+        val secret = if (key.isBlank()) {
+            require(previousKeyId == credentialId) {
+                "新增渠道或更改接口地址时，请输入该渠道的 API Key。"
+            }
+            secret(existing)
+        } else validateKey(key)
+        if (key.isNotBlank()) {
+            credentials.write(credentialId, ProviderCredential("codex_channel", "eta", accessToken = secret))
+        }
+        val active = activeId().takeUnless { it == channel.id && !channel.supportsCodex }
+        write(if (existing == null) all + channel else all.map { if (it.id == channel.id) channel else it }, active)
+        if (previousKeyId != null && previousKeyId != credentialId) credentials.delete(previousKeyId)
     }
 
-    fun delete(id: String) {
+    fun catalogKey(existing: CodexChannel?, protocol: CodexChannelProtocol, address: String, entered: String): String {
+        if (entered.isNotBlank()) return validateKey(entered)
+        require(existing != null && existing.addresses[protocol] == address) {
+            "请先填写这个接口的 API Key。"
+        }
+        return secret(existing)
+    }
+
+    private fun validateKey(key: String): String = key.trim().also {
+        require(it.length in 1..4096 && it.all { character -> character in '!'..'~' }) { "API Key 格式不正确。" }
+    }
+
+    fun delete(id: String) = synchronized(channelLock) {
         val all = list()
-        val channel = all.find { it.id == id } ?: return
+        val channel = all.find { it.id == id } ?: return@synchronized
         write(all.filterNot { it.id == id }, activeId().takeUnless { it == id })
         credentials.delete(keyId(channel))
     }
@@ -98,12 +159,27 @@ internal class CodexChannels(context: Context) {
         val rows = JSONArray()
         channels.forEach {
             rows.put(JSONObject().put("id", it.id).put("name", it.name).put("endpoint", it.endpoint)
-                .put("model", it.model).put("note", it.note))
+                .put("model", it.model).put("note", it.note)
+                .put("alternateAddresses", JSONObject().apply {
+                    it.alternateAddresses.forEach { (protocol, address) -> put(protocol.name, address) }
+                }))
         }
         check(preferences.edit().putString("channels", rows.toString()).putString("active_channel", active).commit()) {
             "无法保存模型渠道"
         }
     }
 
-    private fun keyId(channel: CodexChannel) = "codex-workspace-channel:${channel.id}:${channel.endpoint}"
+    private companion object {
+        val channelLock = Any()
+    }
+
+    private fun keyId(channel: CodexChannel): String {
+        val prefix = "codex-workspace-channel:${channel.id}:"
+        if (channel.alternateAddresses.isEmpty()) return prefix + channel.endpoint
+        val addresses = JSONArray()
+        CodexChannelProtocol.entries.forEach { protocol ->
+            channel.addresses[protocol]?.let { addresses.put(JSONArray().put(protocol.name).put(it)) }
+        }
+        return prefix + addresses.toString()
+    }
 }

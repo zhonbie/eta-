@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -176,7 +177,8 @@ internal fun ConversationPanePanel(
     onProjectEdit: (String) -> Unit = {},
     onProjectDelete: (String) -> Unit = {},
     onOpenWorkspaceFiles: () -> Unit = {},
-    onOpenCodex: () -> Unit = {},
+    onSelectCodex: ((Boolean) -> Unit)? = null,
+    codexHistory: (LazyListScope.() -> Unit)? = null,
     onOpenTerminal: () -> Unit = {},
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
@@ -359,78 +361,297 @@ internal fun ConversationPanePanel(
                             flingBehavior = flingBehavior,
                             overscrollEffect = null,
                         ) {
-                            if (!isSearching) {
-                                // 多选期间保留快捷入口占位并柔和降权，避免 LazyColumn 首项删插引发滚动锚点跳动。
-                                item(key = "pane_shortcuts") {
-                                    CodingAgentPicker(enabled = !selectionMode, onOpenCodex = onOpenCodex)
-                                    PaneShortcutsSection(
-                                        enabled = !selectionMode,
-                                        selectionProgress = selectionProgressProvider,
-                                        onOpenModelProviders = onOpenModelProviders,
-                                        onOpenScheduledTasks = onOpenScheduledTasks,
-                                    )
-                                }
-                            }
-
-                            val visibleProactiveInbox = if (!isSearching) {
-                                state.proactiveDispatches.take(3)
+                            if (codexHistory != null) {
+                                codexHistory()
                             } else {
-                                emptyList()
-                            }
+                                if (!isSearching) {
+                                    // 多选期间保留快捷入口占位并柔和降权，避免 LazyColumn 首项删插引发滚动锚点跳动。
+                                    item(key = "pane_shortcuts") {
+                                        PaneShortcutsSection(
+                                            enabled = !selectionMode,
+                                            selectionProgress = selectionProgressProvider,
+                                            onOpenModelProviders = onOpenModelProviders,
+                                            onOpenScheduledTasks = onOpenScheduledTasks,
+                                        )
+                                    }
+                                }
 
-                            if (visibleProactiveInbox.isNotEmpty()) {
-                                item(key = "section-proactive-inbox") {
-                                    PaneSectionHeader(
-                                        label = stringResource(R.string.mind_inbox_section_title),
-                                        isFirstSection = true,
-                                        hasShortcutsAbove = true,
-                                        collapsible = false,
-                                        expanded = true,
-                                        dimmedBySelection = selectionProgressProvider,
-                                        onToggleExpand = {},
-                                    )
+                                val visibleProactiveInbox = if (!isSearching) {
+                                    state.proactiveDispatches.take(3)
+                                } else {
+                                    emptyList()
                                 }
-                                items(
-                                    items = visibleProactiveInbox,
-                                    key = { "proactive-${it.id}" },
-                                ) { dispatch ->
-                                    ProactiveInboxRow(
-                                        item = dispatch,
-                                        enabled = !selectionMode,
-                                        selectionProgress = selectionProgressProvider,
-                                        onClick = {
-                                            state.onOpenProactiveDispatch(dispatch)
-                                            onRequestCloseDrawer()
-                                        },
-                                        onDismiss = {
-                                            state.onDismissProactiveDispatch(dispatch.id)
-                                        },
-                                    )
-                                }
-                            }
 
-                            if (pinnedConversations.isNotEmpty()) {
-                                val showPinnedItems = pinnedExpanded || selectionMode
-                                item(key = "section-pinned") {
-                                    PaneSectionHeader(
-                                        label = stringResource(R.string.conversation_section_pinned),
-                                        isFirstSection = visibleProactiveInbox.isEmpty(),
-                                        hasShortcutsAbove = !isSearching,
-                                        collapsible = !selectionMode,
-                                        expanded = showPinnedItems,
-                                        onToggleExpand = { pinnedExpanded = !pinnedExpanded },
-                                    )
-                                }
-                                if (showPinnedItems) {
+                                if (visibleProactiveInbox.isNotEmpty()) {
+                                    item(key = "section-proactive-inbox") {
+                                        PaneSectionHeader(
+                                            label = stringResource(R.string.mind_inbox_section_title),
+                                            isFirstSection = true,
+                                            hasShortcutsAbove = true,
+                                            collapsible = false,
+                                            expanded = true,
+                                            dimmedBySelection = selectionProgressProvider,
+                                            onToggleExpand = {},
+                                        )
+                                    }
                                     items(
-                                        items = pinnedConversations,
+                                        items = visibleProactiveInbox,
+                                        key = { "proactive-${it.id}" },
+                                    ) { dispatch ->
+                                        ProactiveInboxRow(
+                                            item = dispatch,
+                                            enabled = !selectionMode,
+                                            selectionProgress = selectionProgressProvider,
+                                            onClick = {
+                                                state.onOpenProactiveDispatch(dispatch)
+                                                onRequestCloseDrawer()
+                                            },
+                                            onDismiss = {
+                                                state.onDismissProactiveDispatch(dispatch.id)
+                                            },
+                                        )
+                                    }
+                                }
+
+                                if (pinnedConversations.isNotEmpty()) {
+                                    val showPinnedItems = pinnedExpanded || selectionMode
+                                    item(key = "section-pinned") {
+                                        PaneSectionHeader(
+                                            label = stringResource(R.string.conversation_section_pinned),
+                                            isFirstSection = visibleProactiveInbox.isEmpty(),
+                                            hasShortcutsAbove = !isSearching,
+                                            collapsible = !selectionMode,
+                                            expanded = showPinnedItems,
+                                            onToggleExpand = { pinnedExpanded = !pinnedExpanded },
+                                        )
+                                    }
+                                    if (showPinnedItems) {
+                                        items(
+                                            items = pinnedConversations,
+                                            key = { it.id },
+                                        ) { conversation ->
+                                            val isChecked = conversation.id in selectedIds
+                                            ConversationHistoryRow(
+                                                conversation = conversation,
+                                                isCurrentConversation = conversation.id == state.selectedConversationId,
+                                                showProjectBadge = isSearching || conversation.projectName != null,
+                                                selectionMode = selectionMode,
+                                                keepSelectionSlot = isSelectionTransitionActive,
+                                                selectionProgress = selectionProgressProvider,
+                                                checked = isChecked,
+                                                backdrop = paneBackdrop,
+                                                onClick = {
+                                                    if (selectionMode) {
+                                                        selectedIds = if (isChecked) {
+                                                            selectedIds - conversation.id
+                                                        } else {
+                                                            selectedIds + conversation.id
+                                                        }
+                                                    } else {
+                                                        onConversationSelected(conversation.id)
+                                                    }
+                                                },
+                                                onTogglePin = { onConversationTogglePin(conversation) },
+                                                onRename = { onConversationRename(conversation) },
+                                                onMoveToProject = { onConversationMoveToProject(conversation) },
+                                                onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
+                                                onExport = { onConversationExport(conversation) },
+                                                onCopyId = { onConversationCopyId(conversation) },
+                                                onEnterSelectionMode = {
+                                                    selectionMode = true
+                                                    selectedIds = setOf(conversation.id)
+                                                },
+                                                onDelete = { onConversationDelete(conversation) },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (!isSearching) {
+                                    item(key = "section-projects") {
+                                        PaneSectionHeader(
+                                            label = stringResource(R.string.project_section_title),
+                                            isFirstSection = pinnedConversations.isEmpty() && visibleProactiveInbox.isEmpty(),
+                                            hasShortcutsAbove = true,
+                                            collapsible = !selectionMode,
+                                            expanded = projectsExpanded,
+                                            dimmedBySelection = selectionProgressProvider,
+                                            onToggleExpand = { projectsExpanded = !projectsExpanded },
+                                            trailingAction = if (state.projects.isNotEmpty()) {
+                                                {
+                                                    val createLabel = stringResource(R.string.project_create)
+                                                    Box(
+                                                        modifier = Modifier.size(20.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .requiredSize(32.dp)
+                                                                .clip(CircleShape)
+                                                                .clickable(
+                                                                    enabled = !selectionMode,
+                                                                    role = Role.Button,
+                                                                    onClickLabel = createLabel,
+                                                                    onClick = onCreateProject,
+                                                                ),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Icon(
+                                                                painter = rememberSymbolPainter(MiuixIcons.Symbol.AddFolder),
+                                                                contentDescription = createLabel,
+                                                                modifier = Modifier.size(18.dp),
+                                                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else null,
+                                        )
+                                    }
+                                    if (projectsExpanded) {
+                                        if (state.projects.isEmpty()) {
+                                            item(key = "project_create_row") {
+                                                PaneCreateProjectRow(
+                                                    enabled = !selectionMode,
+                                                    selectionProgress = selectionProgressProvider,
+                                                    onClick = onCreateProject,
+                                                )
+                                            }
+                                        } else {
+                                            state.projects.forEach { project ->
+                                                val isProjectExpanded = project.id in expandedProjectIds
+                                                val isDraftActive = state.selectedConversationId == null &&
+                                                    state.activeProjectId == project.id
+                                                val isActiveProject = state.activeProjectId == project.id
+                                                val allProjectChats = conversationsByProjectId[project.id].orEmpty()
+                                                item(key = "project-${project.id}") {
+                                                    PaneProjectRow(
+                                                        project = project,
+                                                        expanded = isProjectExpanded,
+                                                        isDraftActive = !selectionMode && isDraftActive,
+                                                        isActiveProject = !selectionMode && isActiveProject,
+                                                        enabled = !selectionMode,
+                                                        selectionProgress = selectionProgressProvider,
+                                                        backdrop = paneBackdrop,
+                                                        onToggleExpand = {
+                                                            expandedProjectIds = if (isProjectExpanded) {
+                                                                expandedProjectIds - project.id
+                                                            } else {
+                                                                expandedProjectIds + project.id
+                                                            }
+                                                        },
+                                                        onNewConversation = {
+                                                            if (project.id !in expandedProjectIds) {
+                                                                expandedProjectIds = expandedProjectIds + project.id
+                                                            }
+                                                            onProjectNewConversation(project.id)
+                                                        },
+                                                        onEdit = { onProjectEdit(project.id) },
+                                                        onOpenFiles = onOpenWorkspaceFiles,
+                                                        onOpenTerminal = onOpenTerminal,
+                                                        onDelete = { onProjectDelete(project.id) },
+                                                    )
+                                                }
+                                                if (isProjectExpanded) {
+                                                    if (allProjectChats.isEmpty()) {
+                                                        item(key = "project-empty-${project.id}") {
+                                                            PaneProjectEmptyRow(
+                                                                enabled = !selectionMode,
+                                                                selectionProgress = selectionProgressProvider,
+                                                                onClick = { onProjectNewConversation(project.id) },
+                                                            )
+                                                        }
+                                                    } else {
+                                                        val showingAll = project.id in showAllProjectIds
+                                                        val visibleChats = if (showingAll) {
+                                                            allProjectChats
+                                                        } else {
+                                                            allProjectChats.take(PROJECT_COLLAPSED_PREVIEW_LIMIT)
+                                                        }
+                                                        items(
+                                                            items = visibleChats,
+                                                            key = { "project-${project.id}-${it.id}" },
+                                                        ) { conversation ->
+                                                            val isChecked = conversation.id in selectedIds
+                                                            ConversationHistoryRow(
+                                                                conversation = conversation,
+                                                                isCurrentConversation = conversation.id == state.selectedConversationId,
+                                                                showProjectBadge = false,
+                                                                leadingIndent = ProjectChildIndent,
+                                                                selectionMode = selectionMode,
+                                                                keepSelectionSlot = isSelectionTransitionActive,
+                                                                selectionProgress = selectionProgressProvider,
+                                                                checked = isChecked,
+                                                                backdrop = paneBackdrop,
+                                                                onClick = {
+                                                                    if (selectionMode) {
+                                                                        selectedIds = if (isChecked) {
+                                                                            selectedIds - conversation.id
+                                                                        } else {
+                                                                            selectedIds + conversation.id
+                                                                        }
+                                                                    } else {
+                                                                        onConversationSelected(conversation.id)
+                                                                    }
+                                                                },
+                                                                onTogglePin = { onConversationTogglePin(conversation) },
+                                                                onRename = { onConversationRename(conversation) },
+                                                                onMoveToProject = { onConversationMoveToProject(conversation) },
+                                                                onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
+                                                                onExport = { onConversationExport(conversation) },
+                                                                onCopyId = { onConversationCopyId(conversation) },
+                                                                onEnterSelectionMode = {
+                                                                    selectionMode = true
+                                                                    selectedIds = setOf(conversation.id)
+                                                                },
+                                                                onDelete = { onConversationDelete(conversation) },
+                                                            )
+                                                        }
+                                                        val hiddenCount = allProjectChats.size - PROJECT_COLLAPSED_PREVIEW_LIMIT
+                                                        if (hiddenCount > 0) {
+                                                            item(key = "project-more-${project.id}") {
+                                                                PaneProjectMoreRow(
+                                                                    showingAll = showingAll,
+                                                                    hiddenCount = hiddenCount,
+                                                                    enabled = !selectionMode,
+                                                                    selectionProgress = selectionProgressProvider,
+                                                                    onClick = {
+                                                                        showAllProjectIds = if (showingAll) {
+                                                                            showAllProjectIds - project.id
+                                                                        } else {
+                                                                            showAllProjectIds + project.id
+                                                                        }
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (historyConversations.isNotEmpty()) {
+                                    item(key = "section-history") {
+                                        PaneSectionHeader(
+                                            label = stringResource(R.string.conversation_section_history),
+                                            isFirstSection = isSearching && pinnedConversations.isEmpty(),
+                                            hasShortcutsAbove = !isSearching,
+                                            collapsible = false,
+                                            expanded = true,
+                                            onToggleExpand = {},
+                                        )
+                                    }
+                                    items(
+                                        items = historyConversations,
                                         key = { it.id },
                                     ) { conversation ->
                                         val isChecked = conversation.id in selectedIds
                                         ConversationHistoryRow(
                                             conversation = conversation,
                                             isCurrentConversation = conversation.id == state.selectedConversationId,
-                                            showProjectBadge = isSearching || conversation.projectName != null,
+                                            showProjectBadge = isSearching,
                                             selectionMode = selectionMode,
                                             keepSelectionSlot = isSelectionTransitionActive,
                                             selectionProgress = selectionProgressProvider,
@@ -460,245 +681,41 @@ internal fun ConversationPanePanel(
                                             onDelete = { onConversationDelete(conversation) },
                                         )
                                     }
-                                }
-                            }
-
-                            if (!isSearching) {
-                                item(key = "section-projects") {
-                                    PaneSectionHeader(
-                                        label = stringResource(R.string.project_section_title),
-                                        isFirstSection = pinnedConversations.isEmpty() && visibleProactiveInbox.isEmpty(),
-                                        hasShortcutsAbove = true,
-                                        collapsible = !selectionMode,
-                                        expanded = projectsExpanded,
-                                        dimmedBySelection = selectionProgressProvider,
-                                        onToggleExpand = { projectsExpanded = !projectsExpanded },
-                                        trailingAction = if (state.projects.isNotEmpty()) {
-                                            {
-                                                val createLabel = stringResource(R.string.project_create)
-                                                Box(
-                                                    modifier = Modifier.size(20.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .requiredSize(32.dp)
-                                                            .clip(CircleShape)
-                                                            .clickable(
-                                                                enabled = !selectionMode,
-                                                                role = Role.Button,
-                                                                onClickLabel = createLabel,
-                                                                onClick = onCreateProject,
-                                                            ),
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Icon(
-                                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.AddFolder),
-                                                            contentDescription = createLabel,
-                                                            modifier = Modifier.size(18.dp),
-                                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        } else null,
-                                    )
-                                }
-                                if (projectsExpanded) {
-                                    if (state.projects.isEmpty()) {
-                                        item(key = "project_create_row") {
-                                            PaneCreateProjectRow(
-                                                enabled = !selectionMode,
-                                                selectionProgress = selectionProgressProvider,
-                                                onClick = onCreateProject,
-                                            )
-                                        }
-                                    } else {
-                                        state.projects.forEach { project ->
-                                            val isProjectExpanded = project.id in expandedProjectIds
-                                            val isDraftActive = state.selectedConversationId == null &&
-                                                state.activeProjectId == project.id
-                                            val isActiveProject = state.activeProjectId == project.id
-                                            val allProjectChats = conversationsByProjectId[project.id].orEmpty()
-                                            item(key = "project-${project.id}") {
-                                                PaneProjectRow(
-                                                    project = project,
-                                                    expanded = isProjectExpanded,
-                                                    isDraftActive = !selectionMode && isDraftActive,
-                                                    isActiveProject = !selectionMode && isActiveProject,
-                                                    enabled = !selectionMode,
-                                                    selectionProgress = selectionProgressProvider,
-                                                    backdrop = paneBackdrop,
-                                                    onToggleExpand = {
-                                                        expandedProjectIds = if (isProjectExpanded) {
-                                                            expandedProjectIds - project.id
-                                                        } else {
-                                                            expandedProjectIds + project.id
-                                                        }
-                                                    },
-                                                    onNewConversation = {
-                                                        if (project.id !in expandedProjectIds) {
-                                                            expandedProjectIds = expandedProjectIds + project.id
-                                                        }
-                                                        onProjectNewConversation(project.id)
-                                                    },
-                                                    onEdit = { onProjectEdit(project.id) },
-                                                    onOpenFiles = onOpenWorkspaceFiles,
-                                                    onOpenTerminal = onOpenTerminal,
-                                                    onDelete = { onProjectDelete(project.id) },
-                                                )
-                                            }
-                                            if (isProjectExpanded) {
-                                                if (allProjectChats.isEmpty()) {
-                                                    item(key = "project-empty-${project.id}") {
-                                                        PaneProjectEmptyRow(
-                                                            enabled = !selectionMode,
-                                                            selectionProgress = selectionProgressProvider,
-                                                            onClick = { onProjectNewConversation(project.id) },
-                                                        )
-                                                    }
-                                                } else {
-                                                    val showingAll = project.id in showAllProjectIds
-                                                    val visibleChats = if (showingAll) {
-                                                        allProjectChats
-                                                    } else {
-                                                        allProjectChats.take(PROJECT_COLLAPSED_PREVIEW_LIMIT)
-                                                    }
-                                                    items(
-                                                        items = visibleChats,
-                                                        key = { "project-${project.id}-${it.id}" },
-                                                    ) { conversation ->
-                                                        val isChecked = conversation.id in selectedIds
-                                                        ConversationHistoryRow(
-                                                            conversation = conversation,
-                                                            isCurrentConversation = conversation.id == state.selectedConversationId,
-                                                            showProjectBadge = false,
-                                                            leadingIndent = ProjectChildIndent,
-                                                            selectionMode = selectionMode,
-                                                            keepSelectionSlot = isSelectionTransitionActive,
-                                                            selectionProgress = selectionProgressProvider,
-                                                            checked = isChecked,
-                                                            backdrop = paneBackdrop,
-                                                            onClick = {
-                                                                if (selectionMode) {
-                                                                    selectedIds = if (isChecked) {
-                                                                        selectedIds - conversation.id
-                                                                    } else {
-                                                                        selectedIds + conversation.id
-                                                                    }
-                                                                } else {
-                                                                    onConversationSelected(conversation.id)
-                                                                }
-                                                            },
-                                                            onTogglePin = { onConversationTogglePin(conversation) },
-                                                            onRename = { onConversationRename(conversation) },
-                                                            onMoveToProject = { onConversationMoveToProject(conversation) },
-                                                            onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
-                                                            onExport = { onConversationExport(conversation) },
-                                                            onCopyId = { onConversationCopyId(conversation) },
-                                                            onEnterSelectionMode = {
-                                                                selectionMode = true
-                                                                selectedIds = setOf(conversation.id)
-                                                            },
-                                                            onDelete = { onConversationDelete(conversation) },
-                                                        )
-                                                    }
-                                                    val hiddenCount = allProjectChats.size - PROJECT_COLLAPSED_PREVIEW_LIMIT
-                                                    if (hiddenCount > 0) {
-                                                        item(key = "project-more-${project.id}") {
-                                                            PaneProjectMoreRow(
-                                                                showingAll = showingAll,
-                                                                hiddenCount = hiddenCount,
-                                                                enabled = !selectionMode,
-                                                                selectionProgress = selectionProgressProvider,
-                                                                onClick = {
-                                                                    showAllProjectIds = if (showingAll) {
-                                                                        showAllProjectIds - project.id
-                                                                    } else {
-                                                                        showAllProjectIds + project.id
-                                                                    }
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                } else if (pinnedConversations.isEmpty() && (isSearching || state.projects.isEmpty())) {
+                                    item(key = "pane_empty_conversations") {
+                                        EmptyConversations(isSearching = isSearching)
                                     }
-                                }
-                            }
-
-                            if (historyConversations.isNotEmpty()) {
-                                item(key = "section-history") {
-                                    PaneSectionHeader(
-                                        label = stringResource(R.string.conversation_section_history),
-                                        isFirstSection = isSearching && pinnedConversations.isEmpty(),
-                                        hasShortcutsAbove = !isSearching,
-                                        collapsible = false,
-                                        expanded = true,
-                                        onToggleExpand = {},
-                                    )
-                                }
-                                items(
-                                    items = historyConversations,
-                                    key = { it.id },
-                                ) { conversation ->
-                                    val isChecked = conversation.id in selectedIds
-                                    ConversationHistoryRow(
-                                        conversation = conversation,
-                                        isCurrentConversation = conversation.id == state.selectedConversationId,
-                                        showProjectBadge = isSearching,
-                                        selectionMode = selectionMode,
-                                        keepSelectionSlot = isSelectionTransitionActive,
-                                        selectionProgress = selectionProgressProvider,
-                                        checked = isChecked,
-                                        backdrop = paneBackdrop,
-                                        onClick = {
-                                            if (selectionMode) {
-                                                selectedIds = if (isChecked) {
-                                                    selectedIds - conversation.id
-                                                } else {
-                                                    selectedIds + conversation.id
-                                                }
-                                            } else {
-                                                onConversationSelected(conversation.id)
-                                            }
-                                        },
-                                        onTogglePin = { onConversationTogglePin(conversation) },
-                                        onRename = { onConversationRename(conversation) },
-                                        onMoveToProject = { onConversationMoveToProject(conversation) },
-                                        onRemoveFromProject = { onConversationRemoveFromProject(conversation) },
-                                        onExport = { onConversationExport(conversation) },
-                                        onCopyId = { onConversationCopyId(conversation) },
-                                        onEnterSelectionMode = {
-                                            selectionMode = true
-                                            selectedIds = setOf(conversation.id)
-                                        },
-                                        onDelete = { onConversationDelete(conversation) },
-                                    )
-                                }
-                            } else if (pinnedConversations.isEmpty() && (isSearching || state.projects.isEmpty())) {
-                                item(key = "pane_empty_conversations") {
-                                    EmptyConversations(isSearching = isSearching)
                                 }
                             }
                         }
                     }
-                    ConversationPaneTopBar(
-                        containerColor = containerColor,
-                        backdrop = paneBackdrop,
-                        onNewConversation = onNewConversation,
-                        backdropAlpha = topBlurAlphaProvider,
-                        selectionMode = selectionMode,
-                        keepBothBarsMounted = isSelectionTransitionActive,
-                        selectionProgress = selectionProgressProvider,
-                        selectedCount = selectedIds.size,
-                        allSelected = allSelected,
-                        onCancelSelection = exitSelectionMode,
-                        onToggleSelectAll = toggleSelectAll,
-                        showMultiSelectEntry = selectableConversationIds.isNotEmpty(),
-                        onEnterSelectionMode = enterSelectionMode,
-                    )
+                    Column {
+                        ConversationPaneTopBar(
+                            containerColor = containerColor,
+                            backdrop = paneBackdrop,
+                            onNewConversation = onNewConversation,
+                            backdropAlpha = topBlurAlphaProvider,
+                            selectionMode = selectionMode,
+                            keepBothBarsMounted = isSelectionTransitionActive,
+                            selectionProgress = selectionProgressProvider,
+                            selectedCount = selectedIds.size,
+                            allSelected = allSelected,
+                            onCancelSelection = exitSelectionMode,
+                            onToggleSelectAll = toggleSelectAll,
+                            showMultiSelectEntry = codexHistory == null && selectableConversationIds.isNotEmpty(),
+                            onEnterSelectionMode = enterSelectionMode,
+                        )
+                        if (onSelectCodex != null && !selectionMode) {
+                            Column(Modifier.fillMaxWidth().background(containerColor)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))) {
+                                ConversationPaneSearch(state.searchQuery, onSearchChange)
+                                CodingAgentPicker(
+                                    isCodex = codexHistory != null,
+                                    onSelectCodex = onSelectCodex,
+                                )
+                            }
+                        }
+                    }
                     ConversationPaneBottomDock(
                         query = state.searchQuery,
                         isRevealed = isRevealed,
@@ -715,6 +732,7 @@ internal fun ConversationPanePanel(
                         selectedCount = selectedIds.size,
                         onBatchMove = requestBatchMove,
                         onBatchDelete = requestBatchDelete,
+                        searchInHeader = onSelectCodex != null,
                     )
                 },
             ) { measurables, constraints ->

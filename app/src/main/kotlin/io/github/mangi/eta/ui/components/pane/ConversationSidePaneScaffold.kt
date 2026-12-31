@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
@@ -62,7 +65,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private object ConversationPaneMetrics {
     val PaneMaxWidth = 340.dp
-    val PaneWidthFraction = 0.84f
+    val PaneWidthFraction = 0.75f
     val DockedPaneMinWidth = 280.dp
     val DockedPaneMaxWidth = 320.dp
     const val DockedPaneWidthFraction = 0.28f
@@ -75,7 +78,7 @@ private object ConversationPaneMetrics {
 }
 
 @Composable
-fun ConversationSidePaneScaffold(
+internal fun ConversationSidePaneScaffold(
     state: ConversationPaneUiState,
     paneState: ConversationPaneState,
     backHandlerEnabled: Boolean,
@@ -93,7 +96,8 @@ fun ConversationSidePaneScaffold(
     onProjectEdit: (String) -> Unit = {},
     onProjectDelete: (String) -> Unit = {},
     onOpenWorkspaceFiles: () -> Unit = {},
-    onOpenCodex: () -> Unit = {},
+    onSelectCodex: ((Boolean) -> Unit)? = null,
+    codexHistory: (LazyListScope.() -> Unit)? = null,
     onOpenTerminal: () -> Unit = {},
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
@@ -158,7 +162,9 @@ fun ConversationSidePaneScaffold(
             }
             val isPanelRevealed = if (isDocked) isDockedRevealed else isDrawerRevealed
             val blockChatForDrawer = !isDocked && isDrawerRevealed
-            val panelListState = rememberLazyListState()
+            val etaListState = rememberLazyListState()
+            val codexListState = rememberLazyListState()
+            val panelListState = if (codexHistory == null) etaListState else codexListState
             val scope = rememberCoroutineScope()
             val focusManager = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
@@ -235,7 +241,7 @@ fun ConversationSidePaneScaffold(
                     ),
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
-                // 窄屏下两个槽位按同一位移推移；平板停靠模式下右侧主舞台随侧栏伸缩实时重测宽度并排重排。
+                // 手机侧栏覆盖聊天画布，平板侧栏与聊天画布并排。
                 Layout(
                     modifier = Modifier.fillMaxSize(),
                     content = {
@@ -259,7 +265,8 @@ fun ConversationSidePaneScaffold(
                             onProjectEdit = onProjectEdit,
                             onProjectDelete = onProjectDelete,
                             onOpenWorkspaceFiles = onOpenWorkspaceFiles,
-                            onOpenCodex = onOpenCodex,
+                            onSelectCodex = onSelectCodex,
+                            codexHistory = codexHistory,
                             onOpenTerminal = onOpenTerminal,
                             onConversationMoveToProject = onConversationMoveToProject,
                             onConversationRemoveFromProject = onConversationRemoveFromProject,
@@ -273,6 +280,9 @@ fun ConversationSidePaneScaffold(
                             },
                             showEdgeBorder = !isDocked,
                             modifier = Modifier
+                                .then(if (isDocked) Modifier else Modifier.clip(
+                                    RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+                                ))
                                 .focusProperties { onEnter = { if (!isPanelRevealed) cancelFocusChange() } }
                                 .focusGroup()
                                 .then(if (!isPanelRevealed) Modifier.clearAndSetSemantics {} else Modifier),
@@ -358,9 +368,8 @@ fun ConversationSidePaneScaffold(
                         layout(constraints.maxWidth, constraints.maxHeight) {
                             // 物理左侧是会话区；不随 RTL 改变两个槽位的关系。
                             val motion = conversationPaneMotion(paneState.offset, paneWidthPx)
-                            val offset = motion.foregroundOffset.fastRoundToInt()
-                            panel.placeWithLayer(offset - panel.width, 0)
-                            page.placeWithLayer(offset, 0)
+                            page.placeWithLayer(0, 0)
+                            panel.placeWithLayer(motion.panelOffset.fastRoundToInt(), 0)
                         }
                     }
                 }

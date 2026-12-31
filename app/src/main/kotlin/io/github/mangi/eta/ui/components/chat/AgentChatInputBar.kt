@@ -211,6 +211,10 @@ internal fun AgentChatInputBar(
     glassBackdrop: Backdrop? = null,
     placeholderOverride: String? = null,
     modifier: Modifier = Modifier,
+    submitEnabled: Boolean = true,
+    allowSubmitWhileStreaming: Boolean = true,
+    leadingActions: (@Composable () -> Unit)? = null,
+    streamingPlaceholderOverride: String? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -233,8 +237,10 @@ internal fun AgentChatInputBar(
                 }
                 textFieldState.text.toString().trim()
             }
-            textFieldState.clearText()
-            onSubmit(toSubmit)
+            if (submitEnabled && (!isStreaming || allowSubmitWhileStreaming)) {
+                textFieldState.clearText()
+                onSubmit(toSubmit)
+            }
         },
         onResult = { recognized ->
             textFieldState.edit {
@@ -265,9 +271,8 @@ internal fun AgentChatInputBar(
     LaunchedEffect(isEditingMessage, recognitionEnabled) { dictation.cancel() }
     var wasEditingMessage by remember { mutableStateOf(isEditingMessage) }
     var syncedVersion by remember { mutableIntStateOf(inputSyncVersion) }
-    val canSend = textFieldState.text.isNotBlank() ||
-        pendingImages.isNotEmpty() ||
-        pendingFileReferences.isNotEmpty()
+    val canSend = submitEnabled && (!isStreaming || allowSubmitWhileStreaming) &&
+        (textFieldState.text.isNotBlank() || pendingImages.isNotEmpty() || pendingFileReferences.isNotEmpty())
 
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
         // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
@@ -496,7 +501,7 @@ internal fun AgentChatInputBar(
                                 character != null && isStreaming ->
                                     stringResource(R.string.chat_character_typing, character.characterName)
                                 character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
-                                isStreaming -> stringResource(R.string.chat_eta_working)
+                                isStreaming -> streamingPlaceholderOverride ?: stringResource(R.string.chat_eta_working)
                                 !placeholderOverride.isNullOrBlank() -> placeholderOverride
                                 hasMessages -> stringResource(R.string.chat_input_reply_hint)
                                 else -> stringResource(R.string.chat_input_hint)
@@ -573,6 +578,8 @@ internal fun AgentChatInputBar(
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
                             }
+                        } else if (leadingActions != null) {
+                            leadingActions()
                         } else {
                             val triggerFromShortcut: (ComposerTriggerKind) -> Unit = { kind ->
                                 focusRequester.requestFocus()
