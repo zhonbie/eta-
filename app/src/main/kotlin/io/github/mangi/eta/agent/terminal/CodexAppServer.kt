@@ -186,7 +186,18 @@ internal class CodexAppServer(
         }
     }
 
+    fun projectInstructions(cwd: String): String = call("config/read", JSONObject().put("cwd", cwd))
+        .getJSONObject("config").string("developer_instructions")
+
     companion object {
+        private val prootInstructions = """
+            This Codex session runs inside Android PRoot. If a shell tool reports that it cannot start
+            bubblewrap, mount the sandbox, or create a user namespace, explain the failure and use the
+            shell tool's require_escalated option for the specific project command that needs to run.
+            Include the command's purpose in the approval request. The user decides whether to allow it
+            outside the Codex sandbox. If the user declines, respect that decision.
+        """.trimIndent()
+
         fun launchCommand(channel: CodexChannel?): String = buildString {
             append(CodexWorkspace.HOME).append(" ")
             if (channel != null) {
@@ -214,11 +225,19 @@ internal class CodexAppServer(
             .put("sourceKinds", JSONArray(listOf("vscode", "appServer")))
             .put("limit", 40).apply { cursor?.let { put("cursor", it) } }
 
-        fun threadParams(cwd: String, defaults: CodexDefaults, thread: CodexThread?, channel: CodexChannel?): JSONObject =
+        fun threadParams(
+            cwd: String,
+            defaults: CodexDefaults,
+            thread: CodexThread?,
+            channel: CodexChannel?,
+            projectInstructions: String = "",
+        ): JSONObject =
             JSONObject().put("cwd", cwd).put("sandbox", defaults.sandbox).put("approvalPolicy", "on-request")
                 .put("approvalsReviewer", "user").apply {
                     if (thread == null) put("threadSource", CodexWorkspace.CLIENT)
                     else put("threadId", thread.id).put("excludeTurns", true)
+                    put("developerInstructions", listOf(projectInstructions, prootInstructions)
+                        .filter { it.isNotBlank() }.joinToString("\n\n"))
                     put("modelProvider", channel?.let { "eta-channel-${it.id}" } ?: "openai")
                     val model = channel?.model ?: thread?.takeIf { it.provider == "openai" }?.model.orEmpty()
                         .ifBlank { defaults.model }

@@ -106,8 +106,9 @@ internal object CodexSessions {
                                 }
                             }
                         }
+                        val instructions = server.projectInstructions(cwd)
                         val open = server.call(if (thread == null) "thread/start" else "thread/resume",
-                            CodexAppServer.threadParams(cwd, defaults, thread, channel))
+                            CodexAppServer.threadParams(cwd, defaults, thread, channel, instructions))
                         val native = CodexThread.parse(open.getJSONObject("thread"))
                         activeThread = native.id
                         val input = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))

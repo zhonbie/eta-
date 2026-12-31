@@ -5,16 +5,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -222,15 +225,6 @@ internal fun CodexConversationScreen(
                     })
                 }
                 items(items, key = { it.id }) { entry -> CodexMessage(entry, live?.running == true) }
-                live?.approval?.let { request -> item(key = "approval") {
-                    CodingCard {
-                        BasicComponent(title = request.title, summary = request.detail)
-                        Row(Modifier.padding(horizontal = 12.dp)) {
-                            TextButton("拒绝", onClick = { CodexSessions.answer(request.id, false) })
-                            TextButton("本次允许", onClick = { CodexSessions.answer(request.id, true) })
-                        }
-                    }
-                } }
                 if (loading && history.isEmpty()) item { CodexNote("正在读取历史…") }
                 if (items.isEmpty() && !loading && error == null) item { CodexNote("告诉 Codex 要在这个项目里做什么。") }
                 (runError ?: error)?.let { message -> item {
@@ -240,6 +234,19 @@ internal fun CodexConversationScreen(
                         if (active != null && runError != null) TextButton("恢复输入", onClick = { input.setTextAndPlaceCursorAtEnd(active.prompt) })
                     }
                 } }
+            }
+            live?.approval?.let { request ->
+                CodingCard {
+                    Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                        SelectionContainer {
+                            BasicComponent(title = request.title, summary = request.detail)
+                        }
+                    }
+                    Row(Modifier.padding(horizontal = 12.dp)) {
+                        TextButton("拒绝", onClick = { CodexSessions.answer(request.id, false) })
+                        TextButton("本次允许", onClick = { CodexSessions.answer(request.id, true) })
+                    }
+                }
             }
             when {
                 live?.running == true -> Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

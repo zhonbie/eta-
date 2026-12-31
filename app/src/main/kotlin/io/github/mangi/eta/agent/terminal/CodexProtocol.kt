@@ -49,7 +49,7 @@ internal data class CodexApproval(val id: Any, val title: String, val detail: St
 
 internal fun codexApproval(method: String, id: Any, params: JSONObject): CodexApproval? = when (method) {
     "item/commandExecution/requestApproval" -> CodexApproval(
-        id, "允许执行这条命令？",
+        id, "允许在 Codex 沙箱外执行这条命令？",
         listOf(params.string("command"), params.string("cwd"), params.string("reason"),
             params.optJSONObject("networkApprovalContext")?.string("host").orEmpty())
             .filter { it.isNotBlank() }.joinToString("\n"),
