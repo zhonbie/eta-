@@ -4,6 +4,7 @@ import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import java.io.IOException
+import java.net.ProtocolException
 import java.net.SocketTimeoutException
 import javax.net.ssl.SSLHandshakeException
 import org.json.JSONObject
@@ -39,6 +40,31 @@ class AgentModelRetryTest {
         })
         assertEquals(2, result.round)
         assertEquals(listOf(2_000L), delays)
+    }
+
+    @Test
+    fun retriesTruncatedHttpResponsesButNotMalformedProtocol() {
+        for (detail in listOf("connection closed", "connection is closed", "unexpected end of stream")) {
+            val disconnect = ProtocolException(detail)
+            val classified = requireNotNull(AgentModelFailure.transport(disconnect))
+            assertEquals("MODEL_CONNECTION_FAILED", classified.code)
+            assertTrue(classified.retryable)
+            assertSame(disconnect, classified.cause)
+
+            var calls = 0
+            val delays = mutableListOf<Long>()
+            val result = complete(AgentModelRetry { _, delay -> delays += delay }, provider { _, _ ->
+                if (calls++ == 0) throw disconnect
+                response()
+            })
+            assertEquals(2, result.round)
+            assertEquals(2, calls)
+            assertEquals(listOf(2_000L), delays)
+        }
+        val malformed = ProtocolException("Unexpected status line")
+        assertSame(malformed, assertThrows(ProtocolException::class.java) {
+            complete(AgentModelRetry { _, _ -> fail("Unexpected retry") }, provider { _, _ -> throw malformed })
+        })
     }
 
     @Test

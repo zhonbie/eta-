@@ -185,18 +185,25 @@ internal class AgentModelFailure(
                 ),
                 failure,
             )
-            is SSLException, is ProtocolException -> null
-            is IOException -> AgentModelFailure(
-                "MODEL_CONNECTION_FAILED",
-                true,
-                AppStrings.get(
-                    R.string.model_err_connection_failed,
-                    "模型连接中断或暂时无法建立，请检查网络与服务商状态。",
-                ),
-                failure,
-            )
+            is SSLException -> null
+            is ProtocolException -> when (failure.message?.trim()?.lowercase()) {
+                // HTTP also uses ProtocolException for truncated bodies, separate from malformed replies.
+                "connection closed", "connection is closed", "unexpected end of stream" -> connectionFailure(failure)
+                else -> null
+            }
+            is IOException -> connectionFailure(failure)
             else -> null
         }
+
+        private fun connectionFailure(cause: IOException) = AgentModelFailure(
+            "MODEL_CONNECTION_FAILED",
+            true,
+            AppStrings.get(
+                R.string.model_err_connection_failed,
+                "模型连接中断或暂时无法建立，请检查网络与服务商状态。",
+            ),
+            cause,
+        )
 
         private fun isContextOverflow(error: JSONObject?, status: Int? = null): Boolean {
             if (status == 413) return true
