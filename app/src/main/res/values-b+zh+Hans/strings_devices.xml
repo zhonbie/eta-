@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devices_title">已登录设备</string>
+    <string name="devices_pairing_title">配对新设备</string>
+    <string name="devices_pairing_note">生成一次性配对码（10 分钟过期、用过即废），在另一台设备打开网页控制台配对页输入，或在下方手动兑换。当前版本没有扫码库，配对走文本码输入。</string>
+    <string name="devices_pairing_generate">生成配对码</string>
+    <string name="devices_pairing_generate_summary">旧码立即作废；明文只显示这一次，本机只存哈希</string>
+    <string name="devices_pairing_expires">过期时间：%1$s</string>
+    <string name="devices_pairing_url">配对页：%1$s</string>
+    <string name="devices_pairing_cancel">作废这个配对码</string>
+    <string name="devices_redeem_title">输入配对码添加设备</string>
+    <string name="devices_redeem_name_label">设备名</string>
+    <string name="devices_redeem_code_label">配对码</string>
+    <string name="devices_redeem_action">兑换并添加设备</string>
+    <string name="devices_redeem_done">设备已添加</string>
+    <string name="devices_redeem_failed">配对码无效、已过期或已用过</string>
+    <string name="devices_token_once">设备令牌只显示这一次，存好它；丢了就撤销这台设备重新配对：</string>
+    <string name="devices_token_hide">我已保存，隐藏令牌</string>
+    <string name="devices_list_title">已登录设备</string>
+    <string name="devices_list_empty">还没有已配对设备。生成配对码，在另一台设备上完成配对。</string>
+    <string name="devices_status_logged_in">已登录</string>
+    <string name="devices_status_revoked">已撤销</string>
+    <string name="devices_last_seen">最近活跃 %1$s</string>
+    <string name="devices_created">配对于 %1$s</string>
+    <string name="devices_revoke">撤销这台设备</string>
+    <string name="devices_revoke_summary">撤销后它的令牌立刻失效，网页控制台马上进不去</string>
+    <string name="devices_revoke_confirm">确认撤销</string>
+    <string name="devices_delete_record">删除这条记录</string>
+    <string name="devices_web_title">网页版远程控制台</string>
+    <string name="devices_web_switch">开启网页控制台</string>
+    <string name="devices_web_switch_summary">只绑局域网地址，令牌鉴权，只读状态页（主机/蜂巢任务/设备）</string>
+    <string name="devices_web_url">控制台地址：%1$s</string>
+    <string name="devices_web_pair_url">新设备配对页：%1$s</string>
+    <string name="devices_web_warning">局域网 HTTP 是明文传输，只在可信 Wi-Fi 下短时开启，用完关闭。控制台只有只读状态，没有执行入口。</string>
+    <string name="ssh_more_backup">对话备份</string>
+    <string name="ssh_more_backup_summary">导出/恢复对话与设置（含主机归属，不含凭据）</string>
+    <string name="ssh_more_devices">已登录设备</string>
+    <string name="ssh_more_devices_summary">配对新设备、管理与撤销已登录设备</string>
+    <string name="ssh_more_web_console">网页版远程控制台</string>
+    <string name="ssh_more_web_console_summary">局域网只读状态页，令牌鉴权，开关控制启停</string>
+</resources>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devices_title">已登入裝置</string>
+    <string name="devices_pairing_title">配對新裝置</string>
+    <string name="devices_pairing_note">生成一次性配對碼（10 分鐘過期、用過即廢），在另一台裝置打開網頁控制台配對頁輸入，或在下方手動兌換。目前版本沒有掃碼庫，配對走文字碼輸入。</string>
+    <string name="devices_pairing_generate">生成配對碼</string>
+    <string name="devices_pairing_generate_summary">舊碼立即作廢；明文只顯示這一次，本機只存雜湊</string>
+    <string name="devices_pairing_expires">過期時間：%1$s</string>
+    <string name="devices_pairing_url">配對頁：%1$s</string>
+    <string name="devices_pairing_cancel">作廢這個配對碼</string>
+    <string name="devices_redeem_title">輸入配對碼新增裝置</string>
+    <string name="devices_redeem_name_label">裝置名</string>
+    <string name="devices_redeem_code_label">配對碼</string>
+    <string name="devices_redeem_action">兌換並新增裝置</string>
+    <string name="devices_redeem_done">裝置已新增</string>
+    <string name="devices_redeem_failed">配對碼無效、已過期或已用過</string>
+    <string name="devices_token_once">裝置令牌只顯示這一次，存好它；丟了就撤銷這台裝置重新配對：</string>
+    <string name="devices_token_hide">我已保存，隱藏令牌</string>
+    <string name="devices_list_title">已登入裝置</string>
+    <string name="devices_list_empty">還沒有已配對裝置。生成配對碼，在另一台裝置上完成配對。</string>
+    <string name="devices_status_logged_in">已登入</string>
+    <string name="devices_status_revoked">已撤銷</string>
+    <string name="devices_last_seen">最近活躍 %1$s</string>
+    <string name="devices_created">配對於 %1$s</string>
+    <string name="devices_revoke">撤銷這台裝置</string>
+    <string name="devices_revoke_summary">撤銷後它的令牌立刻失效，網頁控制台馬上進不去</string>
+    <string name="devices_revoke_confirm">確認撤銷</string>
+    <string name="devices_delete_record">刪除這條記錄</string>
+    <string name="devices_web_title">網頁版遠端控制台</string>
+    <string name="devices_web_switch">開啟網頁控制台</string>
+    <string name="devices_web_switch_summary">只綁區域網路位址，令牌鑑權，唯讀狀態頁（主機/蜂巢任務/裝置）</string>
+    <string name="devices_web_url">控制台位址：%1$s</string>
+    <string name="devices_web_pair_url">新裝置配對頁：%1$s</string>
+    <string name="devices_web_warning">區域網路 HTTP 是明文傳輸，只在可信 Wi-Fi 下短時開啟，用完關閉。控制台只有唯讀狀態，沒有執行入口。</string>
+    <string name="ssh_more_backup">對話備份</string>
+    <string name="ssh_more_backup_summary">匯出/恢復對話與設定（含主機歸屬，不含憑據）</string>
+    <string name="ssh_more_devices">已登入裝置</string>
+    <string name="ssh_more_devices_summary">配對新裝置、管理與撤銷已登入裝置</string>
+    <string name="ssh_more_web_console">網頁版遠端控制台</string>
+    <string name="ssh_more_web_console_summary">區域網路唯讀狀態頁，令牌鑑權，開關控制啟停</string>
+</resources>

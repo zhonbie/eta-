@@ -57,6 +57,10 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object Hive : AppRoute
 
+    /** 配对与设备页；section 为 "web" 时网页控制台排最前。 */
+    @Serializable
+    data class Devices(val section: String = "devices") : AppRoute
+
     @Serializable
     data class SshTerminal(val hostId: String) : AppRoute
 

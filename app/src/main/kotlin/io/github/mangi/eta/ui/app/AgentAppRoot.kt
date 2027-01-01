@@ -82,6 +82,7 @@ import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
 import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
+import io.github.mangi.eta.ui.screens.devices.DevicesScreen
 import io.github.mangi.eta.ui.screens.hive.HiveScreen
 import io.github.mangi.eta.ui.screens.ssh.SshHostsScreen
 import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
@@ -893,10 +894,15 @@ fun AgentAppRoot(
                 onBack = onPop,
                 onOpenTerminal = { onPush(AppRoute.SshTerminal(it)) },
                 onOpenHive = { onPush(AppRoute.Hive) },
+                onOpenBackup = { onPush(AppRoute.DataBackup) },
+                onOpenDevices = { section -> onPush(AppRoute.Devices(section)) },
             )
         }
         secondaryEntry<AppRoute.Hive>(swipeDismiss, showTopBarBackButton) {
             HiveScreen(onBack = onPop, onManageHosts = { onPush(AppRoute.SshHosts) })
+        }
+        secondaryEntry<AppRoute.Devices>(swipeDismiss, showTopBarBackButton) { route ->
+            DevicesScreen(onBack = onPop, section = route.section)
         }
         secondaryEntry<AppRoute.SshTerminal>(swipeDismiss, showTopBarBackButton) { route ->
             SshTerminalScreen(hostId = route.hostId, onBack = onPop)
@@ -2214,6 +2220,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     is AppRoute.SpaceDetail,
     AppRoute.SshHosts,
     AppRoute.Hive,
+    is AppRoute.Devices,
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,

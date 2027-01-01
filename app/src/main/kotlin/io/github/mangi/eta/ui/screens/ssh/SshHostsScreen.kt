@@ -65,6 +65,8 @@ internal fun SshHostsScreen(
     onBack: () -> Unit,
     onOpenTerminal: (String) -> Unit,
     onOpenHive: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
+    onOpenDevices: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -502,6 +504,21 @@ internal fun SshHostsScreen(
                         title = stringResource(R.string.hive_entry),
                         summary = stringResource(R.string.hive_entry_summary),
                         onClick = onOpenHive,
+                    )
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_more_backup),
+                        summary = stringResource(R.string.ssh_more_backup_summary),
+                        onClick = onOpenBackup,
+                    )
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_more_devices),
+                        summary = stringResource(R.string.ssh_more_devices_summary),
+                        onClick = { onOpenDevices("devices") },
+                    )
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_more_web_console),
+                        summary = stringResource(R.string.ssh_more_web_console_summary),
+                        onClick = { onOpenDevices("web") },
                     )
                     BasicComponent(
                         title = stringResource(R.string.ssh_export_hosts),

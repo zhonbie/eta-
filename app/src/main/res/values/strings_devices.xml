@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devices_title">Signed-in devices</string>
+    <string name="devices_pairing_title">Pair a new device</string>
+    <string name="devices_pairing_note">Generate a one-time pairing code (expires in 10 minutes, single use). Enter it on the web console pairing page from another device, or redeem it below. There is no QR scanner library in this build, so pairing uses the text code.</string>
+    <string name="devices_pairing_generate">Generate pairing code</string>
+    <string name="devices_pairing_generate_summary">Any old code is invalidated; shown once, only its hash is stored</string>
+    <string name="devices_pairing_expires">Expires: %1$s</string>
+    <string name="devices_pairing_url">Pairing page: %1$s</string>
+    <string name="devices_pairing_cancel">Invalidate this code</string>
+    <string name="devices_redeem_title">Add device with a code</string>
+    <string name="devices_redeem_name_label">Device name</string>
+    <string name="devices_redeem_code_label">Pairing code</string>
+    <string name="devices_redeem_action">Redeem &amp; add device</string>
+    <string name="devices_redeem_done">Device added</string>
+    <string name="devices_redeem_failed">Code is invalid, expired, or already used</string>
+    <string name="devices_token_once">Device token shown only once. Save it; if lost, revoke this device and pair again:</string>
+    <string name="devices_token_hide">Saved, hide token</string>
+    <string name="devices_list_title">Signed-in devices</string>
+    <string name="devices_list_empty">No paired devices yet. Generate a code and pair from another device.</string>
+    <string name="devices_status_logged_in">Signed in</string>
+    <string name="devices_status_revoked">Revoked</string>
+    <string name="devices_last_seen">Last active %1$s</string>
+    <string name="devices_created">Paired %1$s</string>
+    <string name="devices_revoke">Revoke this device</string>
+    <string name="devices_revoke_summary">Its token stops working immediately, including the web console</string>
+    <string name="devices_revoke_confirm">Confirm revoke</string>
+    <string name="devices_delete_record">Delete this record</string>
+    <string name="devices_web_title">Web remote console</string>
+    <string name="devices_web_switch">Enable web console</string>
+    <string name="devices_web_switch_summary">LAN address only, token auth, read-only status (hosts, hive tasks, devices)</string>
+    <string name="devices_web_url">Console: %1$s</string>
+    <string name="devices_web_pair_url">Pairing page for new devices: %1$s</string>
+    <string name="devices_web_warning">LAN HTTP is plaintext: enable it briefly on trusted Wi-Fi only, then turn it off. The console is read-only with no execution entry points.</string>
+    <string name="ssh_more_backup">Conversation backup</string>
+    <string name="ssh_more_backup_summary">Export/restore conversations and settings (host ownership included, credentials never)</string>
+    <string name="ssh_more_devices">Signed-in devices</string>
+    <string name="ssh_more_devices_summary">Pair new devices; manage and revoke signed-in devices</string>
+    <string name="ssh_more_web_console">Web remote console</string>
+    <string name="ssh_more_web_console_summary">LAN read-only status page with token auth</string>
+</resources>
