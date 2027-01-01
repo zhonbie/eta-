@@ -271,9 +271,9 @@ internal class AgentModelFailure(
          */
         private fun sanitizeDetail(raw: String): String {
             var text = raw.replace(Regex("[\r\n\t]+"), " ").trim()
-            text = text.replace(Regex("(?i)bearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer ***")
-            text = text.replace(Regex("(?i)\bsk-[A-Za-z0-9_-]{8,}"), "sk-***")
-            text = text.replace(Regex("\b[A-Za-z0-9_-]{40,}\b"), "***")
+            text = text.replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer ***")
+            text = text.replace(Regex("(?i)\\bsk-[A-Za-z0-9_-]{8,}"), "sk-***")
+            text = text.replace(Regex("\\b[A-Za-z0-9_-]{40,}\\b"), "***")
             return if (text.length > MAX_DETAIL_CHARS) text.take(MAX_DETAIL_CHARS) + "…" else text
         }
 

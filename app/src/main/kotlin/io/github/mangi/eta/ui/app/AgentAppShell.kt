@@ -613,6 +613,8 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     AppRoute.Spaces -> "空间"
     is AppRoute.SpaceDetail -> "空间"
     AppRoute.SshHosts -> stringResource(R.string.ssh_hosts_title)
+    AppRoute.Hive -> "蜂巢"
+    is AppRoute.Devices -> "已登录设备"
     is AppRoute.SshTerminal -> stringResource(R.string.ssh_terminal_title)
     is AppRoute.CustomExecutionPrompt -> "自定义提示词"
     is AppRoute.CustomExecutionPromptEditor -> when (route.id) {

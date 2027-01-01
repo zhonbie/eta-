@@ -1061,6 +1061,8 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
 
     AppRoute.SshHosts,
     is AppRoute.SshTerminal,
+    AppRoute.Hive,
+    is AppRoute.Devices,
     -> AppRoute.SshHosts
 
     AppRoute.CustomExecutionPrompt -> AppRoute.CustomExecutionPrompt
