@@ -244,6 +244,41 @@ fun AITypingIndicator(modifier: Modifier = Modifier) {
 
 private const val TypingDotsPeriodMs = 1_200
 
+/**
+ * 两参入口（候选2）：一行投影 + 回调集合。内部委托旧入口，渲染分支不变；
+ * 新调用方优先用这个，旧入口保留给尚未迁移的调用点。
+ */
+@Composable
+internal fun ChatMessageItem(row: MessageRowUi, actions: MessageRowActions) {
+    val options = row.options
+    ChatMessageItem(
+        message = row.message,
+        onSuggestionClick = actions.onSuggestionClick,
+        onRunTraceClick = actions.onRunTraceClick,
+        onOpenBrowser = actions.onOpenBrowser,
+        showBrowserShortcut = options.showBrowserShortcut,
+        modifier = options.modifier,
+        compact = options.compact,
+        assistantOverlay = options.assistantOverlay,
+        retainedStreamingState = options.retainedStreamingState,
+        showCopyAction = options.showCopyAction,
+        showMessageActions = options.showMessageActions,
+        showBranchAction = options.showBranchAction,
+        messageActionsEnabled = options.messageActionsEnabled,
+        isEditing = options.isEditing,
+        onEditMessage = actions.onEditMessage,
+        onDeleteMessage = actions.onDeleteMessage,
+        onRegenerateMessage = actions.onRegenerateMessage,
+        onBranchMessage = actions.onBranchMessage,
+        onSelectReplyCandidate = actions.onSelectReplyCandidate,
+        onEditGeneratedImage = actions.onEditGeneratedImage,
+        modelId = options.modelId,
+        modelDisplayName = options.modelDisplayName,
+        isFinalResult = options.isFinalResult,
+        showModelWithoutUsage = options.showModelWithoutUsage,
+    )
+}
+
 @Composable
 internal fun ChatMessageItem(
     message: AgentChatMessageUi,

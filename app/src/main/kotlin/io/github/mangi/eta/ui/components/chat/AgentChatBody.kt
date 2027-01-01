@@ -1207,37 +1207,43 @@ internal fun AgentConversationMessages(
                         is AgentTimelineEntry.Message -> {
                             val message = entry.message
                             Column(modifier = itemModifier) {
+                                // 候选2：投影成一行 + 回调集合，走两参入口（渲染不变）。
                                 ChatMessageItem(
-                                    message = message,
-                                    assistantOverlay = assistantOverlay,
-                                    retainedStreamingState = (message as? AgentMessageUi)
-                                        ?.let { streamingMarkdownStates[it.id] },
-                                    onSuggestionClick = onSuggestionClick,
-                                    onRunTraceClick = onRunTraceClick,
-                                    onOpenBrowser = onOpenBrowser,
-                                    showBrowserShortcut = message is ToolActivityMessageUi &&
-                                        message.toolName == "browser_use" &&
-                                        message.id == currentBrowserMessageId,
-                                    showCopyAction = message !is AgentMessageUi ||
-                                        message.characterEditable || message.id in finalResultMessageIds,
-                                    showMessageActions = !assistantOverlay &&
-                                        message.id != openingProactiveReplyId && (
-                                            message.id in finalResultMessageIds ||
-                                                (message is AgentMessageUi && message.characterEditable)
-                                            ),
-                                    messageActionsEnabled = messageActionsEnabled,
-                                    showBranchAction = !assistantOverlay && message.id in branchMessageIds,
-                                    onBranchMessage = onBranchMessage,
-                                    isEditing = message.id == editTargetMessageId,
-                                    onEditMessage = onEditMessage,
-                                    onDeleteMessage = onDeleteMessage,
-                                    onRegenerateMessage = onRegenerateMessage,
-                                    onSelectReplyCandidate = onSelectReplyCandidate,
-                                    onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
-                                    // 最终结果小字用会话当前模型（显示名优先，modelId 供单价匹配）。
-                                    modelId = modelId,
-                                    modelDisplayName = modelDisplayName,
-                                    isFinalResult = message.id in finalResultMessageIds,
+                                    row = message.toMessageRowUi(
+                                        MessageRowOptions(
+                                            assistantOverlay = assistantOverlay,
+                                            retainedStreamingState = (message as? AgentMessageUi)
+                                                ?.let { streamingMarkdownStates[it.id] },
+                                            showBrowserShortcut = message is ToolActivityMessageUi &&
+                                                message.toolName == "browser_use" &&
+                                                message.id == currentBrowserMessageId,
+                                            showCopyAction = message !is AgentMessageUi ||
+                                                message.characterEditable || message.id in finalResultMessageIds,
+                                            showMessageActions = !assistantOverlay &&
+                                                message.id != openingProactiveReplyId && (
+                                                    message.id in finalResultMessageIds ||
+                                                        (message is AgentMessageUi && message.characterEditable)
+                                                    ),
+                                            messageActionsEnabled = messageActionsEnabled,
+                                            showBranchAction = !assistantOverlay && message.id in branchMessageIds,
+                                            isEditing = message.id == editTargetMessageId,
+                                            // 最终结果小字用会话当前模型（显示名优先，modelId 供单价匹配）。
+                                            modelId = modelId,
+                                            modelDisplayName = modelDisplayName,
+                                            isFinalResult = message.id in finalResultMessageIds,
+                                        ),
+                                    ),
+                                    actions = MessageRowActions(
+                                        onSuggestionClick = onSuggestionClick,
+                                        onRunTraceClick = onRunTraceClick,
+                                        onOpenBrowser = onOpenBrowser,
+                                        onEditMessage = onEditMessage,
+                                        onDeleteMessage = onDeleteMessage,
+                                        onRegenerateMessage = onRegenerateMessage,
+                                        onBranchMessage = onBranchMessage,
+                                        onSelectReplyCandidate = onSelectReplyCandidate,
+                                        onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                    ),
                                 )
                                 if (!assistantOverlay && proactiveLead != null && message.id == openingProactiveReplyId) {
                                     ProactiveLeadActionBlock(
