@@ -16,7 +16,8 @@ import okhttp3.Response
 /**
  * 统一执行模型服务商 HTTP 请求：
  * - 凭据仅在请求发送前解析，401 恢复止于响应头，不重放已经开始的模型流；
- * - 本机 Magpie 端口首次命中连接拒绝时，按需拉起网关并单次重放（同样止于响应头前）。
+ * - 本机 Magpie 端口首次命中连接拒绝时，按需拉起网关并单次重放（同样止于响应头前）；
+ * - API Key 通道 OpenAI 风格端点 404 且地址缺版本段时，补 /v1 单次重试（Base URL 漏填 /v1 的容错）。
  */
 internal object ProviderHttp {
     fun <T> execute(
@@ -41,10 +42,12 @@ internal object ProviderHttp {
         var rejectedToken: String? = null
         var refreshed = false
         var localMagpieStartAttempted = false
+        var activeRequest = request
+        var v1FallbackAttempted = false
         while (true) {
             controller.throwIfCancelled()
             val token = profile?.let { accessToken(providerId, authMode, controller, rejectedToken) }
-            val authorized = if (token == null) request else request.newBuilder()
+            val authorized = if (token == null) activeRequest else activeRequest.newBuilder()
                 .header("Authorization", "Bearer $token")
                 .apply {
                     if (profile == ProviderConnectionProfile.OPENAI_CODEX) {
@@ -63,6 +66,12 @@ internal object ProviderHttp {
                     if (profile != null && response.code == 401 && !refreshed) {
                         rejectedToken = token
                         refreshed = true
+                    } else if (profile == null && response.code == 404 && !v1FallbackAttempted &&
+                        v1FallbackRequest(activeRequest)?.also { activeRequest = it } != null
+                    ) {
+                        // Base URL 漏填 /v1 时端点先 404，补上版本段只重试一次；
+                        // 第二次仍失败就按原样把错误交给调用方，不再猜测。
+                        v1FallbackAttempted = true
                     } else {
                         if (profile != null && response.code == 401) {
                             val failure = AgentModelFailure.http(response.code, response.peekBody(16_384).string())
@@ -78,7 +87,7 @@ internal object ProviderHttp {
                 controller.throwIfCancelled()
                 if (!responseReceived &&
                     isConnectException(failure) &&
-                    MagpieGatewayHost.isLocalMagpieEndpoint(request.url)
+                    MagpieGatewayHost.isLocalMagpieEndpoint(activeRequest.url)
                 ) {
                     if (!localMagpieStartAttempted) {
                         localMagpieStartAttempted = true
@@ -94,6 +103,14 @@ internal object ProviderHttp {
                 binding.close()
             }
         }
+    }
+
+    /** 仅当请求体可重放（或无请求体）时才允许换地址重试，避免流式上传被截断重发。 */
+    private fun v1FallbackRequest(request: Request): Request? {
+        val body = request.body
+        if (body != null && !body.isRepeatable()) return null
+        val fallback = ProviderUrls.openAiV1FallbackUrl(request.url) ?: return null
+        return request.newBuilder().url(fallback).build()
     }
 
     private fun localMagpieFailure(result: MagpieActionResult.Failed): AgentModelFailure =

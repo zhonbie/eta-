@@ -118,7 +118,7 @@ internal fun ProviderIcon(
     }
 }
 
-internal enum class TagChipTone { Normal, Emphasized }
+internal enum class TagChipTone { Normal, Emphasized, Error }
 
 /** 小胶囊标签，用于能力标签与状态标记。 */
 @Composable
@@ -138,6 +138,11 @@ internal fun TagChip(
         TagChipTone.Emphasized -> {
             background = MiuixTheme.colorScheme.tertiaryContainer
             foreground = MiuixTheme.colorScheme.onTertiaryContainer
+            weight = FontWeight.Medium
+        }
+        TagChipTone.Error -> {
+            background = MiuixTheme.colorScheme.error.copy(alpha = 0.15f)
+            foreground = MiuixTheme.colorScheme.error
             weight = FontWeight.Medium
         }
     }

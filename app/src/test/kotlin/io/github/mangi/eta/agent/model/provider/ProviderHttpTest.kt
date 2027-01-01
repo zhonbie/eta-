@@ -363,6 +363,55 @@ class ProviderHttpTest {
         assertEquals(1, attempts.get())
     }
 
+
+    @Test
+    fun openAi404WithoutVersionSegmentRetriesOnceWithV1() {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            paths += chain.request().url.encodedPath
+            response(chain.request(), if (paths.size == 1) 404 else 200)
+        }.build()
+        val status = ProviderHttp.execute(
+            client, "api", ProviderAuthModes.API_KEY,
+            Request.Builder().url("https://gateway.example/chat/completions").build(),
+            AgentRunController(),
+        ) { it.code }
+        assertEquals(200, status)
+        assertEquals(listOf("/chat/completions", "/v1/chat/completions"), paths)
+    }
+
+    @Test
+    fun openAi404WithVersionSegmentDoesNotRetry() {
+        val attempts = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            attempts.incrementAndGet()
+            response(chain.request(), 404)
+        }.build()
+        val status = ProviderHttp.execute(
+            client, "api", ProviderAuthModes.API_KEY,
+            Request.Builder().url("https://gateway.example/v1/models").build(),
+            AgentRunController(),
+        ) { it.code }
+        assertEquals(404, status)
+        assertEquals(1, attempts.get())
+    }
+
+    @Test
+    fun second404AfterV1FallbackEndsRetry() {
+        val paths = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            paths += chain.request().url.encodedPath
+            response(chain.request(), 404)
+        }.build()
+        val status = ProviderHttp.execute(
+            client, "api", ProviderAuthModes.API_KEY,
+            Request.Builder().url("https://gateway.example/models").build(),
+            AgentRunController(),
+        ) { it.code }
+        assertEquals(404, status)
+        assertEquals(listOf("/models", "/v1/models"), paths)
+    }
+
     private fun magpieRequest() = Request.Builder()
         .url("http://127.0.0.1:3425/v1/responses").build()
 

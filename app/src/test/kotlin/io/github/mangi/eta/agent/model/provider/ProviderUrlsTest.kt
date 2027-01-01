@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.data.model.ApiProtocol
 import org.junit.Assert.assertEquals
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -126,5 +127,62 @@ class ProviderUrlsTest {
                 vertexLocation = "global",
             ),
         )
+    }
+
+    @Test
+    fun fullEndpointPastedAsBaseUrlDoesNotDuplicatePath() {
+        assertEquals(
+            "https://gateway.example/v1/chat/completions",
+            ProviderUrls.openAiChatCompletionsUrl("https://gateway.example/v1/chat/completions/"),
+        )
+        assertEquals(
+            "https://gateway.example/v1/models",
+            ProviderUrls.openAiModelsUrl("https://gateway.example/v1/chat/completions"),
+        )
+        assertEquals(
+            "https://gateway.example/v1/responses",
+            ProviderUrls.openAiResponsesUrl("https://gateway.example/v1/responses"),
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            ProviderUrls.anthropicMessagesUrl("https://api.anthropic.com/v1/messages"),
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            ProviderUrls.anthropicMessagesUrl("https://api.anthropic.com/messages"),
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/models",
+            ProviderUrls.anthropicModelsUrl("https://api.anthropic.com/v1/messages"),
+        )
+    }
+
+    @Test
+    fun v1FallbackInsertsVersionSegmentBeforeOpenAiEndpoint() {
+        assertEquals(
+            "https://gateway.example/v1/chat/completions",
+            ProviderUrls.openAiV1FallbackUrl("https://gateway.example/chat/completions".toHttpUrl()).toString(),
+        )
+        assertEquals(
+            "https://gateway.example/api/v1/models",
+            ProviderUrls.openAiV1FallbackUrl("https://gateway.example/api/models".toHttpUrl()).toString(),
+        )
+        assertEquals(
+            "https://gateway.example/v1/responses",
+            ProviderUrls.openAiV1FallbackUrl("https://gateway.example/responses".toHttpUrl()).toString(),
+        )
+    }
+
+    @Test
+    fun v1FallbackSkipsVersionedOrUnknownPaths() {
+        for (url in listOf(
+            "https://gateway.example/v1/chat/completions",
+            "https://ark.example/api/v3/chat/completions",
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            "https://api.anthropic.com/v1/messages",
+            "https://gateway.example/custom/endpoint",
+        )) {
+            assertNull(url, ProviderUrls.openAiV1FallbackUrl(url.toHttpUrl()))
+        }
     }
 }

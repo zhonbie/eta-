@@ -5,6 +5,7 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.provider.GeminiModelCapabilities
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal object ProviderUrls {
@@ -22,13 +23,13 @@ internal object ProviderUrls {
     }
 
     fun openAiChatCompletionsUrl(baseUrl: String): String =
-        appendPath(baseUrl, "chat/completions")
+        appendPath(stripEndpointSuffix(baseUrl), "chat/completions")
 
     fun openAiResponsesUrl(baseUrl: String): String =
-        appendPath(baseUrl, "responses")
+        appendPath(stripEndpointSuffix(baseUrl), "responses")
 
     fun openAiModelsUrl(baseUrl: String, catalogUrl: String = ""): String {
-        if (catalogUrl.isBlank()) return appendPath(baseUrl, "models")
+        if (catalogUrl.isBlank()) return appendPath(stripEndpointSuffix(baseUrl), "models")
         val base = normalizeBaseUrl(baseUrl).toHttpUrlOrNull()
         val catalog = catalogUrl.trim().toHttpUrlOrNull()
         require(
@@ -45,10 +46,10 @@ internal object ProviderUrls {
     }
 
     fun openAiImagesGenerationsUrl(baseUrl: String): String =
-        appendPath(baseUrl, "images/generations")
+        appendPath(stripEndpointSuffix(baseUrl), "images/generations")
 
     fun openAiImagesEditsUrl(baseUrl: String): String =
-        appendPath(baseUrl, "images/edits")
+        appendPath(stripEndpointSuffix(baseUrl), "images/edits")
 
     fun qwenMultimodalGenerationUrl(baseUrl: String): String =
         appendPath(baseUrl, "api/v1/services/aigc/multimodal-generation/generation")
@@ -236,7 +237,7 @@ internal object ProviderUrls {
 
     /** 兼容官方根地址（无 /v1）与第三方/目录常见的 /v1 结尾地址，避免拼出重复的 /v1/v1。 */
     private fun appendAnthropicV1Path(baseUrl: String, endpoint: String): String {
-        val normalized = normalizeBaseUrl(baseUrl)
+        val normalized = stripEndpointSuffix(baseUrl)
         val encodedPath = normalized.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
         return if (encodedPath.equals("/v1", ignoreCase = true) || encodedPath.endsWith("/v1", ignoreCase = true)) {
             appendPath(normalized, endpoint)
@@ -249,6 +250,54 @@ internal object ProviderUrls {
         val encodedPath = normalizedBase.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
         return if (encodedPath.isEmpty()) appendPath(normalizedBase, "v1beta") else normalizedBase
     }
+
+    /**
+     * OpenAI 风格请求 404 时的补 /v1 候选地址：用户把 Base URL 填成主机根或
+     * 网关前缀（漏了 /v1）时，端点前插入 v1 再试一次。路径里已有版本段
+     * （v1/v2/v3/v1beta 等）或不是已知 OpenAI 端点时返回 null，不做猜测重试。
+     */
+    fun openAiV1FallbackUrl(url: HttpUrl): HttpUrl? {
+        val segments = url.pathSegments.filter { it.isNotEmpty() }
+        val endpoint = openAiEndpointSegments.firstOrNull { suffix ->
+            segments.size >= suffix.size &&
+                segments.takeLast(suffix.size).map { it.lowercase() } == suffix
+        } ?: return null
+        val prefix = segments.dropLast(endpoint.size)
+        if (prefix.any { versionSegment.matches(it.lowercase()) }) return null
+        return url.newBuilder().encodedPath("/").apply {
+            (prefix + "v1" + segments.takeLast(endpoint.size)).forEach(::addPathSegment)
+        }.build()
+    }
+
+    private val openAiEndpointSegments = listOf(
+        listOf("chat", "completions"),
+        listOf("images", "generations"),
+        listOf("images", "edits"),
+        listOf("responses"),
+        listOf("models"),
+        listOf("embeddings"),
+    )
+    private val versionSegment = Regex("v\\d+(beta\\d*)?")
+
+    /**
+     * 用户把完整端点地址粘进 Base URL（如 …/v1/chat/completions、…/v1/messages）
+     * 时先剥掉端点后缀，避免拼出重复路径。只剥一层已知端点。
+     */
+    private fun stripEndpointSuffix(baseUrl: String): String {
+        val normalized = normalizeBaseUrl(baseUrl)
+        val lower = normalized.lowercase()
+        val suffix = endpointSuffixes.firstOrNull { lower.endsWith(it) } ?: return normalized
+        return normalized.dropLast(suffix.length).trimEnd('/')
+    }
+
+    private val endpointSuffixes = listOf(
+        "/chat/completions",
+        "/images/generations",
+        "/images/edits",
+        "/responses",
+        "/messages",
+        "/models",
+    )
 
     private fun appendPath(baseUrl: String, path: String): String =
         "${normalizeBaseUrl(baseUrl)}/${path.trimStart('/')}"

@@ -77,7 +77,9 @@ import io.github.mangi.eta.agent.magpie.MagpieRunState
 import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.effectiveProtocol
+import io.github.mangi.eta.data.provider.ProviderHealth
 import io.github.mangi.eta.data.provider.hasModelProtocolOverrides
+import io.github.mangi.eta.data.provider.health
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.DialogActions
@@ -875,6 +877,24 @@ private fun ProviderRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            if (!reordering) {
+                Spacer(modifier = Modifier.width(6.dp))
+                val health = provider.health()
+                TagChip(
+                    text = stringResource(
+                        when (health) {
+                            ProviderHealth.READY -> R.string.provider_health_ready
+                            ProviderHealth.MISSING_KEY -> R.string.provider_health_missing_key
+                            ProviderHealth.INVALID_CONFIG -> R.string.provider_health_invalid
+                        },
+                    ),
+                    tone = when (health) {
+                        ProviderHealth.READY -> TagChipTone.Emphasized
+                        ProviderHealth.MISSING_KEY -> TagChipTone.Normal
+                        ProviderHealth.INVALID_CONFIG -> TagChipTone.Error
+                    },
+                )
+            }
             AnimatedVisibility(
                 visible = !reordering && isSelected,
                 enter = expandHorizontally(reorderMotion()) + fadeIn(reorderFade(delayMillis = 40)),

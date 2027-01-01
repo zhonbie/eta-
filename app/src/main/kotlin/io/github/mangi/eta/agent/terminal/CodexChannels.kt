@@ -135,6 +135,32 @@ internal class CodexChannels(context: Context) {
         if (previousKeyId != null && previousKeyId != credentialId) credentials.delete(previousKeyId)
     }
 
+    /**
+     * 通道共享：把一个供应商的地址/Key/模型同步进 Codex 渠道配置。
+     * 同协议同地址的已有渠道原地更新（保留其名称、备注、其他协议地址与模型），
+     * 否则新建。Key 经 [save] 写入本机加密凭据存储，不落明文配置。
+     * 返回 true 表示新建，false 表示更新已有渠道。
+     */
+    fun syncFromProvider(
+        name: String,
+        protocol: CodexChannelProtocol,
+        address: String,
+        models: List<String>,
+        key: String,
+    ): Boolean = synchronized(channelLock) {
+        val normalized = CodexChannel.validateUrl(address, protocol)
+        val existing = list().firstOrNull { it.addresses[protocol] == normalized }
+        save(
+            id = existing?.id,
+            name = existing?.name ?: name.trim().take(100),
+            addresses = (existing?.addresses ?: emptyMap()) + (protocol to normalized),
+            models = ((existing?.models ?: emptyList()) + models).distinct(),
+            note = existing?.note.orEmpty(),
+            key = key,
+        )
+        existing == null
+    }
+
     fun catalogKey(existing: CodexChannel?, protocol: CodexChannelProtocol, address: String, entered: String): String {
         if (entered.isNotBlank()) return validateKey(entered)
         require(existing != null && existing.addresses[protocol] == address) {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_health_ready">可用</string>
+    <string name="provider_health_missing_key">缺 Key</string>
+    <string name="provider_health_invalid">設定異常</string>
+    <string name="provider_test_connection_readonly_summary">只讀探測：拉取模型清單（GET /models），不傳送對話、不消耗 token。</string>
+    <string name="provider_channel_sync_title">同步到 Codex 渠道</string>
+    <string name="provider_channel_sync_summary">把此供應商的介面位址、API Key 和已啟用模型複製到本機 Codex 渠道設定（設定 → Codex 渠道）。Key 只存本機加密儲存，不會上傳。</string>
+    <string name="provider_channel_sync_action">立即同步</string>
+    <string name="provider_channel_sync_confirm_title">同步到 Codex 渠道？</string>
+    <string name="provider_channel_sync_confirm_summary">將把 %1$s（%2$s）及其 API Key 寫入本機 Codex 渠道設定；已有同位址渠道會原地更新。資料不離開本機。</string>
+    <string name="provider_channel_sync_created">已新建 Codex 渠道「%1$s」，到設定 → Codex 渠道裡選擇使用。</string>
+    <string name="provider_channel_sync_updated">已更新 Codex 渠道「%1$s」。</string>
+    <string name="provider_channel_sync_failed">同步失敗：%1$s</string>
+    <string name="provider_channel_sync_needs_key">先填寫 API Key 再同步。</string>
+    <string name="provider_channel_sync_needs_model">先新增至少一個已啟用模型再同步。</string>
+    <string name="provider_channel_sync_not_responses">此協定會作為渠道的備用位址儲存（可用於取得模型）；Codex 本體需要 OpenAI Responses 位址才能執行。</string>
+</resources>

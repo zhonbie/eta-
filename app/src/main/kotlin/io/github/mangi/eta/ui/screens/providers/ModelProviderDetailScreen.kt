@@ -517,7 +517,9 @@ private fun ProviderConfigTab(
                 val testConnectionTitle = stringResource(R.string.ui_test_connection_10b7d8)
                 BasicComponent(
                     title = if (testJob?.isActive == true) "取消测试连接" else testConnectionTitle,
-                    summary = testStatus,
+                    // 与下方「实际试发」分开标注：测试连接只读拉模型列表，不耗 token。
+                    summary = testStatus
+                        ?: stringResource(R.string.provider_test_connection_readonly_summary),
                     enabled = !loginState.isBusy && (!isWorking || testJob?.isActive == true),
                     onClick = onTestConnection,
                 )
@@ -526,6 +528,7 @@ private fun ProviderConfigTab(
 
         if (!isNew) {
             item(key = "inference_probe") { ProviderInferenceProbeSection(provider) }
+            item(key = "channel_sync") { ProviderChannelSyncSection(provider) }
         }
 
         providerHeadersEditor(
