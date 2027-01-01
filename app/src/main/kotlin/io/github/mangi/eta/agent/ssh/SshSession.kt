@@ -306,6 +306,7 @@ internal class SshSession(
 
     private companion object {
         const val DEFAULT_TIMEOUT_MS = 15_000
+        // 保活探测：30 秒一次、连续 3 次无响应判定断线，界面提示重连。
         const val SERVER_ALIVE_INTERVAL_MS = 30_000
         const val SERVER_ALIVE_COUNT_MAX = 3
     }
