@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,7 +52,6 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
-import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
@@ -67,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -145,7 +142,7 @@ internal fun SubagentActivityRow(
             val subtleSummaryColor = summaryColor.copy(alpha = summaryColor.alpha * 0.85f)
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SubagentTypeBadge(type = badgeLabel, active = running)
+                    SubagentTypeBadge(type = badgeLabel, active = running && !queued, failed = failed)
                     Spacer(modifier = Modifier.width(6.dp))
                     ShimmerText(
                         text = taskTitle,
@@ -307,33 +304,18 @@ private fun SubagentTypeBadge(
     type: String,
     active: Boolean,
     modifier: Modifier = Modifier,
+    failed: Boolean = false,
 ) {
-    val containerColor = if (active) {
-        MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-    } else {
-        MiuixTheme.colorScheme.surfaceContainer
-    }
-    val contentColor = if (active) {
-        MiuixTheme.colorScheme.primary
-    } else {
-        MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    Box(
-        modifier = modifier
-            .squircleSurface(color = containerColor, cornerRadius = 8.dp)
-            .padding(horizontal = 9.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = type,
-            style = MiuixTheme.textStyles.footnote2.copy(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            color = contentColor,
-            maxLines = 1,
-        )
-    }
+    // 与思考/工具标签同一胶囊形态；运行中蓝、失败红、完成/排队中性。
+    WorkStepBadge(
+        label = type,
+        tone = when {
+            active -> WorkNodeTone.Running
+            failed -> WorkNodeTone.Failed
+            else -> WorkNodeTone.Done
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -496,11 +478,6 @@ private fun SubagentInspectorContent(
                     key(step.id) {
                         val isLastStep = index == snapshot.steps.lastIndex && !running
                         WorkTimelineNode(
-                            icon = if (step.kind == SubagentStepSnapshot.KIND_THINKING) {
-                                MiuixIcons.Symbol.MemoryFunction
-                            } else {
-                                iconForTool(step.toolName)
-                            },
                             tone = when (step.status) {
                                 SubagentStepSnapshot.STATUS_RUNNING -> WorkNodeTone.Running
                                 SubagentStepSnapshot.STATUS_FAILED -> WorkNodeTone.Failed
@@ -515,7 +492,6 @@ private fun SubagentInspectorContent(
                 }
                 if (running && snapshot.steps.none { it.status == SubagentStepSnapshot.STATUS_RUNNING }) {
                     WorkTimelineNode(
-                        icon = MiuixIcons.Symbol.MemoryFunction,
                         tone = WorkNodeTone.Running,
                         isLast = true,
                         connectTop = snapshot.steps.isNotEmpty(),
@@ -658,16 +634,31 @@ private fun SubagentStepRow(
                 .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            WorkStepBadge(
+                label = stringResource(
+                    if (step.kind == SubagentStepSnapshot.KIND_THINKING) {
+                        R.string.work_badge_thinking
+                    } else {
+                        R.string.work_badge_tool
+                    },
+                ),
+                tone = when {
+                    running -> WorkNodeTone.Running
+                    failed -> WorkNodeTone.Failed
+                    else -> WorkNodeTone.Done
+                },
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             ShimmerText(
                 text = step.title.ifBlank { step.toolName.ifBlank { stringResource(R.string.subagent_step_fallback) } },
                 active = running,
-                style = MiuixTheme.textStyles.body2,
+                style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp),
                 color = when {
                     running -> MiuixTheme.colorScheme.onSurface
                     failed -> StatusError
-                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    else -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             )
             if (hasDetail) {
                 ExpandChevron(

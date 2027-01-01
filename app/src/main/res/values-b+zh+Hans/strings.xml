@@ -531,6 +531,11 @@
     <item quantity="other">正在处理 · 第 %d 步</item>
   </plurals>
   <string name="work_analyzing">正在分析任务</string>
+  <string name="work_card_processing">正在处理 · 第 %1$d 步 · %2$s</string>
+  <string name="work_card_processed">已处理 · 第 %1$d 步 · %2$s</string>
+  <string name="work_badge_thinking">思考</string>
+  <string name="work_badge_tool">工具</string>
+  <string name="work_badge_retry">重试</string>
   <plurals name="work_completed_steps">
     <item quantity="other">已完成 %d 个步骤</item>
   </plurals>

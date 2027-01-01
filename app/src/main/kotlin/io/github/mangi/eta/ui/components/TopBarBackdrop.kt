@@ -38,13 +38,19 @@ internal fun TopBarBackdrop(
         Modifier
     }
     val background = if (progressiveBackdrop != null) {
+        // 遮罩在栏边必须接近不透明，且不乘调用方 alpha：被采样的内容录制层
+        // 起点在顶栏下方，模糊带伸到录制层上方时只能钳位拉伸边缘像素，
+        // 旧遮罩最厚处也只有 surface 0.35 × 0.56 ≈ 20%，滚动到顶栏下的
+        // 黑字/红字就以像素化黑红糊块透出来。归一化 alpha 后顶边约 88%
+        // 遮盖、向下渐隐，糊块被压住，背景图/渐变仍在下缘透出。
         val scrimBrush = remember(backgroundColor) {
+            val base = backgroundColor.copy(alpha = 1f)
             Brush.verticalGradient(
-                0f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.56f),
-                0.25f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.48f),
-                0.5f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.34f),
-                0.75f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.16f),
-                0.9f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.05f),
+                0f to base.copy(alpha = 0.88f),
+                0.25f to base.copy(alpha = 0.80f),
+                0.5f to base.copy(alpha = 0.58f),
+                0.75f to base.copy(alpha = 0.30f),
+                0.9f to base.copy(alpha = 0.12f),
                 1f to Color.Transparent,
             )
         }
@@ -90,14 +96,16 @@ internal fun BottomBarBackdrop(
         Modifier
     }
     val background = if (progressiveBackdrop != null) {
+        // 同顶栏：底边遮罩归一化到接近不透明，避免录制层边缘像素被拉伸成糊块透出。
         val scrimBrush = remember(backgroundColor) {
+            val base = backgroundColor.copy(alpha = 1f)
             Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.1f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.05f),
-                0.25f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.16f),
-                0.5f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.34f),
-                0.75f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.48f),
-                1f to backgroundColor.copy(alpha = backgroundColor.alpha * 0.56f),
+                0.1f to base.copy(alpha = 0.12f),
+                0.25f to base.copy(alpha = 0.30f),
+                0.5f to base.copy(alpha = 0.58f),
+                0.75f to base.copy(alpha = 0.80f),
+                1f to base.copy(alpha = 0.88f),
             )
         }
         captureModifier

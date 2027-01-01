@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
 import io.github.mangi.eta.ui.model.ModelRetryInfoUi
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -70,7 +71,10 @@ internal fun ModelRetryStandaloneRow(
     ModelRetryRowBody(
         message = message,
         showLeadingIcon = true,
-        modifier = modifier.padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp),
+        modifier = modifier
+            .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp)
+            .glassSurface(cornerRadius = 24.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     )
 }
 
@@ -120,10 +124,17 @@ private fun ModelRetryRowBody(
                 }
                 Spacer(modifier = Modifier.width(WorkGutterGap))
             }
+            if (!showLeadingIcon) {
+                WorkStepBadge(
+                    label = stringResource(R.string.work_badge_retry),
+                    tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
             ShimmerText(
                 text = label,
                 active = message.running,
-                style = MiuixTheme.textStyles.body2.copy(fontSize = 13.sp),
+                style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp),
                 color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f, fill = false),
             )

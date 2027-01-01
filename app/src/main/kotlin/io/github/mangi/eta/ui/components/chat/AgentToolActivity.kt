@@ -74,7 +74,7 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusRunning
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
-import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.ui.components.glassSurface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -93,13 +93,13 @@ internal fun ToolActivityInline(
         ToolActivityRow(message, onOpenBrowser, showBrowserShortcut, modifier)
         return
     }
-    Box(modifier = modifier.padding(horizontal = 20.dp, vertical = 2.dp)) {
-        WorkTimelineNode(
-            icon = iconForTool(message.toolName),
-            tone = message.status.nodeTone(),
-            isLast = true,
-            connectTop = false,
-        ) {
+    Box(
+        modifier = modifier
+            .padding(horizontal = 20.dp, vertical = 2.dp)
+            .glassSurface(cornerRadius = 24.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        WorkTimelineNode(tone = message.status.nodeTone()) {
             ToolActivityRow(message, onOpenBrowser, showBrowserShortcut)
         }
     }
@@ -250,12 +250,24 @@ internal fun ToolActivityRow(
             val subtleSummaryColor = summaryColor.copy(alpha = summaryColor.alpha * 0.85f)
             Column(modifier = Modifier.weight(1f)) {
                 if (showTitle) {
-                    ShimmerText(
-                        text = title,
-                        active = running,
-                        style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-                        color = if (running) MiuixTheme.colorScheme.onSurface else summaryColor,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WorkStepBadge(
+                            label = stringResource(R.string.work_badge_tool),
+                            tone = message.status.nodeTone(),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        ShimmerText(
+                            text = title,
+                            active = running,
+                            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp),
+                            color = if (running) {
+                                MiuixTheme.colorScheme.onSurface
+                            } else {
+                                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                            },
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                 }
                 if (subtitle != null) {
                     Text(
@@ -268,7 +280,7 @@ internal fun ToolActivityRow(
                         color = if (failed) StatusError else subtleSummaryColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = if (showTitle) 1.dp else 0.dp),
+                        modifier = Modifier.padding(top = if (showTitle) 2.dp else 0.dp),
                     )
                 }
             }
@@ -423,18 +435,32 @@ internal fun ToolGroupRow(
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                ShimmerText(
-                    text = title,
-                    active = running,
-                    style = MiuixTheme.textStyles.body2.copy(
-                        fontSize = if (isSubagentGroup) 16.sp else 13.5.sp,
-                    ),
-                    color = if (running || isSubagentGroup) {
-                        MiuixTheme.colorScheme.onSurface
-                    } else {
-                        summaryColor
-                    },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!isSubagentGroup) {
+                        WorkStepBadge(
+                            label = stringResource(R.string.work_badge_tool),
+                            tone = when {
+                                running -> WorkNodeTone.Running
+                                group.failedCount > 0 -> WorkNodeTone.Failed
+                                else -> WorkNodeTone.Done
+                            },
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    ShimmerText(
+                        text = title,
+                        active = running,
+                        style = MiuixTheme.textStyles.body2.copy(
+                            fontSize = if (isSubagentGroup) 16.sp else 14.5.sp,
+                        ),
+                        color = if (running || isSubagentGroup) {
+                            MiuixTheme.colorScheme.onSurface
+                        } else {
+                            MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+                        },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
@@ -442,7 +468,7 @@ internal fun ToolGroupRow(
                         color = if (!running && group.failedCount > 0) StatusError else subtleSummaryColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
@@ -574,7 +600,7 @@ internal fun ToolActivityMessageUi.isTerminalTool(): Boolean =
 
 @Composable
 private fun ToolActivityStatusUi.dotColor() = when (this) {
-    ToolActivityStatusUi.Running -> StatusRunning
+    ToolActivityStatusUi.Running -> workGradientStartColor()
     ToolActivityStatusUi.Success -> MiuixTheme.colorScheme.onSurfaceVariantActions
     ToolActivityStatusUi.Failed -> StatusError
     ToolActivityStatusUi.Unknown -> MiuixTheme.colorScheme.onSurfaceVariantActions

@@ -527,6 +527,11 @@
     <item quantity="other">Working · step %d</item>
   </plurals>
   <string name="work_analyzing">Analyzing task</string>
+  <string name="work_card_processing">Processing · step %1$d · %2$s</string>
+  <string name="work_card_processed">Processed · step %1$d · %2$s</string>
+  <string name="work_badge_thinking">Thinking</string>
+  <string name="work_badge_tool">Tool</string>
+  <string name="work_badge_retry">Retry</string>
   <plurals name="work_completed_steps">
     <item quantity="one">Completed %d step</item>
     <item quantity="other">Completed %d steps</item>

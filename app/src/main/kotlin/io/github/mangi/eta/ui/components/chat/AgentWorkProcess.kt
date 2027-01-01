@@ -34,19 +34,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,12 +67,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Maintenance
 import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SharedMembers
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.ui.components.StatusError
@@ -88,8 +87,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /**
- * 把连续的思考与工具调用收束为一条可展开的工作过程：折叠时只是一行摘要，展开后是
- * 左侧带连线的时间线。工作过程与正文同样不加卡片外壳，让最终回答保持视觉主角。
+ * 把连续的思考与工具调用收束为一张可展开的玻璃气泡卡：顶部是蓝紫渐变的
+ * 「正在处理 / 已处理 · 第 N 步 · 主任务标题」，展开后是圆点 + 标签胶囊
+ * （思考 / 工具 / 子任务）+ 标题 + 状态副行的标签行列表。所有工作过程
+ * （含子智能体与普通思考/工具）统一进这张卡，不再有无壳形态。
  */
 @Composable
 internal fun AgentWorkProcess(
@@ -118,24 +119,12 @@ internal fun AgentWorkProcess(
     val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
     val bodyVisible = manualExpanded ?: (active && !assistantOverlay && !compactHistory)
 
-    // 含子智能体时整段收进一张玻璃卡（照子代理处理卡样式）；普通思考/工具保持无壳。
-    val hasSubagent = messages.any { message ->
-        message is ToolActivityMessageUi &&
-            message.toolName == AgentSubagentToolCatalog.TOOL_NAME
-    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp)
-            .then(
-                if (hasSubagent) {
-                    Modifier
-                        .glassSurface(cornerRadius = 24.dp)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                } else {
-                    Modifier
-                },
-            ),
+            .glassSurface(cornerRadius = 24.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         AgentWorkHeader(
             messages = messages,
@@ -238,13 +227,14 @@ private fun AgentWorkHeader(
             focusTitle,
         )
     }
-    val text = when {
-        subagentHeadline != null -> subagentHeadline
+    // 主任务标题：子智能体沿用「subagent · 子任务名」，普通过程取当前/最近一步的
+    // 动作（运行中）或整段汇总（已完成，含失败数，不丢信息）。
+    val focusTitle = when {
         runningTool != null -> {
             val runningPayload = remember(runningTool.command) {
                 FileActivityPayload.decode(runningTool.command)
             }
-            val actionLabel = if (runningPayload != null) {
+            if (runningPayload != null) {
                 rememberFileActivityRowPresentation(
                     payload = runningPayload,
                     argumentsSummary = runningTool.argumentsSummary,
@@ -259,20 +249,20 @@ private fun AgentWorkHeader(
             } else {
                 runningTool.argumentsSummary.ifBlank { toolDisplayName(runningTool.toolName) }
             }
-            pluralStringResource(
-                R.plurals.work_processing_step,
-                summary.toolCount,
-                summary.toolCount,
-            ) + " · " + actionLabel
         }
         activeRetry != null -> rememberModelRetryStatusText(activeRetry)
         fileSubject != null -> fileSubject
         working -> stringResource(R.string.work_analyzing)
         else -> workSummaryText(summary)
     }
+    val stepCount = (summary.thinkingCount + summary.toolCount).coerceAtLeast(1)
+    val text = subagentHeadline ?: stringResource(
+        if (working) R.string.work_card_processing else R.string.work_card_processed,
+        stepCount,
+        focusTitle,
+    )
     val colors = MiuixTheme.colorScheme
     val mutedInk = colors.onSurfaceVariantSummary
-    val iconInk = colors.onSurfaceVariantSummary
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -292,8 +282,8 @@ private fun AgentWorkHeader(
             Icon(
                 painter = rememberSymbolPainter(headerIcon),
                 contentDescription = null,
-                modifier = Modifier.size(14.5.dp),
-                tint = if (subagentHeadline != null || working) colors.primary else iconInk,
+                modifier = Modifier.size(16.dp),
+                tint = workGradientStartColor(),
             )
         }
         Spacer(modifier = Modifier.width(WorkGutterGap))
@@ -301,9 +291,11 @@ private fun AgentWorkHeader(
             text = text,
             active = working,
             style = MiuixTheme.textStyles.body2.copy(
-                fontSize = if (subagentHeadline != null) 15.sp else 13.5.sp,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
             ),
-            color = if (subagentHeadline != null) colors.primary else mutedInk,
+            color = mutedInk,
+            gradient = workTitleGradient(),
             modifier = Modifier.weight(1f, fill = false),
         )
         ExpandChevron(
@@ -342,7 +334,6 @@ private fun AgentWorkStepNode(
 ) {
     when (step) {
         is AgentWorkStep.ToolGroup -> WorkTimelineNode(
-            icon = iconForTool(step.toolName),
             tone = when {
                 step.running -> WorkNodeTone.Running
                 step.failedCount > 0 -> WorkNodeTone.Failed
@@ -355,7 +346,6 @@ private fun AgentWorkStepNode(
 
         is AgentWorkStep.Single -> when (val message = step.message) {
             is ToolActivityMessageUi -> WorkTimelineNode(
-                icon = iconForTool(message.toolName),
                 tone = message.status.nodeTone(),
                 isLast = isLast,
             ) {
@@ -367,7 +357,6 @@ private fun AgentWorkStepNode(
             }
 
             is ThinkingMessageUi -> WorkTimelineNode(
-                icon = MiuixIcons.Symbol.MemoryFunction,
                 tone = if (message.isStreaming) WorkNodeTone.Running else WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -379,7 +368,6 @@ private fun AgentWorkStepNode(
             }
 
             is ToolSummaryMessageUi -> WorkTimelineNode(
-                icon = MiuixIcons.Symbol.Maintenance,
                 tone = WorkNodeTone.Done,
                 isLast = isLast,
             ) {
@@ -395,7 +383,6 @@ private fun AgentWorkStepNode(
 
             is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ModelRetry) {
                 WorkTimelineNode(
-                    icon = MiuixIcons.Symbol.Refresh,
                     tone = if (message.running) WorkNodeTone.Running else WorkNodeTone.Done,
                     isLast = isLast,
                 ) {
@@ -417,58 +404,25 @@ internal fun ToolActivityStatusUi.nodeTone(): WorkNodeTone = when (this) {
 }
 
 /**
- * 时间线节点：左侧固定宽度的槽位放轻量状态图标，细导引线在绘制阶段画出，不参与测量。
- * 已完成节点去掉灰底圆球外壳以降低视觉噪音；仅运行或失败态保留柔和光晕。
+ * 标签行左侧的圆点槽位：运行中蓝点（呼吸）、失败红点、完成灰点，与标签胶囊
+ * 一起构成参考图的行首。展开内容（思考小窗口、工具详情）仍在行内下方，
+ * 不受圆点影响。
  */
 @Composable
 internal fun WorkTimelineNode(
-    icon: VariableSymbol,
     tone: WorkNodeTone,
-    isLast: Boolean,
+    isLast: Boolean = true,
     connectTop: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val isDark = colors.surface.luminance() < 0.5f
-    val lineColor = colors.onSurface.copy(alpha = if (isDark) 0.12f else 0.085f)
-    val hasHalo = tone != WorkNodeTone.Done
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val x = WorkGutterWidth.toPx() / 2f
-                val stroke = 1.dp.toPx()
-                val visualSize = (if (hasHalo) WorkNodeHaloSize else WorkDoneIconSize).toPx()
-                val gap = (if (hasHalo) 2.5.dp else 3.5.dp).toPx()
-                val nodeTop = (WorkRowHeight.toPx() - visualSize) / 2f
-                val nodeBottom = nodeTop + visualSize
-                if (connectTop && nodeTop - gap > 0f) {
-                    drawLine(
-                        color = lineColor,
-                        start = Offset(x, 0f),
-                        end = Offset(x, nodeTop - gap),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
-                if (!isLast && size.height > nodeBottom + gap) {
-                    drawLine(
-                        color = lineColor,
-                        start = Offset(x, nodeBottom + gap),
-                        end = Offset(x, size.height),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            },
-    ) {
+    Row(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .width(WorkGutterWidth)
                 .height(WorkRowHeight),
             contentAlignment = Alignment.Center,
         ) {
-            WorkNodeBadge(icon = icon, tone = tone, isDark = isDark)
+            WorkNodeDot(tone = tone)
         }
         Spacer(modifier = Modifier.width(WorkGutterGap))
         Box(modifier = Modifier.weight(1f)) {
@@ -478,48 +432,81 @@ internal fun WorkTimelineNode(
 }
 
 @Composable
-private fun WorkNodeBadge(icon: VariableSymbol, tone: WorkNodeTone, isDark: Boolean) {
+internal fun WorkNodeDot(tone: WorkNodeTone) {
     val colors = MiuixTheme.colorScheme
     val pulse = rememberDrawPhasePulse(active = tone == WorkNodeTone.Running)
-    val iconPainter = rememberSymbolPainter(icon)
-    when (tone) {
-        WorkNodeTone.Running -> Box(
-            modifier = Modifier
-                .size(WorkNodeHaloSize)
-                .graphicsLayer { alpha = pulse?.value ?: 1f }
-                .clip(CircleShape)
-                .background(colors.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = colors.primary,
-            )
-        }
-        WorkNodeTone.Failed -> Box(
-            modifier = Modifier
-                .size(WorkNodeHaloSize)
-                .clip(CircleShape)
-                .background(StatusError.copy(alpha = 0.10f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = iconPainter,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = StatusError,
-            )
-        }
-        WorkNodeTone.Done -> Icon(
-            painter = iconPainter,
-            contentDescription = null,
-            modifier = Modifier.size(WorkDoneIconSize),
-            tint = colors.onSurfaceVariantActions,
+    Box(
+        modifier = Modifier
+            .size(7.dp)
+            .graphicsLayer { alpha = pulse?.value ?: 1f }
+            .clip(CircleShape)
+            .background(
+                when (tone) {
+                    WorkNodeTone.Running -> workGradientStartColor()
+                    WorkNodeTone.Failed -> StatusError
+                    WorkNodeTone.Done -> colors.onSurfaceVariantActions.copy(alpha = 0.65f)
+                },
+            ),
+    )
+}
+
+/**
+ * 行首标签胶囊：思考 / 工具 / 子任务 / 重试统一形态。运行中蓝紫底、失败红底、
+ * 完成中性底；浅色主题下底色用前景色低透明度叠加，保证可读。
+ */
+@Composable
+internal fun WorkStepBadge(
+    label: String,
+    tone: WorkNodeTone,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val containerColor = when (tone) {
+        WorkNodeTone.Running -> workGradientStartColor().copy(alpha = 0.16f)
+        WorkNodeTone.Failed -> StatusError.copy(alpha = 0.12f)
+        WorkNodeTone.Done -> colors.onSurface.copy(alpha = 0.08f)
+    }
+    val contentColor = when (tone) {
+        WorkNodeTone.Running -> workGradientStartColor()
+        WorkNodeTone.Failed -> StatusError
+        WorkNodeTone.Done -> colors.onSurfaceVariantSummary
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote2.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            color = contentColor,
+            maxLines = 1,
         )
     }
 }
+
+/** 主任务标题渐变起点色：深色用浅蓝、浅色用深蓝，保证两种主题都可读。 */
+@Composable
+internal fun workGradientStartColor(): Color =
+    if (MiuixTheme.colorScheme.background.luminance() < 0.5f) {
+        Color(0xFF8FB4FF)
+    } else {
+        Color(0xFF2F6BFF)
+    }
+
+/** 主任务标题蓝 → 紫渐变（深色照参考图的浅蓝紫，浅色加深保对比度）。 */
+@Composable
+internal fun workTitleGradient(): Brush =
+    if (MiuixTheme.colorScheme.background.luminance() < 0.5f) {
+        Brush.horizontalGradient(listOf(Color(0xFF8FB4FF), Color(0xFFB79CFF)))
+    } else {
+        Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF7C3AED)))
+    }
 
 /**
  * 进行中的标题用一道扫过的高光提示“正在发生”。高光在绘制阶段以 SrcAtop 叠在字形上，
@@ -532,6 +519,7 @@ internal fun ShimmerText(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    gradient: Brush? = null,
 ) {
     val shimmerModifier = if (active) {
         val highlight = MiuixTheme.colorScheme.onSurface
@@ -556,14 +544,27 @@ internal fun ShimmerText(
     } else {
         Modifier
     }
-    Text(
-        text = text,
-        style = style,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.then(shimmerModifier),
-    )
+    if (gradient != null) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(brush = gradient)) { append(text) }
+            },
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.then(shimmerModifier),
+        )
+    } else {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.then(shimmerModifier),
+        )
+    }
 }
 
 @Composable
@@ -591,8 +592,6 @@ internal fun ExpandChevron(
 internal val WorkRowHeight: Dp = 30.dp
 internal val WorkGutterWidth: Dp = 18.dp
 internal val WorkGutterGap: Dp = 8.dp
-private val WorkNodeHaloSize: Dp = 18.dp
-private val WorkDoneIconSize: Dp = 13.5.dp
 
 /**
  * 用户点击展开列表中的折叠项（工作过程、思考或工具详情）时触发，

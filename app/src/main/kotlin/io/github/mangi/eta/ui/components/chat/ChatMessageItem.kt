@@ -128,7 +128,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.EditSelection
-import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -1215,7 +1214,6 @@ private fun formatTokenCount(value: Int): String =
 
 /** 思考卡片与运行记录等全宽描边卡片共用的圆角与描边强度，相邻时轮廓一致。 */
 private val ChatCardCorner = 12.dp
-private const val ChatCardOutlineAlpha = 0.5f
 
 /** 回答操作按钮的紧凑触控尺寸（28.dp 盒 + 16.dp 图标）；行整体左移 6.dp 对齐正文左边缘。 */
 internal val AnswerActionSize = 28.dp
@@ -1372,22 +1370,16 @@ internal fun ThinkingRow(
 
     val pulse = rememberDrawPhasePulse(active = message.isStreaming, minAlpha = 0.58f)
 
-    // compact 模式渲染在工作过程时间线内，节点徽章已承担图标，这里只保留文字与展开控制。
+    // compact 模式渲染在工作过程玻璃卡内；独立出现时同样进玻璃气泡卡，
+    // 与工作过程卡保持同一形态。思考小窗口（5 行滚动）逻辑不变。
     val containerModifier = if (compact) {
         modifier.fillMaxWidth()
     } else {
         modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .squircleSurface(
-                color = MiuixTheme.colorScheme.surfaceVariant,
-                cornerRadius = ChatCardCorner,
-            )
-            .squircleBorder(
-                width = 0.5.dp,
-                color = MiuixTheme.colorScheme.outline.copy(alpha = ChatCardOutlineAlpha),
-                cornerRadius = ChatCardCorner,
-            )
+            .glassSurface(cornerRadius = 24.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     }
 
     Column(modifier = containerModifier) {
@@ -1402,29 +1394,16 @@ internal fun ThinkingRow(
                     manualMode = next
                 }
                 .then(
-                    if (compact) {
-                        Modifier.heightIn(min = WorkRowHeight)
-                    } else {
-                        Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
-                    },
+                    Modifier.heightIn(min = WorkRowHeight),
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!compact) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.MemoryFunction),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(15.dp)
-                        .graphicsLayer { alpha = pulse?.value ?: 1f },
-                    tint = if (message.isStreaming) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
+            WorkStepBadge(
+                label = stringResource(R.string.work_badge_thinking),
+                tone = if (message.isStreaming) WorkNodeTone.Running else WorkNodeTone.Done,
+                modifier = Modifier.graphicsLayer { alpha = pulse?.value ?: 1f },
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             ShimmerText(
                 active = message.isStreaming,
                 text = if (message.isStreaming) {
@@ -1438,13 +1417,13 @@ internal fun ThinkingRow(
                         )
                     } ?: stringResource(R.string.reasoning_completed)
                 },
-                style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
+                style = MiuixTheme.textStyles.body2.copy(fontSize = 14.5.sp),
                 color = if (message.isStreaming) {
                     MiuixTheme.colorScheme.onSurface
                 } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 },
-                modifier = Modifier.weight(1f, fill = !compact),
+                modifier = Modifier.weight(1f, fill = false),
             )
             ExpandChevron(
                 expanded = expanded,
@@ -1465,7 +1444,6 @@ internal fun ThinkingRow(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
                             .height(0.5.dp)
                             .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.45f)),
                     )
@@ -1473,10 +1451,9 @@ internal fun ThinkingRow(
                 val contentModifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = if (compact) 0.dp else 12.dp,
-                        end = if (compact) 4.dp else 12.dp,
+                        end = 4.dp,
                         top = if (compact) 3.dp else 8.dp,
-                        bottom = if (compact) 10.dp else 12.dp,
+                        bottom = 10.dp,
                     )
                 ThinkingTailWindow(
                     enabled = cappedWindow,
