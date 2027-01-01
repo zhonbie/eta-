@@ -213,7 +213,7 @@ internal fun ConversationPanePanel(
             .groupBy { requireNotNull(it.projectId) }
     }
     val containerColor = conversationPaneContainerColor()
-    val paneBackdrop = rememberGlassBackdrop(containerColor)
+    val paneBackdrop = rememberGlassBackdrop()
     val barInsets = rememberSaveable(saver = PaneBarInsets.Saver) { PaneBarInsets() }
     val keyboard = LocalSoftwareKeyboardController.current
     val blurFadeDistancePx = with(LocalDensity.current) { 24.dp.toPx() }.coerceAtLeast(1f)
