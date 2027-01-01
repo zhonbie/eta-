@@ -121,6 +121,7 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 tools = listOf(
                     ToolItemUi("ssh_hosts", "SSH 主机列表", "列出已保存的 SSH 主机与指纹信任状态（只读，不含凭据）"),
                     ToolItemUi("ssh_exec", "SSH 远程执行", "在已保存且指纹已信任的 SSH 主机上执行命令（仅完全访问档）"),
+                    ToolItemUi("ssh_codex", "SSH 远程 Codex", "在已保存的 SSH 主机上运行远程 Codex CLI 执行开发任务（仅完全访问档）"),
                 ),
             ),
             ToolGroupUi(

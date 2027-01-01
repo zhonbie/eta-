@@ -27,6 +27,24 @@ class AgentToolRequirementsTest {
     }
 
     @Test
+    fun sshCodexIsRegisteredOptionalAndFilterable() {
+        // 回归：批次C 给目录加了 ssh_codex 却漏登记能力要求，普通对话建目录时
+        // project() 对每个工具查 rootRequirement 直接抛 Missing tool requirements，
+        // 整轮失败（与是否配置远程 Codex、权限档位无关）。登记为 NONE（与
+        // ssh_exec 一致：不需 Root/无障碍），可用性只由权限档与主机配置决定：
+        // 非完全访问档经 disabledTools 把 SSH 三工具一并剔除，建目录不得抛错。
+        assertEquals(RootRequirement.NONE, AgentToolRequirements.rootRequirement("ssh_codex"))
+        for (root in listOf(false, true)) {
+            assertTrue("ssh_codex" in catalog(root).names())
+        }
+        val restricted = AgentToolCatalog.build(
+            terminalTools = false, browserTools = false,
+            disabledTools = setOf("ssh_hosts", "ssh_exec", "ssh_codex"),
+        ).names()
+        assertTrue(restricted.none { it.startsWith("ssh_") })
+    }
+
+    @Test
     fun spaceToolsAreAvailableWithAndWithoutRoot() {
         for (root in listOf(false, true)) {
             assertTrue(catalog(root).names().containsAll(SpaceToolCatalog.names))

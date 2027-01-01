@@ -134,6 +134,7 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "search_system_memories", "search_coloros_memories" -> MiuixIcons.Symbol.MemoryFunction
     "search_personal_orders" -> MiuixIcons.Symbol.Store
     "terminal", "terminal_job", "terminal_daemon", "run_command" -> MiuixIcons.Symbol.Computer
+    "ssh_hosts", "ssh_exec", "ssh_codex" -> MiuixIcons.Symbol.Computer
     "subagent", "subagent_profile" -> MiuixIcons.Symbol.SharedMembers
     "read_file", "stat_file" -> MiuixIcons.Symbol.File
     "write_file", "edit_file" -> MiuixIcons.Symbol.Edit
