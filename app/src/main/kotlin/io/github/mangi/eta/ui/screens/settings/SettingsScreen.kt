@@ -992,7 +992,6 @@ internal fun AppRoute?.matchesSettingsEntry(entry: AppRoute): Boolean =
 
 private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.ModelProviders,
-    AppRoute.OpenCodeImport,
     is AppRoute.ModelProviderDetail,
     is AppRoute.ModelProviderNew,
     is AppRoute.ModelEditor,

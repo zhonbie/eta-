@@ -77,6 +77,8 @@
   <string name="provider_i18n_disabled_count">未啟用 (%1$d)</string>
   <string name="provider_i18n_add_custom">新增自訂供應商</string>
   <string name="provider_i18n_add_custom_summary">支援 Messages、Responses、Chat 與 Gemini 協定</string>
+  <string name="provider_i18n_add_codex_responses">新增 Codex Responses 供應商</string>
+  <string name="provider_i18n_add_codex_responses_summary">使用中繼位址和 API Key 連接 Responses 協定</string>
   <string name="provider_i18n_model_catalog_url">模型目錄網址（選填）</string>
   <string name="provider_i18n_model_catalog_url_invalid">模型目錄網址必須與 Base URL 使用相同的通訊協定、主機和連接埠，且不得包含登入憑證或網址片段。</string>
   <string name="provider_i18n_api_protocol">API 協定</string>

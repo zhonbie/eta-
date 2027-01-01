@@ -3,4 +3,10 @@
     <string name="provider_probe_timeout">模型試發逾時，請檢查網路和服務商狀態。</string>
     <string name="provider_probe_empty_reply">收到模型回應，但沒有傳回文字。</string>
     <string name="provider_probe_failed">模型試發失敗，請檢查介面位址、協定和模型 ID。</string>
+    <string name="provider_inference_probe_title">實際試發</string>
+    <string name="provider_inference_probe_send">試發訊息</string>
+    <string name="provider_inference_probe_cancel">取消試發</string>
+    <string name="provider_inference_probe_summary">向已儲存的供應商發送一則短訊息，可能產生用量費用。</string>
+    <string name="provider_inference_probe_success">已收到 %1$s 的回覆。</string>
+    <string name="provider_inference_probe_failure">模型試發失敗。</string>
 </resources>

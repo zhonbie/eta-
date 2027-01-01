@@ -3,4 +3,10 @@
     <string name="provider_probe_timeout">The test message timed out. Check your network and provider status.</string>
     <string name="provider_probe_empty_reply">The model responded without returning any text.</string>
     <string name="provider_probe_failed">The test message failed. Check the API URL, protocol, and model ID.</string>
+    <string name="provider_inference_probe_title">Test a model reply</string>
+    <string name="provider_inference_probe_send">Send test message</string>
+    <string name="provider_inference_probe_cancel">Cancel test message</string>
+    <string name="provider_inference_probe_summary">Sends a short prompt to the saved provider. Usage charges may apply.</string>
+    <string name="provider_inference_probe_success">Received a reply from %1$s.</string>
+    <string name="provider_inference_probe_failure">The model test failed.</string>
 </resources>
