@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1348,7 +1347,8 @@ internal fun ThinkingRow(
         onDispose { retainedStreamingState?.detachContent() }
     }
     // null 表示跟随思考生命周期；用户点过之后只认手动选择。
-    var manualExpanded by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
+    // 0=折叠，1=小窗口（封顶高度内部滚动），2=全文展开。
+    var manualMode by rememberSaveable(message.id) { mutableStateOf<Int?>(null) }
     val onExpandItem = LocalOnChatItemExpand.current
     val streamingState = retainedStreamingState ?: if (message.isStreaming) {
         remember(message.id) { StreamingMarkdownState() }
@@ -1360,10 +1360,15 @@ internal fun ThinkingRow(
     // 已解除而正文仍展开，会以全文高度闪现一帧，再从该高度执行收起动画。
     // 精简历史时流式思考也不自动展开，只留一行摘要，用户点开仍看全文。
     val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
-    // 工作过程内（compact）展开即显示思考全文；独立思考卡仍只在流式时自动展开。
-    val expanded = manualExpanded ?: (compact || (message.isStreaming && !compactHistory))
-    // 尾部窗口只用于流式自动展开；已完成思考展开时显示全文。
-    val tailWindow = manualExpanded == null && message.isStreaming
+    // 思考默认只露小窗口：封顶高度、内部向下滚动跟随最新内容，上面内容隐藏；
+    // 点标题切到全文，再点折叠。工作过程内（compact）同样先小窗口，不无限展开。
+    val mode = manualMode ?: when {
+        compact -> 1
+        message.isStreaming && !compactHistory -> 1
+        else -> 0
+    }
+    val expanded = mode != 0
+    val cappedWindow = mode == 1
 
     val pulse = rememberDrawPhasePulse(active = message.isStreaming, minAlpha = 0.58f)
 
@@ -1391,10 +1396,10 @@ internal fun ThinkingRow(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .clickable {
-                    // 尾部窗口下点击视为要看全文，保持展开并放开高度限制。
-                    val expanding = (tailWindow && expanded) || !expanded
-                    if (expanding) onExpandItem()
-                    manualExpanded = expanding
+                    // 小窗口/折叠点开看全文；全文再点折叠。
+                    val next = if (mode == 2) 0 else 2
+                    if (next == 2) onExpandItem()
+                    manualMode = next
                 }
                 .then(
                     if (compact) {
@@ -1473,25 +1478,26 @@ internal fun ThinkingRow(
                         top = if (compact) 3.dp else 8.dp,
                         bottom = if (compact) 10.dp else 12.dp,
                     )
-                if (streamingState != null && (message.isStreaming || completedDocument == null)) {
-                    ThinkingTailWindow(
-                        enabled = tailWindow,
-                        modifier = contentModifier,
-                    ) {
+                ThinkingTailWindow(
+                    enabled = cappedWindow,
+                    followTail = message.isStreaming && manualMode == null,
+                    contentLength = message.content.length,
+                    modifier = contentModifier,
+                ) {
+                    if (streamingState != null && (message.isStreaming || completedDocument == null)) {
                         StreamingMarkdown(
                             state = streamingState,
                             content = message.content,
                             isStreaming = message.isStreaming,
                             tone = MarkdownTone.Thinking,
                         )
+                    } else {
+                        StaticMarkdown(
+                            content = message.content,
+                            tone = MarkdownTone.Thinking,
+                            parsed = completedDocument,
+                        )
                     }
-                } else {
-                    StaticMarkdown(
-                        content = message.content,
-                        tone = MarkdownTone.Thinking,
-                        parsed = completedDocument,
-                        modifier = contentModifier,
-                    )
                 }
             }
         }
@@ -1499,12 +1505,15 @@ internal fun ThinkingRow(
 }
 
 /**
- * 进行中的思考只露出最近几行：内容按底部对齐超出部分向上裁掉，顶部渐隐提示还有更早内容。
- * 高度封顶后增量不再推高工作过程卡片，列表也不必随每次思考快照重新跟底。
+ * 思考小窗口：高度封顶，内容在窗口内部纵向滚动；流式跟随时自动滚到底部，
+ * 更早的思考滚出窗口隐藏（顶部渐隐提示），不再把卡片无限撑高。
+ * 点标题切全文后 [enabled] 为 false，整段直接显示。
  */
 @Composable
 private fun ThinkingTailWindow(
     enabled: Boolean,
+    followTail: Boolean,
+    contentLength: Int,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -1515,15 +1524,22 @@ private fun ThinkingTailWindow(
     val maxHeight = with(LocalDensity.current) {
         (THINKING_TAIL_WINDOW_LINES * THINKING_LINE_HEIGHT_SP).sp.toDp()
     }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(contentLength, followTail) {
+        if (followTail) {
+            // 等新内容排版后滚到底，让最新思考始终露在窗口底部。
+            withFrameNanosCompat()
+            scrollState.scrollTo(scrollState.maxValue)
+        }
+    }
     Box(
         modifier = modifier
             .heightIn(max = maxHeight)
             .clipToBounds()
-            // 离屏合成只覆盖这块有界区域，用于让渐隐遮罩作用在文字 alpha 上。
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                if (size.height >= maxHeight.toPx() - 1f) {
+                if (scrollState.value > 0) {
                     drawRect(
                         brush = Brush.verticalGradient(
                             0f to Color.Transparent,
@@ -1532,19 +1548,18 @@ private fun ThinkingTailWindow(
                         blendMode = BlendMode.DstIn,
                     )
                 }
-            },
+            }
+            .verticalScroll(scrollState),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .wrapContentHeight(align = Alignment.Bottom, unbounded = true),
-        ) {
-            content()
-        }
+        content()
     }
 }
 
-private const val THINKING_TAIL_WINDOW_LINES = 4
+private suspend fun withFrameNanosCompat() {
+    kotlinx.coroutines.delay(16)
+}
+
+private const val THINKING_TAIL_WINDOW_LINES = 5
 
 // ── Run trace：轻量入口行 ─────────────────────────────────────────────
 

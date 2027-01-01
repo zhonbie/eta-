@@ -56,7 +56,8 @@ internal class MarkdownDocumentBuilder(
             block
         }
         cache = nextCache
-        return MarkdownDocument(blocks = blocks, revealKeys = blocks.revealKeys(), inlineStyle = style)
+        val deduped = dedupeRepeatedBlocks(blocks)
+        return MarkdownDocument(blocks = deduped, revealKeys = deduped.revealKeys(), inlineStyle = style)
     }
 
     private class CachedBlock(
@@ -360,3 +361,29 @@ private fun List<MarkdownBlock>.firstRevealKey(): RevealBlockKey? = asSequence()
         }
     }
     .firstOrNull()
+
+/**
+ * 结果只显示一次：模型常把同一段代码先裸文本发一遍、再用代码围栏发一遍，
+ * 渲染成裸文本 + 代码卡两份。长文本块与代码块内容相同或互相包含时只留代码卡；
+ * 完全相同的长代码块/长段落也只留第一份。短文本不去重，避免误删正常重复句。
+ */
+private fun dedupeRepeatedBlocks(blocks: List<MarkdownBlock>): List<MarkdownBlock> {
+    fun normalize(text: String): String =
+        text.lines().joinToString("\n") { it.trim() }.trim()
+    fun isLong(text: String): Boolean = text.length >= 80 || text.count { it == '\n' } >= 3
+    val codeTexts = blocks.filterIsInstance<MarkdownCode>()
+        .map { normalize(it.text.text) }.filter(::isLong)
+    val seen = HashSet<String>()
+    return blocks.filter { block ->
+        val text = (block as? MarkdownTextBlock)?.text?.text ?: return@filter true
+        val normalized = normalize(text)
+        if (!isLong(normalized)) return@filter true
+        if (block !is MarkdownCode && codeTexts.any { code ->
+                code == normalized || code.contains(normalized) || normalized.contains(code)
+            }
+        ) {
+            return@filter false
+        }
+        seen.add(normalized)
+    }
+}
