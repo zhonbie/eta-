@@ -82,6 +82,11 @@ internal object AgentToolScene {
      * 是否闲聊场景：保守判断，任一任务信号出现即按任务处理（全量工具）。
      * 只对明确的寒暄、闲聊、知识/观点/创作类消息裁剪；拿不准就全量，
      * 宁可多带工具也不让模型缺工具干瞪眼（何况还有 load_tools 兜底）。
+     *
+     * 指挥官/教学模式不阻断裁剪：它们是常开开关，若一票否决，闲聊永远
+     * 带全量目录（实测「你好」输入 2.4 万、缓存 0）。闲聊时子智能体等
+     * 分组可经 load_tools 按需加载，教学提示段照常注入，不受影响。
+     * [commanderOrTeaching] 保留参数仅为调用方兼容，不再参与判断。
      */
     fun isChatScene(
         prompt: String,
@@ -90,7 +95,7 @@ internal object AgentToolScene {
         commanderOrTeaching: Boolean,
         hasRemoteContext: Boolean,
     ): Boolean {
-        if (hasImages || historyHasToolCalls || commanderOrTeaching || hasRemoteContext) {
+        if (hasImages || historyHasToolCalls || hasRemoteContext) {
             return false
         }
         val text = prompt.trim()

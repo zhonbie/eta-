@@ -101,10 +101,12 @@ class AgentPromptBuilderTest {
                 assertTrue(identity.contains("小布记忆"))
                 assertTrue(identity.contains("原生电源键唤醒"))
                 assertTrue(identity.contains("后台虚拟屏"))
-                assertTrue(identity.contains("当前配置的模型：\"$modelId\""))
+                assertTrue(identity.contains("当前配置的模型：\""))
+                assertTrue(identity.contains(modelId))
                 assertTrue(identity.contains("realme RMX5200 | Android 17 (API 37) | SoC SM8850 | Root 已授权"))
                 assertFalse(identity.contains(config.providerName))
-                assertFalse(identity.contains(config.modelDisplayName))
+                // 模型显示名原样注入（不是密钥，不脱敏），被问时直接报出。
+                assertTrue(identity.contains(config.modelDisplayName))
                 if (modelId != config.model) assertFalse(identity.contains(config.model))
                 if (providerPrompt.isNotBlank()) {
                     assertEquals(providerPrompt, messages.first().content)

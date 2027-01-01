@@ -28,6 +28,8 @@ internal class AgentContextSession(
 ) {
     private val contextWindow = config.knownContextWindow
     private var inputTokens: Int? = null
+    // 上次自动压缩失败/无缩小发生时的历史量级；历史没明显长大前不再反复压。
+    private var lastFailedHistoryTokens: Int? = null
     private var compacted = false
     private var consumedSupplementCount = 0
     private var consumedUserTurns = (systemCount until messages.size).sumOf { index ->
@@ -80,15 +82,23 @@ internal class AgentContextSession(
             }
             return
         }
-        // 压缩阈值提前：旧阈值是窗口 85%，大窗口模型要攒到十几万 token 才压，
-        // 普通对话每轮输入居高不下。改为 min(窗口 45%, 1.6 万)（下限 8 千），
-        // 窗口未知时也按 1.6 万绝对值触发；目标普通对话输入控制在 1 万量级。
+        // 触发看「可压缩的历史」量级，不看总输入：总输入含系统提示+工具目录
+        // （普通对话就两万多），按总输入触发会让第一轮短对话就误压缩、摘要
+        // 缩不小还每轮重试。历史本身攒到阈值才压：min(窗口 45%, 1.6 万)
+        // （下限 8 千），窗口未知按 1.6 万；且至少要有几条完整历史。
         val triggerTokens = contextWindow
             ?.let { window -> minOf((window * TRIGGER_RATIO).toInt(), TRIGGER_MAX_TOKENS) }
             ?.coerceAtLeast(TRIGGER_MIN_TOKENS)
             ?: TRIGGER_MAX_TOKENS
-        if (!force && (!config.autoCompactionEnabled || before == null ||
-                before < triggerTokens)
+        val historyTokens = estimatedHistoryTokens()
+        val historyCount = messages.size - systemCount
+        val failedAt = lastFailedHistoryTokens
+        val suppressedAfterFailure = failedAt != null &&
+            historyTokens < failedAt + maxOf(failedAt / 2, FAILURE_RETRY_GROWTH_TOKENS)
+        if (!force && (!config.autoCompactionEnabled ||
+                historyTokens < triggerTokens ||
+                historyCount < MIN_HISTORY_MESSAGES ||
+                suppressedAfterFailure)
         ) {
             try {
                 publishSnapshot()
@@ -139,6 +149,7 @@ internal class AgentContextSession(
             messages.clear()
             messages.addAll(candidate)
             inputTokens = null
+            lastFailedHistoryTokens = null
             onEvent(
                 AgentEvent.ContextCompaction(
                     operationId = operation,
@@ -153,19 +164,53 @@ internal class AgentContextSession(
         } catch (failure: Exception) {
             runController.throwIfCancelled()
             val modelFailure = failure as? AgentModelFailure
-            onEvent(
-                AgentEvent.ContextCompaction(
-                    operationId = operation,
-                    phase = AgentEvent.ContextCompaction.PHASE_FAILED,
-                    tokensBefore = before,
-                    reasonCode = modelFailure?.code ?: "CONTEXT_SUMMARY_FAILED",
-                    errorDetail = modelFailure?.message.orEmpty(),
-                ),
+            if (!force) {
+                // 记下失败时的历史量级，历史明显长大前不反复压缩。
+                lastFailedHistoryTokens = historyTokens
+            }
+            // 自动压缩「摘要缩不小/没有可压缩批次」是预期内的跳过，不弹红字
+            // 吓用户；手动压缩（force）仍如实报告失败。
+            val silentSkip = !force && modelFailure?.code in setOf(
+                "CONTEXT_NO_REDUCTION",
+                "CONTEXT_NOT_COMPACTABLE",
             )
+            if (!silentSkip) {
+                onEvent(
+                    AgentEvent.ContextCompaction(
+                        operationId = operation,
+                        phase = AgentEvent.ContextCompaction.PHASE_FAILED,
+                        tokensBefore = before,
+                        reasonCode = modelFailure?.code ?: "CONTEXT_SUMMARY_FAILED",
+                        errorDetail = modelFailure?.message.orEmpty(),
+                    ),
+                )
+            }
             if (!final) throw failure
             // 已完成的回答仍成功交付；完整快照随终态 outbox 保存，不依赖先前检查点写入成功。
             committedSnapshot = createSnapshot(messages)
         }
+    }
+
+    /**
+     * 可压缩历史的 token 量级估算（系统提示不计）：按正文字符数粗估，
+     * 中文约 1 字 1 token、英文约 4 字符 1 token，取保守的 /1.5。
+     * 只用于触发判断，不要求精确。
+     */
+    private fun estimatedHistoryTokens(): Int {
+        var chars = 0
+        for (index in systemCount until messages.size) {
+            val message = messages[index]
+            chars += when (message) {
+                is AgentMessage.User -> message.parts.sumOf { part ->
+                    (part as? AgentUserContentPart.Text)?.text?.length ?: 0
+                } + message.screenContext.length
+                is AgentMessage.Assistant -> message.textContent.length +
+                    message.toolCalls.sumOf { it.argumentsJson.length + it.name.length }
+                is AgentMessage.ToolResult -> message.content.length
+                is AgentMessage.System -> message.content.length
+            }
+        }
+        return (chars / 1.5).toInt()
     }
 
     private fun durableHistory(source: List<AgentMessage>): List<AgentModelClient.ConversationMessage> {
@@ -178,5 +223,9 @@ internal class AgentContextSession(
         const val TRIGGER_RATIO = 0.45
         const val TRIGGER_MAX_TOKENS = 16_000
         const val TRIGGER_MIN_TOKENS = 8_000
+        // 历史太少（短对话）不压缩：至少几条完整往来才有可折叠内容。
+        const val MIN_HISTORY_MESSAGES = 4
+        // 压缩失败后，历史至少再长这么多 token 才允许自动重试。
+        const val FAILURE_RETRY_GROWTH_TOKENS = 8_000
     }
 }

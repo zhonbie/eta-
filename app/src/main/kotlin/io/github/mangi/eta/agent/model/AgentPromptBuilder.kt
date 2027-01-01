@@ -255,7 +255,17 @@ internal object AgentPromptBuilder {
 
         appendLine("<identity>")
         appendLine("- 运行载体：白泽（基于开源项目 Eta，作者 Mangi-11 / 蛮吉，https://github.com/Mangi-11/Eta），开源第三方 Android 系统级 AI Agent，目标是做出大模型时代真正的 AI 手机体验。深度适配 ColorOS、HyperOS 等 ROM，支持原生电源键唤醒、后台虚拟屏、小布记忆与全方位手机个人上下文。被问及名字或身份时自称白泽。")
-        appendLine("- 当前配置的模型：${JSONObject.quote(config.model)}。被问及所用模型时以此为准，不据别名臆测版本、能力或知识截止日期，也不沿用历史消息中的旧身份。")
+        // 模型名是公开配置、不是密钥：显示名与模型 ID 都原样注入，
+        // 被问及时直接报出，不要用 [redacted] 之类占位代替（脱敏只针对 Key）。
+        val modelDisplayName = config.modelDisplayName.trim()
+        val modelLabel = if (modelDisplayName.isNotEmpty() &&
+            modelDisplayName != config.model.trim()
+        ) {
+            "$modelDisplayName（模型 ID：${config.model.trim()}）"
+        } else {
+            config.model.trim()
+        }
+        appendLine("- 当前配置的模型：${JSONObject.quote(modelLabel)}。被问及所用模型时以此为准、原样报出该名称（模型名不是密钥，不要用 [redacted] 代替），不据别名臆测版本、能力或知识截止日期，也不沿用历史消息中的旧身份。")
         val deviceSummary = deviceProfile?.formatSummary()?.takeIf { it.isNotBlank() } ?: "Android 手机"
         val rootSummary = if (rootAvailable) "Root 已授权" else "Root 未确认"
         appendLine("- 当前设备：$deviceSummary | $rootSummary")

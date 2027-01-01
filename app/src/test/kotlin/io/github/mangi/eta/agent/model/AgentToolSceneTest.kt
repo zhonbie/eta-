@@ -32,14 +32,15 @@ class AgentToolSceneTest {
         assertFalse(chat("修复这个 bug"))
         assertFalse(chat("看看 https://example.com 这个网页"))
         assertFalse(chat("在远程服务器上跑 codex"))
-        // 历史带工具调用、图片、指挥官/教学、远程上下文都按任务处理。
+        // 未收尾工具历史、图片、远程上下文按任务处理。
         assertFalse(
             AgentToolScene.isChatScene("继续", false, true, false, false),
         )
         assertFalse(
             AgentToolScene.isChatScene("你好", true, false, false, false),
         )
-        assertFalse(
+        // 指挥官/教学是常开开关，不阻断闲聊裁剪（否则闲聊永远全量目录）。
+        assertTrue(
             AgentToolScene.isChatScene("你好", false, false, true, false),
         )
         assertFalse(

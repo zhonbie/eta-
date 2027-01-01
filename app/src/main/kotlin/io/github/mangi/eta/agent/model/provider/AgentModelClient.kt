@@ -152,9 +152,12 @@ internal object AgentModelClient {
             AgentToolScene.isChatScene(
                 prompt = prompt,
                 hasImages = images.isNotEmpty(),
-                historyHasToolCalls = history.any {
-                    it.toolCallsJson.isNotBlank() || it.role == "tool"
-                },
+                // 只有未收尾的工具交换（历史末尾仍是工具结果/带工具调用的
+                // 助手消息）才阻断裁剪；已完整答完的旧工具轮次不让后续闲聊
+                // 永远带全量目录，目录缩小不破坏已完成的工具配对。
+                historyHasToolCalls = history.lastOrNull()?.let { last ->
+                    last.role == "tool" || last.toolCallsJson.isNotBlank()
+                } == true,
                 commanderOrTeaching = config.commanderMode || config.teachingMode,
                 hasRemoteContext = "远程执行位置" in extraSystemContext,
             )
