@@ -55,7 +55,76 @@ data class AppearanceSettings(
     val cardAlpha: Float = DEFAULT_APPEARANCE_CARD_ALPHA,
     // 背景图暗化强度（0~0.5，默认 0.08 只留很薄一层保文字可读），外观设置可调。
     val backgroundScrimAlpha: Float = DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA,
+    // 简洁模式：只隐藏勾选模块的入口，不删数据、不停功能；关掉即恢复。旧数据无此字段时默认关。
+    val simpleModeEnabled: Boolean = false,
+    // 简洁模式下要隐藏入口的模块集合；旧数据无此字段时用默认低频模块集合。
+    val simpleModeHiddenModules: Set<SimpleModeModule> = DEFAULT_SIMPLE_MODE_HIDDEN_MODULES,
+    // 跟随背景图取色：用全局背景图提取的主色作强调色种子，优先级高于 accentColor。
+    val wallpaperAccentEnabled: Boolean = false,
+    // 背景图主色种子（ARGB）缓存，换图时后台重算并覆盖；null 表示尚未提取或无背景图。
+    val wallpaperAccentSeedArgb: Int? = null,
+    // 桌面图标样式（activity-alias 切换），旧数据默认人物图。
+    val launcherIconStyle: AppearanceLauncherIconStyle = AppearanceLauncherIconStyle.CHARACTER,
+) {
+    /** 是否有可用的自选强调色种子（非系统强调色，或已提取到背景图主色）。 */
+    val hasCustomAccentSeed: Boolean
+        get() = accentColor != AppearanceAccentColor.SYSTEM ||
+            (wallpaperAccentEnabled && wallpaperAccentSeedArgb != null)
+
+    /** 简洁模式是否隐藏该模块入口。只藏入口，功能与数据不受影响。 */
+    fun isSimpleModeModuleHidden(module: SimpleModeModule): Boolean =
+        simpleModeEnabled && module in simpleModeHiddenModules
+}
+
+/** 简洁模式可隐藏入口的模块。persistedValue 落盘，新增模块只能往后加、不要改已有值。 */
+@Serializable
+enum class SimpleModeModule(val persistedValue: String) {
+    CODING_AGENTS("coding_agents"),
+    CONNECTORS("connectors"),
+    MCP_SERVERS("mcp_servers"),
+    CHARACTERS("characters"),
+    SCHEDULED_TASKS("scheduled_tasks"),
+    SUBAGENTS("subagents"),
+    SPACES("spaces"),
+    COMFYUI("comfyui"),
+    IMAGE_GEN("image_gen"),
+    LINUX_ENVIRONMENT("linux_environment"),
+    TOOLS("tools"),
+    WEB_TOOLS("web_tools"),
+    TOKEN_USAGE("token_usage"),
+    BALANCE("balance"),
+    MEMORY("memory");
+
+    companion object {
+        fun fromPersistedValue(value: String?): SimpleModeModule? =
+            entries.firstOrNull { it.persistedValue == value }
+    }
+}
+
+/** 简洁模式默认隐藏的低频模块；用户可在外观设置里逐项勾选增减。 */
+val DEFAULT_SIMPLE_MODE_HIDDEN_MODULES: Set<SimpleModeModule> = setOf(
+    SimpleModeModule.CODING_AGENTS,
+    SimpleModeModule.CONNECTORS,
+    SimpleModeModule.MCP_SERVERS,
+    SimpleModeModule.CHARACTERS,
+    SimpleModeModule.SCHEDULED_TASKS,
+    SimpleModeModule.SUBAGENTS,
+    SimpleModeModule.SPACES,
+    SimpleModeModule.COMFYUI,
 )
+
+/** 桌面图标样式，与 AndroidManifest 里的三个 activity-alias 一一对应。 */
+@Serializable
+enum class AppearanceLauncherIconStyle(val persistedValue: String) {
+    CHARACTER("character"),
+    NANAN("nanan"),
+    NANAN_DARK("nanan_dark");
+
+    companion object {
+        fun fromPersistedValue(value: String?): AppearanceLauncherIconStyle =
+            entries.firstOrNull { it.persistedValue == value } ?: CHARACTER
+    }
+}
 
 @Serializable
 enum class AppearanceThemeMode(val persistedValue: String) {

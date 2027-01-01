@@ -26,12 +26,14 @@ import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_DENSITY_SCALE
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
+import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.components.ChatBackgroundLayer
 import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.LocalSteppedAnimationClock
 import io.github.mangi.eta.ui.components.TopLayerHost
 import io.github.mangi.eta.ui.components.TopLayerState
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
+import io.github.mangi.eta.ui.components.extractWallpaperAccentSeedArgb
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberSteppedAnimationClock
 import kotlinx.coroutines.delay
@@ -60,6 +62,31 @@ fun AgentAppTheme(
         AppearanceThemeMode.SYSTEM -> systemDark
         AppearanceThemeMode.LIGHT -> false
         AppearanceThemeMode.DARK -> true
+    }
+    // 跟随背景图取色但种子缓存为空（旧数据/刚打开开关）时后台提取主色并回填，
+    // 之后换图由外观设置页在导入成功后重算覆盖；提取失败保持原配色。
+    LaunchedEffect(
+        appearance.wallpaperAccentEnabled,
+        appearance.chatBackgroundImagePath,
+        appearance.wallpaperAccentSeedArgb,
+    ) {
+        val path = appearance.chatBackgroundImagePath
+        if (appearance.wallpaperAccentEnabled && !path.isNullOrBlank() &&
+            appearance.wallpaperAccentSeedArgb == null
+        ) {
+            val seed = extractWallpaperAccentSeedArgb(path)
+            if (seed != null) {
+                AppearanceSettingsRepository.update { current ->
+                    if (current.chatBackgroundImagePath == path &&
+                        current.wallpaperAccentSeedArgb == null
+                    ) {
+                        current.copy(wallpaperAccentSeedArgb = seed)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
     }
     val controller = rememberAppearanceThemeController(
         appearance = appearance,
@@ -238,15 +265,17 @@ internal fun resolveHomeChatColors(
     isDark: Boolean,
 ): Colors {
     if (!isDark) {
-        val lightPane = if (appearance.monetEnabled) {
+        val lightPane = if (appearance.monetEnabled || appearance.hasCustomAccentSeed) {
             baseColors.surfaceContainer
         } else {
             DefaultLightHomePaneColor
         }
         return baseColors.copy(surfaceVariant = lightPane)
     }
-    val pureBlack = appearance.monetEnabled && appearance.pureBlackEnabled
-    val isClassicDark = !appearance.monetEnabled && baseColors.surface.luminance() <= 0.004f
+    val pureBlack = (appearance.monetEnabled || appearance.hasCustomAccentSeed) &&
+        appearance.pureBlackEnabled
+    val isClassicDark = !appearance.monetEnabled && !appearance.hasCustomAccentSeed &&
+        baseColors.surface.luminance() <= 0.004f
     val canvas = when {
         pureBlack -> Color.Black
         isClassicDark -> DefaultDarkHomeCanvasColor
@@ -286,7 +315,13 @@ internal fun rememberAppearanceThemeColors(
         isDark = isDark,
         preserveSystemMode = false,
     ).currentColors()
-    return remember(rawColors, appearance.monetEnabled, appearance.pureBlackEnabled, isDark) {
+    return remember(
+        rawColors,
+        appearance.monetEnabled,
+        appearance.pureBlackEnabled,
+        appearance.hasCustomAccentSeed,
+        isDark,
+    ) {
         applyPureBlackBackground(rawColors, appearance, isDark)
     }
 }
@@ -297,14 +332,25 @@ private fun rememberAppearanceThemeController(
     isDark: Boolean,
     preserveSystemMode: Boolean,
 ): ThemeController {
+    // 强调色与 Monet 解耦：关 Monet 时选了非系统强调色（或跟随背景图取色且已有种子），
+    // 也走 miuix 种子配色（Monet* 模式 + keyColor）；只有系统强调色且关 Monet 才用经典配色。
+    // 有背景图时种子只染控件/高光，背景图仍由根层 ChatBackgroundLayer 原样铺设，不盖图；
+    // 液态玻璃采样的是背景 backdrop，与种子配色互不影响，可共存。
+    val wallpaperSeedColor = if (appearance.wallpaperAccentEnabled) {
+        appearance.wallpaperAccentSeedArgb?.let { Color(it) }
+    } else {
+        null
+    }
+    val useSeedScheme = appearance.monetEnabled || wallpaperSeedColor != null ||
+        appearance.accentColor != AppearanceAccentColor.SYSTEM
     val colorSchemeMode = when {
-        !preserveSystemMode && appearance.monetEnabled && isDark -> ColorSchemeMode.MonetDark
-        !preserveSystemMode && appearance.monetEnabled -> ColorSchemeMode.MonetLight
+        !preserveSystemMode && useSeedScheme && isDark -> ColorSchemeMode.MonetDark
+        !preserveSystemMode && useSeedScheme -> ColorSchemeMode.MonetLight
         !preserveSystemMode && isDark -> ColorSchemeMode.Dark
         !preserveSystemMode -> ColorSchemeMode.Light
-        !appearance.monetEnabled && appearance.themeMode == AppearanceThemeMode.LIGHT -> ColorSchemeMode.Light
-        !appearance.monetEnabled && appearance.themeMode == AppearanceThemeMode.DARK -> ColorSchemeMode.Dark
-        !appearance.monetEnabled -> ColorSchemeMode.System
+        !useSeedScheme && appearance.themeMode == AppearanceThemeMode.LIGHT -> ColorSchemeMode.Light
+        !useSeedScheme && appearance.themeMode == AppearanceThemeMode.DARK -> ColorSchemeMode.Dark
+        !useSeedScheme -> ColorSchemeMode.System
         appearance.themeMode == AppearanceThemeMode.LIGHT -> ColorSchemeMode.MonetLight
         appearance.themeMode == AppearanceThemeMode.DARK -> ColorSchemeMode.MonetDark
         else -> ColorSchemeMode.MonetSystem
@@ -319,9 +365,11 @@ private fun rememberAppearanceThemeController(
         null
     }
     val keyColor = when {
-        !appearance.monetEnabled -> null
-        appearance.accentColor == AppearanceAccentColor.SYSTEM -> systemSeedColor
-        else -> appearance.accentColor.seedColor()
+        wallpaperSeedColor != null -> wallpaperSeedColor
+        appearance.accentColor != AppearanceAccentColor.SYSTEM ->
+            appearance.accentColor.seedColor()
+        appearance.monetEnabled -> systemSeedColor
+        else -> null
     }
     return remember(colorSchemeMode, keyColor, appearance.paletteStyle, isDark) {
         ThemeController(
@@ -338,7 +386,10 @@ private fun applyPureBlackBackground(
     colors: Colors,
     appearance: AppearanceSettings,
     isDark: Boolean,
-): Colors = if (appearance.monetEnabled && appearance.pureBlackEnabled && isDark) {
+): Colors = if (
+    (appearance.monetEnabled || appearance.hasCustomAccentSeed) &&
+    appearance.pureBlackEnabled && isDark
+) {
     colors.copy(
         background = Color.Black,
         surface = Color.Black,

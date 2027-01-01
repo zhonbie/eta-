@@ -48,6 +48,7 @@ import io.github.mangi.eta.data.mind.MindSettings
 import io.github.mangi.eta.data.mind.MindVaultRepository
 import io.github.mangi.eta.data.mind.MindVolume
 import io.github.mangi.eta.data.model.ReasoningEffort
+import io.github.mangi.eta.data.model.SimpleModeModule
 import io.github.mangi.eta.data.model.StartupConversationMode
 import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
@@ -56,6 +57,7 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.data.update.AppLatestRelease
 import io.github.mangi.eta.data.update.AppUpdateChecker
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -143,6 +145,10 @@ private fun SettingsPageContent(
     onBack: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    // 简洁模式：勾选模块的入口在此隐藏（只藏入口，功能与数据不受影响，关掉即恢复）。
+    // 侧边栏只有权限/设置两个按钮、无模块入口，设置入口必须保留以便关掉简洁模式。
+    val appearance = LocalAppearanceSettings.current
+    fun hidden(module: SimpleModeModule): Boolean = appearance.isSimpleModeModuleHidden(module)
     val enhancementHistory = remember(context.applicationContext) { EnhancementSettingsHistory(context) }
     var hasConnectedFramework by remember { mutableStateOf(enhancementHistory.hasConnected) }
 
@@ -482,6 +488,7 @@ private fun SettingsPageContent(
             }
         },
     ) {
+        if (!hidden(SimpleModeModule.CODING_AGENTS)) {
         item(key = "coding_agents_title") { SmallTitle("编程代理") }
         item(key = "coding_agents") {
             SettingsGroupCard {
@@ -492,6 +499,7 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.CodingAgents),
                 )
             }
+        }
         }
         item(key = "section_agent_title") {
             SmallTitle(stringResource(R.string.settings_llm_providers))
@@ -505,6 +513,7 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.ModelProviders) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ModelProviders),
                 )
+                if (!hidden(SimpleModeModule.TOKEN_USAGE)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(MiuixIcons.Symbol.DigitalStatistics, Color(0xFF16A15A)) },
                     title = "Token 与性能监控",
@@ -512,6 +521,8 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.TokenUsage) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.TokenUsage),
                 )
+                }
+                if (!hidden(SimpleModeModule.BALANCE)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(MiuixIcons.Symbol.Store, Color(0xFFEF851C)) },
                     title = "中转站余额",
@@ -519,6 +530,7 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.BalanceOverlaySettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.BalanceOverlaySettings),
                 )
+                }
                 if (effortOptions.size > 1) {
                     GlassDropdownPreference(
                         startAction = { SettingsIcon(CouiIcons.Filled.AI) },
@@ -567,6 +579,7 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.ConversationTitleSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ConversationTitleSettings),
                 )
+                if (!hidden(SimpleModeModule.MEMORY)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.BookOpen) },
                     title = stringResource(R.string.mind_studio_title),
@@ -583,6 +596,7 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Memory) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Memory),
                 )
+                }
             }
         }
 
@@ -598,6 +612,7 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Skills) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Skills),
                 )
+                if (!hidden(SimpleModeModule.CONNECTORS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Transfer) },
                     title = "连接器与插件",
@@ -605,6 +620,8 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Connectors) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Connectors),
                 )
+                }
+                if (!hidden(SimpleModeModule.MCP_SERVERS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.CloudLink) },
                     title = stringResource(R.string.route_mcp_servers),
@@ -612,6 +629,8 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.McpServers) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.McpServers),
                 )
+                }
+                if (!hidden(SimpleModeModule.CHARACTERS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.UserCircle) },
                     title = stringResource(R.string.conversation_dock_characters),
@@ -619,12 +638,15 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Characters) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Characters),
                 )
+                }
+                if (!hidden(SimpleModeModule.SCHEDULED_TASKS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(MiuixIcons.Symbol.Alarm, Color(0xFF197DEB)) },
                     title = stringResource(R.string.route_scheduled_tasks),
                     onClick = { onNavigate(AppRoute.ScheduledTasks) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ScheduledTasks),
                 )
+                }
             }
         }
 
@@ -633,6 +655,7 @@ private fun SettingsPageContent(
         }
         item(key = "section_builtin_features") {
             SettingsGroupCard {
+                if (!hidden(SimpleModeModule.SUBAGENTS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Users) },
                     title = stringResource(R.string.ui_misc_route_subagents),
@@ -640,6 +663,8 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Subagents) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Subagents),
                 )
+                }
+                if (!hidden(SimpleModeModule.SPACES)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Grid) },
                     title = "空间",
@@ -647,6 +672,7 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.Spaces) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Spaces),
                 )
+                }
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Pen) },
                     title = "原词",
@@ -662,24 +688,30 @@ private fun SettingsPageContent(
         }
         item(key = "section_tools") {
             SettingsGroupCard {
+                if (!hidden(SimpleModeModule.TOOLS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.SettingDetail) },
                     title = stringResource(R.string.settings_tools_list),
                     onClick = { onNavigate(AppRoute.Tools) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Tools),
                 )
+                }
+                if (!hidden(SimpleModeModule.WEB_TOOLS)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Wifi) },
                     title = stringResource(R.string.web_tools_settings_title),
                     onClick = { onNavigate(AppRoute.WebToolsSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.WebToolsSettings),
                 )
+                }
+                if (!hidden(SimpleModeModule.IMAGE_GEN)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Photo) },
                     title = stringResource(R.string.image_gen_settings_title),
                     onClick = { onNavigate(AppRoute.ImageGenSettings) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.ImageGenSettings),
                 )
+                }
                 SwitchPref(
                     context = context,
                     prefs = agentPrefs,
@@ -688,12 +720,14 @@ private fun SettingsPageContent(
                     key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
                     history = enhancementHistory,
                 )
+                if (!hidden(SimpleModeModule.LINUX_ENVIRONMENT)) {
                 ArrowPreference(
                     startAction = { SettingsIcon(MiuixIcons.Symbol.Computer, Color(0xFF16A15A)) },
                     title = stringResource(R.string.ui_linux_tool_environment_314d22),
                     onClick = { onNavigate(AppRoute.LinuxEnvironment) },
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.LinuxEnvironment),
                 )
+                }
             }
         }
 

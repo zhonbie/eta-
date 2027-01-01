@@ -14,6 +14,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.mind.MindSettings
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceLauncherIconStyle
+import io.github.mangi.eta.data.model.DEFAULT_SIMPLE_MODE_HIDDEN_MODULES
+import io.github.mangi.eta.data.model.SimpleModeModule
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
@@ -283,6 +286,17 @@ internal object SettingsDataStore {
         floatPreferencesKey("appearance_card_alpha")
     private val APPEARANCE_BACKGROUND_SCRIM_ALPHA =
         floatPreferencesKey("appearance_background_scrim_alpha")
+    private val APPEARANCE_SIMPLE_MODE_ENABLED =
+        booleanPreferencesKey("appearance_simple_mode_enabled")
+    // 逗号拼接的 persistedValue；键缺失=旧数据用默认集合，空串=用户取消了全部勾选。
+    private val APPEARANCE_SIMPLE_MODE_HIDDEN_MODULES =
+        stringPreferencesKey("appearance_simple_mode_hidden_modules")
+    private val APPEARANCE_WALLPAPER_ACCENT_ENABLED =
+        booleanPreferencesKey("appearance_wallpaper_accent_enabled")
+    private val APPEARANCE_WALLPAPER_ACCENT_SEED_ARGB =
+        intPreferencesKey("appearance_wallpaper_accent_seed_argb")
+    private val APPEARANCE_LAUNCHER_ICON_STYLE =
+        stringPreferencesKey("appearance_launcher_icon_style")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -495,6 +509,21 @@ internal object SettingsDataStore {
                 this[APPEARANCE_BACKGROUND_SCRIM_ALPHA]
                     ?: DEFAULT_APPEARANCE_BACKGROUND_SCRIM_ALPHA,
             ),
+            simpleModeEnabled = this[APPEARANCE_SIMPLE_MODE_ENABLED] ?: false,
+            simpleModeHiddenModules = this[APPEARANCE_SIMPLE_MODE_HIDDEN_MODULES]
+                ?.let { raw ->
+                    if (raw.isBlank()) {
+                        emptySet()
+                    } else {
+                        raw.split(',').mapNotNull { SimpleModeModule.fromPersistedValue(it.trim()) }.toSet()
+                    }
+                }
+                ?: DEFAULT_SIMPLE_MODE_HIDDEN_MODULES,
+            wallpaperAccentEnabled = this[APPEARANCE_WALLPAPER_ACCENT_ENABLED] ?: false,
+            wallpaperAccentSeedArgb = this[APPEARANCE_WALLPAPER_ACCENT_SEED_ARGB],
+            launcherIconStyle = AppearanceLauncherIconStyle.fromPersistedValue(
+                this[APPEARANCE_LAUNCHER_ICON_STYLE],
+            ),
         ),
     )
 
@@ -513,5 +542,16 @@ internal object SettingsDataStore {
         this[APPEARANCE_CARD_ALPHA] = normalizeAppearanceCardAlpha(settings.cardAlpha)
         this[APPEARANCE_BACKGROUND_SCRIM_ALPHA] =
             normalizeAppearanceBackgroundScrimAlpha(settings.backgroundScrimAlpha)
+        this[APPEARANCE_SIMPLE_MODE_ENABLED] = settings.simpleModeEnabled
+        this[APPEARANCE_SIMPLE_MODE_HIDDEN_MODULES] =
+            settings.simpleModeHiddenModules.joinToString(",") { it.persistedValue }
+        this[APPEARANCE_WALLPAPER_ACCENT_ENABLED] = settings.wallpaperAccentEnabled
+        val seedArgb = settings.wallpaperAccentSeedArgb
+        if (seedArgb == null) {
+            remove(APPEARANCE_WALLPAPER_ACCENT_SEED_ARGB)
+        } else {
+            this[APPEARANCE_WALLPAPER_ACCENT_SEED_ARGB] = seedArgb
+        }
+        this[APPEARANCE_LAUNCHER_ICON_STYLE] = settings.launcherIconStyle.persistedValue
     }
 }

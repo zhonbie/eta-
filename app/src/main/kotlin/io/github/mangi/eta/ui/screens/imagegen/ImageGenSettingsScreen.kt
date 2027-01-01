@@ -42,7 +42,9 @@ import io.github.mangi.eta.data.model.ImageGenBackend
 import io.github.mangi.eta.data.model.ImageGenModelPresets
 import io.github.mangi.eta.data.model.ImageGenResolution
 import io.github.mangi.eta.data.model.ImageGenSettings
+import io.github.mangi.eta.data.model.SimpleModeModule
 import io.github.mangi.eta.data.model.SpeechRegion
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -514,11 +516,24 @@ internal fun ImageGenSettingsScreen(
                                     }
 
                                     ImageGenBackend.COMFYUI -> {
+                                        // 简洁模式勾选 ComfyUI 时只藏设置入口，现有配置与生图功能照常生效。
+                                        if (LocalAppearanceSettings.current.isSimpleModeModuleHidden(
+                                                SimpleModeModule.COMFYUI,
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "简洁模式已隐藏 ComfyUI 设置入口，现有配置仍生效",
+                                                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                            )
+                                        } else {
                                         ComfyUiSettingsSection(
                                             settings = settings,
                                             secret = store.credentials.comfyUiSecret,
                                             onSettingsChange = { store.edit(it) },
                                         )
+                                        }
                                     }
                                 }
 

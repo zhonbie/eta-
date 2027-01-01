@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceLauncherIconStyle
+import io.github.mangi.eta.data.model.SimpleModeModule
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
@@ -72,10 +74,12 @@ import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalResolvedDarkMode
+import io.github.mangi.eta.ui.app.applyLauncherIconStyle
 import io.github.mangi.eta.ui.app.rememberAppearanceThemeColors
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.clearChatBackgroundImage
+import io.github.mangi.eta.ui.components.extractWallpaperAccentSeedArgb
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.importChatBackgroundImage
 import kotlin.math.roundToInt
@@ -105,6 +109,24 @@ private const val MAX_CARD_ALPHA_PERCENT = (MAX_APPEARANCE_CARD_ALPHA * 100f)
 private val CARD_ALPHA_KEY_POINTS = listOf(20f, 50f, 75f, 100f)
 private val DEFAULT_ILLUSTRATION_GRADIENT = listOf(Color(0xFF406EFF), Color(0xFF55B9FA))
 private val PREVIEW_WIDE_MIN_WIDTH = 560.dp
+
+private val SIMPLE_MODE_MODULE_LABELS: List<Pair<SimpleModeModule, String>> = listOf(
+    SimpleModeModule.CODING_AGENTS to "编程代理",
+    SimpleModeModule.CONNECTORS to "连接器与插件",
+    SimpleModeModule.MCP_SERVERS to "MCP 服务器",
+    SimpleModeModule.CHARACTERS to "角色",
+    SimpleModeModule.SCHEDULED_TASKS to "定时任务",
+    SimpleModeModule.SUBAGENTS to "子智能体",
+    SimpleModeModule.SPACES to "空间",
+    SimpleModeModule.COMFYUI to "ComfyUI",
+    SimpleModeModule.IMAGE_GEN to "图像生成",
+    SimpleModeModule.LINUX_ENVIRONMENT to "Linux 环境",
+    SimpleModeModule.TOOLS to "工具列表",
+    SimpleModeModule.WEB_TOOLS to "网络工具",
+    SimpleModeModule.TOKEN_USAGE to "Token 与性能监控",
+    SimpleModeModule.BALANCE to "中转站余额",
+    SimpleModeModule.MEMORY to "记忆",
+)
 
 @Composable
 internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
@@ -194,8 +216,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
             coroutineScope.launch {
                 val path = importChatBackgroundImage(context, uri)
                 if (path != null) {
+                    // 换图后后台重算壁纸主色种子并随路径一起落盘缓存，
+                    // 跟随背景图取色开着时配色随即更新；提取失败种子置空保持原配色。
+                    val seed = extractWallpaperAccentSeedArgb(path)
                     AppearanceSettingsRepository.update { current ->
-                        current.copy(chatBackgroundImagePath = path)
+                        current.copy(
+                            chatBackgroundImagePath = path,
+                            wallpaperAccentSeedArgb = seed,
+                        )
                     }
                 } else {
                     Toast.makeText(
@@ -212,7 +240,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         coroutineScope.launch {
             clearChatBackgroundImage(context)
             AppearanceSettingsRepository.update { current ->
-                current.copy(chatBackgroundImagePath = null)
+                current.copy(chatBackgroundImagePath = null, wallpaperAccentSeedArgb = null)
             }
         }
     }
@@ -332,43 +360,63 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         update { current -> current.copy(monetEnabled = enabled) }
                     },
                 )
+                // 强调色与 Monet 解耦：关 Monet 也能选强调色/色彩风格，种子色喂 miuix 配色；
+                // Monet 开关只决定系统强调色是否跟随系统动态取色。
+                GlassDropdownPreference(
+                    title = stringResource(R.string.appearance_palette_style),
+                    items = paletteLabels,
+                    selectedIndex = appearance.paletteStyle.ordinal,
+                    backdrop = backdrop,
+                    onSelectedIndexChange = { index ->
+                        paletteStyles.getOrNull(index)?.let { style ->
+                            update { current -> current.copy(paletteStyle = style) }
+                        }
+                    },
+                )
+                GlassDropdownPreference(
+                    title = stringResource(R.string.appearance_accent_color),
+                    items = accentLabels,
+                    selectedIndex = appearance.accentColor.ordinal,
+                    backdrop = backdrop,
+                    onSelectedIndexChange = { index ->
+                        accentColors.getOrNull(index)?.let { accent ->
+                            update { current -> current.copy(accentColor = accent) }
+                        }
+                    },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.appearance_wallpaper_accent),
+                    summary = stringResource(R.string.appearance_wallpaper_accent_summary),
+                    checked = appearance.wallpaperAccentEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(wallpaperAccentEnabled = enabled) }
+                    },
+                )
+                if (appearance.wallpaperAccentEnabled &&
+                    appearance.chatBackgroundImagePath.isNullOrBlank()
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.appearance_wallpaper_accent_no_background,
+                        ),
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
                 AnimatedVisibility(
-                    visible = appearance.monetEnabled,
+                    visible = appearance.monetEnabled || appearance.hasCustomAccentSeed,
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                 ) {
-                    Column {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.appearance_palette_style),
-                            items = paletteLabels,
-                            selectedIndex = appearance.paletteStyle.ordinal,
-                            backdrop = backdrop,
-                            onSelectedIndexChange = { index ->
-                                paletteStyles.getOrNull(index)?.let { style ->
-                                    update { current -> current.copy(paletteStyle = style) }
-                                }
-                            },
-                        )
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.appearance_accent_color),
-                            items = accentLabels,
-                            selectedIndex = appearance.accentColor.ordinal,
-                            backdrop = backdrop,
-                            onSelectedIndexChange = { index ->
-                                accentColors.getOrNull(index)?.let { accent ->
-                                    update { current -> current.copy(accentColor = accent) }
-                                }
-                            },
-                        )
-                        SwitchPreference(
-                            title = stringResource(R.string.appearance_pure_black),
-                            summary = stringResource(R.string.appearance_pure_black_summary),
-                            checked = appearance.pureBlackEnabled,
-                            onCheckedChange = { enabled ->
-                                update { current -> current.copy(pureBlackEnabled = enabled) }
-                            },
-                        )
-                    }
+                    SwitchPreference(
+                        title = stringResource(R.string.appearance_pure_black),
+                        summary = stringResource(R.string.appearance_pure_black_summary),
+                        checked = appearance.pureBlackEnabled,
+                        onCheckedChange = { enabled ->
+                            update { current -> current.copy(pureBlackEnabled = enabled) }
+                        },
+                    )
                 }
             }
         }
@@ -513,6 +561,98 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
             }
         }
 
+        item(key = "appearance_simple_mode") {
+            SmallTitle(text = stringResource(R.string.appearance_simple_mode))
+            GlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                SwitchPreference(
+                    title = stringResource(R.string.appearance_simple_mode_enable),
+                    summary = stringResource(R.string.appearance_simple_mode_summary),
+                    checked = appearance.simpleModeEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(simpleModeEnabled = enabled) }
+                    },
+                )
+                AnimatedVisibility(
+                    visible = appearance.simpleModeEnabled,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                ) {
+                    Column {
+                        Text(
+                            text = stringResource(
+                                R.string.appearance_simple_mode_hidden_modules,
+                            ),
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                        // 勾选=简洁模式下隐藏该模块入口；只藏入口，不删数据、不停功能。
+                        SIMPLE_MODE_MODULE_LABELS.forEach { (module, label) ->
+                            SwitchPreference(
+                                title = label,
+                                checked = module in appearance.simpleModeHiddenModules,
+                                onCheckedChange = { hidden ->
+                                    update { current ->
+                                        current.copy(
+                                            simpleModeHiddenModules = if (hidden) {
+                                                current.simpleModeHiddenModules + module
+                                            } else {
+                                                current.simpleModeHiddenModules - module
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "appearance_launcher_icon") {
+            SmallTitle(text = stringResource(R.string.appearance_launcher_icon))
+            val backdrop = currentGlassOverlayBackdrop()
+            GlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                GlassDropdownPreference(
+                    title = stringResource(R.string.appearance_launcher_icon),
+                    items = listOf(
+                        stringResource(R.string.appearance_launcher_icon_character),
+                        stringResource(R.string.appearance_launcher_icon_nanan),
+                        stringResource(R.string.appearance_launcher_icon_nanan_dark),
+                    ),
+                    selectedIndex = appearance.launcherIconStyle.ordinal,
+                    backdrop = backdrop,
+                    onSelectedIndexChange = { index ->
+                        AppearanceLauncherIconStyle.entries.getOrNull(index)?.let { style ->
+                            if (style != appearance.launcherIconStyle) {
+                                applyLauncherIconStyle(context, style)
+                                update { current -> current.copy(launcherIconStyle = style) }
+                                Toast.makeText(
+                                    context,
+                                    R.string.appearance_launcher_icon_summary,
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    },
+                )
+                Text(
+                    text = stringResource(R.string.appearance_launcher_icon_summary),
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+
         item(key = "appearance_navigation") {
             SmallTitle(text = stringResource(R.string.appearance_group_navigation))
             GlassCard(
@@ -624,7 +764,7 @@ private fun ThemeModePreview(
                 )
                 .padding(6.dp),
         ) {
-            val monetColors = if (appearance.monetEnabled) {
+            val monetColors = if (appearance.monetEnabled || appearance.hasCustomAccentSeed) {
                 rememberAppearanceThemeColors(appearance = appearance, isDark = dark)
             } else {
                 null

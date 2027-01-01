@@ -3,6 +3,8 @@ package io.github.mangi.eta.data.repository
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceLauncherIconStyle
+import io.github.mangi.eta.data.model.SimpleModeModule
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
 import java.util.UUID
@@ -26,6 +28,11 @@ class AppearanceSettingsRepositoryTest {
             themeMode = AppearanceThemeMode.DARK,
             monetEnabled = true,
             accentColor = AppearanceAccentColor.TEAL,
+            simpleModeEnabled = true,
+            simpleModeHiddenModules = setOf(SimpleModeModule.SPACES, SimpleModeModule.COMFYUI),
+            wallpaperAccentEnabled = true,
+            wallpaperAccentSeedArgb = 0xFF336699.toInt(),
+            launcherIconStyle = AppearanceLauncherIconStyle.NANAN_DARK,
         )
 
         try {
