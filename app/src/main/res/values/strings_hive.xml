@@ -82,7 +82,7 @@
     <string name="hive_member_seat">On which device</string>
     <string name="hive_remove_member">Remove member</string>
     <string name="hive_group_no_members">No members yet; add one before starting a group</string>
-    <string name="hive_group_note">Commands are dispatched from this phone to each member's device; sensitive commands still wait for approval.</string>
+    <string name="hive_group_note">Commands are dispatched from this phone to each member\'s device; sensitive commands still wait for approval.</string>
     <string name="hive_member_model_note">The model is stored on the member; dispatch currently runs commands.</string>
     <string name="hive_say_to">Say to %1$s… (command)</string>
     <string name="hive_send">Send</string>
