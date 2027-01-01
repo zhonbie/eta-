@@ -8,13 +8,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -100,51 +97,32 @@ internal fun StreamingMarkdown(
     val style = rememberMarkdownStyle(tone)
     // 思考紧跟已收到的增量，避免高速思考先排版占位、再受正文逐字速度限制而积压。
     val reveal = state.revealCoordinator.takeIf { tone == MarkdownTone.Answer }
-    val snapshot = state.snapshot
-    val currentContent by rememberUpdatedState(content)
-    val currentIsStreaming by rememberUpdatedState(isStreaming)
     val currentCallback by rememberUpdatedState(onRevealCompleteChange)
-    val restoreGeneration = state.restoreState.generation
 
-    LifecycleResumeEffect(state) {
-        state.revealCoordinator.pauseAnimationsAndCatchUp()
-        state.restoreState.begin(currentContent)
-        onPauseOrDispose {
-            state.restoreState.pause()
-            state.revealCoordinator.pauseAnimationsAndCatchUp()
-        }
+    // 候选7：时序状态机下沉到 StreamingMarkdownState.bind/runBinding，
+    // Composable 只喂输入并订阅 snapshot/revealComplete。
+    // bind 必须先于 LifecycleResumeEffect 注册，恢复基线才拿得到当前内容。
+    SideEffect {
+        state.bind(
+            content = content,
+            isStreaming = isStreaming,
+            style = style.inline,
+            revealEnabled = reveal != null,
+        )
     }
-    LaunchedEffect(reveal) {
-        reveal?.runFrameClock()
+    LifecycleResumeEffect(state) {
+        state.onResume()
+        onPauseOrDispose { state.onPause() }
     }
     LaunchedEffect(state) {
-        state.parseUpdates()
+        state.runBinding()
     }
-    LaunchedEffect(content, isStreaming, style.inline) {
-        state.parseTargets.trySend(StreamingMarkdownTarget(content, isStreaming, style.inline))
-        if (isStreaming) currentCallback(false)
-    }
-    LaunchedEffect(content, isStreaming, snapshot, reveal) {
-        val target = snapshot
-        if (!isStreamingMarkdownTargetComplete(content, isStreaming, target?.originalSource, target?.isComplete == true)) {
-            currentCallback(false)
-            return@LaunchedEffect
-        }
-        // 等终态文档完成组合与排版后，再等待尾部字符的显现收口。
-        withFrameNanos { }
-        if (reveal != null && !reveal.drained.value) reveal.drained.filter { it }.first()
-        if (isStreamingMarkdownTargetComplete(
-                currentContent,
-                currentIsStreaming,
-                target?.originalSource,
-                target?.isComplete == true,
-            )
-        ) {
-            currentCallback(true)
-        }
+    val revealComplete = state.revealComplete
+    LaunchedEffect(revealComplete) {
+        currentCallback(revealComplete)
     }
 
-    val parsed = snapshot ?: return
+    val parsed = state.snapshot ?: return
     if (reveal != null) {
         SideEffect { reveal.retainBlocks(parsed.document.revealKeys) }
     }
@@ -153,15 +131,7 @@ internal fun StreamingMarkdown(
         style = style,
         reveal = reveal,
         modifier = modifier.onGloballyPositioned {
-            // 恢复基线对应的文档真正排版后才开放增量动画，解析耗时不受帧数限制。
-            if (state.restoreState.completeLayout(
-                    generation = restoreGeneration,
-                    renderedContent = parsed.originalSource,
-                    currentContent = currentContent,
-                )
-            ) {
-                state.revealCoordinator.resumeAnimationsAfterCatchUp()
-            }
+            state.onLayout(parsed.originalSource)
         },
     )
 }
