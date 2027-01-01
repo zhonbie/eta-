@@ -74,6 +74,8 @@ internal data class SshHost(
      * 直接构造的主机（表单草稿、测试连接）默认 true。
      */
     val hasCredential: Boolean = true,
+    /** 保存后自动成为蜂巢席位（添加/编辑主机页开关，蜂巢页可被拉进来一起做事）。 */
+    val autoJoinHive: Boolean = false,
 ) {
     /** 需要凭据但本机还没存（多为备份恢复后待补填）；免凭据主机恒为 false。 */
     val credentialPending: Boolean

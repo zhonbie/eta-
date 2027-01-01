@@ -55,6 +55,9 @@ sealed interface AppRoute : NavKey {
     data object SshHosts : AppRoute
 
     @Serializable
+    data object Hive : AppRoute
+
+    @Serializable
     data class SshTerminal(val hostId: String) : AppRoute
 
     @Serializable

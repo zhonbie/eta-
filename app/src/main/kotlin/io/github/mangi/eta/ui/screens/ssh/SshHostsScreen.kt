@@ -64,6 +64,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 internal fun SshHostsScreen(
     onBack: () -> Unit,
     onOpenTerminal: (String) -> Unit,
+    onOpenHive: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -498,6 +499,11 @@ internal fun SshHostsScreen(
             ) {
                 Column {
                     BasicComponent(
+                        title = stringResource(R.string.hive_entry),
+                        summary = stringResource(R.string.hive_entry_summary),
+                        onClick = onOpenHive,
+                    )
+                    BasicComponent(
                         title = stringResource(R.string.ssh_export_hosts),
                         summary = stringResource(R.string.ssh_export_hosts_summary),
                         onClick = { exportLauncher.launch("ssh-hosts.json") },
@@ -559,6 +565,7 @@ private data class SshHostDraft(
     val workingDirectory: String,
     val compressionEnabled: Boolean,
     val autoConnect: Boolean,
+    val autoJoinHive: Boolean,
     val localForwardPort: Int,
     val remoteForwardHost: String,
     val remoteForwardPort: Int,
@@ -601,6 +608,7 @@ private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Res
             workingDirectory = draft.workingDirectory,
             compressionEnabled = draft.compressionEnabled,
             autoConnect = draft.autoConnect,
+            autoJoinHive = draft.autoJoinHive,
             localForwardPort = draft.localForwardPort,
             remoteForwardHost = draft.remoteForwardHost,
             remoteForwardPort = draft.remoteForwardPort,
@@ -642,6 +650,7 @@ private fun SshHostForm(
     var workingDirectory by remember { mutableStateOf(initial?.workingDirectory.orEmpty()) }
     var compressionEnabled by remember { mutableStateOf(initial?.compressionEnabled ?: false) }
     var autoConnect by remember { mutableStateOf(initial?.autoConnect ?: false) }
+    var autoJoinHive by remember { mutableStateOf(initial?.autoJoinHive ?: false) }
     var localForwardPortText by remember {
         mutableStateOf((initial?.localForwardPort?.takeIf { it > 0 } ?: 18080).toString())
     }
@@ -991,6 +1000,12 @@ private fun SshHostForm(
             onCheckedChange = { autoConnect = it },
         )
         SwitchPreference(
+            title = stringResource(R.string.ssh_auto_join_hive),
+            summary = stringResource(R.string.ssh_auto_join_hive_summary),
+            checked = autoJoinHive,
+            onCheckedChange = { autoJoinHive = it },
+        )
+        SwitchPreference(
             title = stringResource(R.string.ssh_compression),
             summary = stringResource(R.string.ssh_compression_summary),
             checked = compressionEnabled,
@@ -1111,6 +1126,7 @@ private fun SshHostForm(
                         workingDirectory = workingDirectory,
                         compressionEnabled = compressionEnabled,
                         autoConnect = autoConnect,
+                        autoJoinHive = autoJoinHive,
                         localForwardPort = localForwardPortText.toIntOrNull() ?: 0,
                         remoteForwardHost = remoteForwardHost.trim(),
                         remoteForwardPort = remoteForwardPortText.toIntOrNull() ?: 0,
@@ -1172,6 +1188,7 @@ private fun SshHostForm(
                             workingDirectory = workingDirectory,
                             compressionEnabled = compressionEnabled,
                             autoConnect = autoConnect,
+                            autoJoinHive = autoJoinHive,
                             localForwardPort = localForwardPortText.toIntOrNull() ?: 0,
                             remoteForwardHost = remoteForwardHost.trim()
                                 .ifEmpty { "127.0.0.1" },

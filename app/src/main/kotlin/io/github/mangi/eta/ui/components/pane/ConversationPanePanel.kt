@@ -182,6 +182,7 @@ internal fun ConversationPanePanel(
     onOpenTerminal: () -> Unit = {},
     onOpenSshTerminal: (String) -> Unit = {},
     onOpenSshHosts: () -> Unit = {},
+    onOpenHive: () -> Unit = {},
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
     onConversationsMoveToProject: (List<ConversationSummaryUi>, () -> Unit) -> Unit = { _, _ -> },
@@ -724,6 +725,7 @@ internal fun ConversationPanePanel(
                             onOpenLocalTerminal = onOpenTerminal,
                             onOpenSshTerminal = onOpenSshTerminal,
                             onManageHosts = onOpenSshHosts,
+                            onOpenHive = onOpenHive,
                         )
                     } else {
                         Box(Modifier.size(0.dp))

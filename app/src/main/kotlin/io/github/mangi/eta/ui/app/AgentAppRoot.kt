@@ -82,6 +82,7 @@ import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
 import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
+import io.github.mangi.eta.ui.screens.hive.HiveScreen
 import io.github.mangi.eta.ui.screens.ssh.SshHostsScreen
 import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
 import io.github.mangi.eta.ui.screens.ssh.SshHostKeyPromptDialog
@@ -686,6 +687,7 @@ fun AgentAppRoot(
             onOpenTerminal = { openTerminal(currentProject) },
             onOpenSshTerminal = { hostId -> pushRoute(AppRoute.SshTerminal(hostId)) },
             onOpenSshHosts = { pushRoute(AppRoute.SshHosts) },
+            onOpenHive = { pushRoute(AppRoute.Hive) },
             onOpenBrowser = { openConversationBrowser() },
             onSelectConversation = { conversationId -> selectConversation(conversationId) },
             onConversationTogglePin = { conversation ->
@@ -887,7 +889,14 @@ fun AgentAppRoot(
             SpaceDetailScreen(spaceId = route.spaceId, onBack = onPop)
         }
         secondaryEntry<AppRoute.SshHosts>(swipeDismiss, showTopBarBackButton) {
-            SshHostsScreen(onBack = onPop, onOpenTerminal = { onPush(AppRoute.SshTerminal(it)) })
+            SshHostsScreen(
+                onBack = onPop,
+                onOpenTerminal = { onPush(AppRoute.SshTerminal(it)) },
+                onOpenHive = { onPush(AppRoute.Hive) },
+            )
+        }
+        secondaryEntry<AppRoute.Hive>(swipeDismiss, showTopBarBackButton) {
+            HiveScreen(onBack = onPop, onManageHosts = { onPush(AppRoute.SshHosts) })
         }
         secondaryEntry<AppRoute.SshTerminal>(swipeDismiss, showTopBarBackButton) { route ->
             SshTerminalScreen(hostId = route.hostId, onBack = onPop)
@@ -2204,6 +2213,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Spaces,
     is AppRoute.SpaceDetail,
     AppRoute.SshHosts,
+    AppRoute.Hive,
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,

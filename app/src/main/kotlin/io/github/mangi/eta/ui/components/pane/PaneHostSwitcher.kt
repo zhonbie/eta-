@@ -75,6 +75,7 @@ internal fun PaneHostSwitcher(
     onOpenLocalTerminal: () -> Unit,
     onOpenSshTerminal: (String) -> Unit,
     onManageHosts: () -> Unit,
+    onOpenHive: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -255,6 +256,14 @@ internal fun PaneHostSwitcher(
                 onClick = {
                     showMenu = false
                     openCurrentTerminal()
+                },
+            )
+            GlassPopupItem(
+                text = stringResource(R.string.hive_entry),
+                icon = rememberSymbolVector(MiuixIcons.Symbol.Computer),
+                onClick = {
+                    showMenu = false
+                    onOpenHive()
                 },
             )
             GlassPopupItem(

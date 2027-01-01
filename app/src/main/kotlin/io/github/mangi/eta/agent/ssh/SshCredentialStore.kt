@@ -61,6 +61,7 @@ internal class SshHostStore(context: Context) {
         localForwardPort: Int = 0,
         remoteForwardHost: String = "127.0.0.1",
         remoteForwardPort: Int = 0,
+        autoJoinHive: Boolean = false,
     ): String {
         val records = readRecords().toMutableList()
         val existing = id?.let { target -> records.firstOrNull { it.id == target } }
@@ -85,6 +86,7 @@ internal class SshHostStore(context: Context) {
                 workingDirectory = workingDirectory.trim(),
                 compressionEnabled = compressionEnabled,
                 autoConnect = autoConnect,
+                autoJoinHive = autoJoinHive,
                 localForwardPort = localForwardPort,
                 remoteForwardHost = remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
                 remoteForwardPort = remoteForwardPort,
@@ -108,6 +110,7 @@ internal class SshHostStore(context: Context) {
                 workingDirectory = workingDirectory.trim(),
                 compressionEnabled = compressionEnabled,
                 autoConnect = autoConnect,
+                autoJoinHive = autoJoinHive,
                 localForwardPort = localForwardPort,
                 remoteForwardHost = remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
                 remoteForwardPort = remoteForwardPort,
@@ -321,6 +324,8 @@ internal data class SshHostRecord(
     val compressionEnabled: Boolean = false,
     // 二期字段：自动连接、已有实例转发、证书；旧存档缺键靠默认值兼容。
     val autoConnect: Boolean = false,
+    // 蜂巢字段：旧存档没有这个键，靠默认值兼容读取。
+    val autoJoinHive: Boolean = false,
     val localForwardPort: Int = 0,
     val remoteForwardHost: String = "127.0.0.1",
     val remoteForwardPort: Int = 0,
@@ -351,6 +356,7 @@ internal data class SshHostRecord(
             workingDirectory = workingDirectory,
             compressionEnabled = compressionEnabled,
             autoConnect = autoConnect,
+            autoJoinHive = autoJoinHive,
             localForwardPort = localForwardPort,
             remoteForwardHost = remoteForwardHost,
             remoteForwardPort = remoteForwardPort,
@@ -414,6 +420,7 @@ internal fun mergeSshHostRecords(
                 workingDirectory = host.workingDirectory.trim(),
                 compressionEnabled = host.compressionEnabled,
                 autoConnect = host.autoConnect,
+                autoJoinHive = host.autoJoinHive,
                 localForwardPort = host.localForwardPort,
                 remoteForwardHost = host.remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
                 remoteForwardPort = host.remoteForwardPort,
@@ -441,6 +448,8 @@ internal fun mergeSshHostRecords(
             workingDirectory = host.workingDirectory.trim(),
             compressionEnabled = host.compressionEnabled,
             autoConnect = host.autoConnect,
+            // 蜂巢自动加入是本机偏好：备份未必带这个字段，合并时保留本机设置。
+            autoJoinHive = current.autoJoinHive || host.autoJoinHive,
             localForwardPort = host.localForwardPort,
             remoteForwardHost = host.remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
             remoteForwardPort = host.remoteForwardPort,
