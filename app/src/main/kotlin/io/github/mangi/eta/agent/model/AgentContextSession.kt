@@ -80,8 +80,15 @@ internal class AgentContextSession(
             }
             return
         }
-        if (!force && (!config.autoCompactionEnabled || contextWindow == null || before == null ||
-                before < contextWindow * TRIGGER_RATIO)
+        // 压缩阈值提前：旧阈值是窗口 85%，大窗口模型要攒到十几万 token 才压，
+        // 普通对话每轮输入居高不下。改为 min(窗口 45%, 1.6 万)（下限 8 千），
+        // 窗口未知时也按 1.6 万绝对值触发；目标普通对话输入控制在 1 万量级。
+        val triggerTokens = contextWindow
+            ?.let { window -> minOf((window * TRIGGER_RATIO).toInt(), TRIGGER_MAX_TOKENS) }
+            ?.coerceAtLeast(TRIGGER_MIN_TOKENS)
+            ?: TRIGGER_MAX_TOKENS
+        if (!force && (!config.autoCompactionEnabled || before == null ||
+                before < triggerTokens)
         ) {
             try {
                 publishSnapshot()
@@ -168,6 +175,8 @@ internal class AgentContextSession(
     }
 
     private companion object {
-        const val TRIGGER_RATIO = 0.85
+        const val TRIGGER_RATIO = 0.45
+        const val TRIGGER_MAX_TOKENS = 16_000
+        const val TRIGGER_MIN_TOKENS = 8_000
     }
 }

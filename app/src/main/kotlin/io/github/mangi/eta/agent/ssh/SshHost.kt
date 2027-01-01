@@ -20,13 +20,18 @@ internal enum class SshAuthType {
  * - [STARTUP_COMMAND] 托管实例：连接时经 exec 通道确保启动命令在远程后台运行
  *   （优先 tmux 会话复用，无 tmux 时 pid 文件 + nohup），已在运行则复用不重复启动；
  * - [EXISTING_SESSION] 已有实例：远程服务已在运行，连接时建立本地端口转发隧道
- *   （127.0.0.1:本地端口 -> 远程主机:远程端口）并显示本地地址，不启动进程。
- * 枚举名沿用一期存档值，避免旧主机记录失效；界面文案为「仅 Agent/托管实例/已有实例」。
+ *   （127.0.0.1:本地端口 -> 远程主机:远程端口）并显示本地地址，不启动进程；
+ * - [CODEX_AGENT] Codex Agent：远程主机上装有 Codex CLI，连接时经 exec 通道
+ *   探测 `codex --version` 与工作目录并如实显示状态（未装/目录不存在/已就绪）；
+ *   对话归属这台主机时消息直接交远程 Codex 执行（ssh_codex，工作目录为
+ *   [SshHost.workingDirectory]，同一对话复用 Codex 会话），不经本机模型转发。
+ * 枚举名沿用一期存档值，避免旧主机记录失效；界面文案为「仅 Agent/托管实例/已有实例/Codex Agent」。
  */
 internal enum class SshConnectionMode {
     TERMINAL_ONLY,
     STARTUP_COMMAND,
     EXISTING_SESSION,
+    CODEX_AGENT,
 }
 
 /**
@@ -744,6 +749,72 @@ internal fun sshManagedStopCommand(host: SshHost): String {
         "  kill \"\$(cat $pidFile)\" 2>/dev/null; rm -f $pidFile; echo \"stopped:pid\";",
         "else echo \"not-running\"; fi",
     ).joinToString("\n")
+}
+
+
+/** ssh_codex 单次执行超时上限（秒）；Codex 任务常跑数分钟，上限放宽但仍有界。 */
+internal const val SSH_CODEX_TIMEOUT_MAX_SECONDS = 1_800
+
+/** 把模型/调用方给的 Codex 超时（秒，可空/非法）钳到 30..1800，缺省 600。 */
+internal fun clampSshCodexTimeoutSeconds(raw: Int?): Int =
+    (raw ?: 600).coerceIn(30, SSH_CODEX_TIMEOUT_MAX_SECONDS)
+
+/**
+ * 非交互 SSH exec 的 PATH 补齐：远程登录 shell 的 PATH 常不含用户级安装目录
+ * （~/.local/bin、npm 全局 bin），不补齐会把装了的 Codex 误报成未安装。
+ */
+internal const val SSH_CODEX_PATH_PREFIX =
+    "export PATH=\"\$HOME/.local/bin:\$HOME/.npm-global/bin:/usr/local/bin:\$PATH\"; "
+
+/**
+ * Codex Agent 连接探测命令（经 exec 通道，幂等只读）：输出一行状态
+ * `codex:ready:<版本>` / `codex:not-installed` / `codex:workdir-missing` /
+ * `codex:probe-failed`，供界面与工具如实显示，绝不假装已就绪。
+ */
+internal fun sshCodexProbeCommand(host: SshHost): String {
+    val workDir = host.workingDirectory.trim()
+    val workDirCheck = if (workDir.isEmpty()) {
+        ""
+    } else {
+        "if [ ! -d " + sshShellQuote(workDir) + " ]; then echo 'codex:workdir-missing'; exit 0; fi; "
+    }
+    return SSH_CODEX_PATH_PREFIX +
+        "if ! command -v codex >/dev/null 2>&1; then echo 'codex:not-installed'; exit 0; fi; " +
+        workDirCheck +
+        "v=\"\$(codex --version 2>/dev/null | head -n 1)\"; " +
+        "if [ -n \"\$v\" ]; then echo \"codex:ready:\$v\"; else echo 'codex:probe-failed'; fi"
+}
+
+/**
+ * 组装远程 Codex 非交互执行命令：提示词经 stdin 传入（`codex exec -`），
+ * 避免提示词被 shell/参数解析误读；`--json` 输出 JSONL 事件供解析最终回复、
+ * 会话 id（thread_id）与用量。[resumeSessionId] 非空时复用该 Codex 会话续跑，
+ * 否则新开会话。工作目录由 exec 通道的 cwd 参数切入，不在此重复 cd。
+ * 沙箱固定 workspace-write：可在工作目录内改文件，越界写入被 Codex 自身拦截。
+ */
+internal fun buildSshCodexCommand(prompt: String, resumeSessionId: String?): String {
+    val quotedPrompt = sshShellQuote(prompt)
+    val sessionId = resumeSessionId?.trim().orEmpty()
+    return if (sessionId.isEmpty()) {
+        SSH_CODEX_PATH_PREFIX +
+            "printf %s $quotedPrompt | codex exec --json --skip-git-repo-check " +
+            "--sandbox workspace-write -"
+    } else {
+        SSH_CODEX_PATH_PREFIX +
+            "printf %s $quotedPrompt | codex exec resume --json " +
+            sshShellQuote(sessionId) + " -"
+    }
+}
+
+/** Codex 状态行的人话展示；未知状态原样返回，不编造。 */
+internal fun sshCodexStatusLabel(status: String): String = when {
+    status.startsWith("codex:ready:") ->
+        "Codex Agent 已就绪（" + status.removePrefix("codex:ready:") + "）"
+    status == "codex:not-installed" -> "Codex Agent 未安装（远程未找到 codex 命令）"
+    status == "codex:workdir-missing" -> "Codex Agent 工作目录不存在"
+    status == "codex:probe-failed" -> "Codex Agent 探测失败（codex --version 无输出）"
+    status == "codex:running" -> "Codex Agent 运行中"
+    else -> status
 }
 
 /** SFTP 路径拼接：远程路径一律用 `/`，处理根目录与尾斜杠。 */

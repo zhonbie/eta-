@@ -55,4 +55,16 @@ class SshRemotePromptContextTest {
             fullAccess = true,
         ))
     }
+
+    @Test
+    fun codexAgentModeDirectsToSshCodex() {
+        val text = buildSshRemoteSystemContext(
+            host(mode = SshConnectionMode.CODEX_AGENT),
+            fullAccess = true,
+        )
+        assertTrue(text.contains("Codex Agent"))
+        assertTrue(text.contains("ssh_codex"))
+        assertTrue(text.contains("CODEX_NOT_INSTALLED"))
+        assertTrue(text.contains("host_id=\"host-123\""))
+    }
 }

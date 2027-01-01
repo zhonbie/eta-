@@ -561,6 +561,9 @@ internal class SshSession(
      *   状态行记入 [managedStatus]；确保失败抛 MODE_SETUP_FAILED，不假装已启动。
      * - 已有实例：建立本地端口转发隧道，实际地址记入 [activeForward]；
      *   未配置转发端口时不建隧道（表单校验会拦，这里只做防御）。
+     * - Codex Agent：exec 探测远程 codex 是否已装、工作目录是否存在，
+     *   状态行记入 [managedStatus]（codex:ready/not-installed/...）；
+     *   未装不阻断 SSH 连接本身（用户还要进终端安装），状态如实显示。
      * - 仅 Agent：什么都不启动。
      */
     private fun openSessionAttempt(
@@ -591,6 +594,17 @@ internal class SshSession(
                             }
                             managedStatus = statusLine
                         }
+                    }
+                    SshConnectionMode.CODEX_AGENT -> {
+                        // 探测失败只记状态、不抛错：SSH 本身已连上，终端/SFTP 照常可用，
+                        // 界面按状态行显示未装/目录不存在，用户可进终端处理后重连复检。
+                        managedStatus = runCatching {
+                            val result = exec(sshCodexProbeCommand(host), timeoutMs = 30_000)
+                            result.stdout.lineSequence()
+                                .map { it.trim() }
+                                .firstOrNull { it.startsWith("codex:") }
+                                ?: "codex:probe-failed"
+                        }.getOrDefault("codex:probe-failed")
                     }
                     SshConnectionMode.EXISTING_SESSION -> {
                         if (host.localForwardPort > 0 && host.remoteForwardPort > 0) {

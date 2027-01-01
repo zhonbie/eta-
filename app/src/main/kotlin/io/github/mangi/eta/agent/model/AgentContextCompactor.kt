@@ -299,8 +299,9 @@ internal class AgentContextCompactor(
     companion object {
         private val ARCHIVE_ID_REGEX = Regex("^fold-(\\d+)$")
         private const val TAIL_WINDOW_RATIO = 0.15
-        private const val MAX_TAIL_TOKENS = 20_000
-        private const val DEFAULT_TAIL_TOKENS = 12_000
+        // 热尾窗上限随压缩阈值提前一并收紧，避免压完还留 2 万 token 原文。
+        private const val MAX_TAIL_TOKENS = 6_000
+        private const val DEFAULT_TAIL_TOKENS = 6_000
         private const val CHARS_PER_TOKEN = 3
         private const val MAX_TAIL_FRACTION = 0.40
 

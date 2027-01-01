@@ -1960,6 +1960,8 @@
   <string name="ssh_mode_terminal_only_summary">只建连接供终端与 ssh_exec 使用，不在远程启动任何进程</string>
   <string name="ssh_mode_startup_summary">确保启动命令在远程后台运行（tmux 复用，无 tmux 时 pid 文件+nohup）；已在运行则复用</string>
   <string name="ssh_mode_existing_summary">远程服务已在运行；建立本地端口转发隧道并显示本地地址，不启动进程</string>
+  <string name="ssh_mode_codex_agent">Codex Agent</string>
+  <string name="ssh_mode_codex_summary">远程跑 Codex CLI：连接时探测是否已装与工作目录；对话切到这台主机后消息直接交远程 Codex 执行（同一对话复用会话），未装会如实提示</string>
   <string name="ssh_field_startup_command">启动命令（托管实例后台运行）</string>
   <string name="ssh_field_session_name">会话名称（tmux，留空用 baize）</string>
   <string name="ssh_field_working_directory">工作目录（终端 cd / 实例目录，留空不切换）</string>

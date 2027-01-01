@@ -38,6 +38,8 @@ import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.runCodingAgent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.ssh.SshAgentTools
+import io.github.mangi.eta.agent.ssh.SshConnectionMode
+import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostStore
 import io.github.mangi.eta.agent.ssh.buildSshRemoteSystemContext
 import io.github.mangi.eta.config.ChatPermissionMode
@@ -466,6 +468,9 @@ internal class AgentRuntimeRunExecutor(
             // 对话行已存在时以其 host_id 为准（null = 本机，不注入）；行尚不存在
             // （新建草稿首发、归属还没落盘）或无对话上下文时，用当前选中主机
             // selected_host_id 兜底。定时任务与 Mind Pulse 不兜底，避免串到远程。
+            // 对话归属主机对象同时保留：连接方式为 Codex Agent 时，本轮消息
+            // 直接交远程 Codex 执行（见下方 completedResponse 分支），不经本机模型。
+            var sshRemoteHost: SshHost? = null
             val sshRemoteContext = if (isMindPulseRun) {
                 null
             } else {
@@ -491,6 +496,7 @@ internal class AgentRuntimeRunExecutor(
                     }
                     hostId?.let { id ->
                         SshHostStore(appContext).list().firstOrNull { it.id == id }?.let { host ->
+                            sshRemoteHost = host
                             buildSshRemoteSystemContext(
                                 host = host,
                                 fullAccess = Prefs.chatPermissionMode() == ChatPermissionMode.FULL,
@@ -822,7 +828,75 @@ internal class AgentRuntimeRunExecutor(
                 isRoleplay = roleplayContext != null,
             )
             val codingBackend = CodingAgentBackend.fromId(uiPayload?.codingAgent)
-            val completedResponse = if (codingBackend != null && request.operation == AgentRuntimeWire.OP_CHAT) {
+            // 对话切到 Codex Agent 主机：消息直接交远程 Codex 执行（ssh exec
+            // 启动/复用会话，工作目录为该主机保存目录），不经本机模型转发，
+            // 省一轮模型输入。未装/未连/运行报错都如实抛给界面，不假装成功；
+            // 切回本机或其它连接方式的主机即恢复模型对话。
+            val remoteCodexHost = sshRemoteHost?.takeIf {
+                it.connectionMode == SshConnectionMode.CODEX_AGENT &&
+                    codingBackend == null &&
+                    request.operation == AgentRuntimeWire.OP_CHAT &&
+                    scheduledRunContext == null &&
+                    !isMindPulseRun
+            }
+            val completedResponse = if (remoteCodexHost != null) {
+                check(request.images.isEmpty()) { "远程 Codex 目前支持文本消息" }
+                check(Prefs.chatPermissionMode() == ChatPermissionMode.FULL) {
+                    "远程 Codex 仅「完全访问」权限档可用，请在输入栏切换权限档位"
+                }
+                fun publish(event: AgentEvent) {
+                    timing.accept(event)
+                    acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder)
+                }
+                val kind = AgentEvent.AssistantBlockKind.TEXT
+                publish(AgentEvent.ToolStarted(1, "ssh-codex", "ssh_codex", remoteCodexHost.name))
+                val codexResult = SshAgentTools.runRemoteCodex(
+                    context = appContext,
+                    host = remoteCodexHost,
+                    prompt = effectivePrompt,
+                    sessionKey = "chat:" + (conversationId ?: request.effectiveModelSessionId),
+                    timeoutSeconds = 1_800,
+                    shouldCancel = { runController.isCancelled },
+                )
+                publish(
+                    AgentEvent.ToolFinished(
+                        1, "ssh-codex", "ssh_codex",
+                        if (codexResult.ok) {
+                            "远程 Codex 已完成" + if (codexResult.resumed) "（复用会话）" else ""
+                        } else {
+                            codexResult.errorMessage ?: codexResult.errorCode ?: "远程 Codex 执行失败"
+                        },
+                        0, 0, codexResult.ok,
+                    ),
+                )
+                if (!codexResult.ok) {
+                    throw IllegalStateException(
+                        codexResult.errorMessage ?: "远程 Codex 执行失败（${codexResult.errorCode}）",
+                    )
+                }
+                if (codexResult.inputTokens != null || codexResult.outputTokens != null) {
+                    publish(
+                        AgentEvent.UsageReceived(
+                            round = 1,
+                            usage = AgentTokenUsage(
+                                inputTokens = codexResult.inputTokens,
+                                cachedTokens = codexResult.cachedTokens,
+                                outputTokens = codexResult.outputTokens,
+                            ),
+                        ),
+                    )
+                }
+                publish(AgentEvent.AssistantBlockStart(1, kind, 0))
+                publish(
+                    AgentEvent.AssistantBlockDelta(
+                        1, kind, 0, codexResult.text.length, codexResult.text,
+                    ),
+                )
+                publish(AgentEvent.AssistantBlockEnd(1, kind, 0, contentChars = codexResult.text.length))
+                AgentModelClient.ModelResponse.Text(content = codexResult.text, transcript = listOf(
+                    AgentModelClient.ConversationMessage(role = "assistant", content = codexResult.text)
+                ))
+            } else if (codingBackend != null && request.operation == AgentRuntimeWire.OP_CHAT) {
                 check(request.config.terminalTools && currentPermissions().terminalTools) { "请先开启终端工具权限" }
                 check(request.images.isEmpty()) { "编程代理目前支持文本消息" }
                 check(io.github.mangi.eta.config.Prefs.chatPermissionMode() != io.github.mangi.eta.config.ChatPermissionMode.READ_ONLY) { "当前权限档位禁止调用终端" }

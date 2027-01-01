@@ -438,4 +438,36 @@ class SshHostTest {
         )
         assertTrue(SshCredential().isCompleteFor(SshAuthType.NONE))
     }
+
+    @Test
+    fun codexProbeAndExecCommandsAreHonestAndQuoted() {
+        val host = SshHost(
+            id = "h1",
+            name = "server",
+            host = "example.com",
+            port = 22,
+            username = "root",
+            authType = SshAuthType.PASSWORD,
+            connectionMode = SshConnectionMode.CODEX_AGENT,
+            workingDirectory = "/srv/my app",
+        )
+        val probe = sshCodexProbeCommand(host)
+        assertTrue(probe.contains("command -v codex"))
+        assertTrue(probe.contains("codex:not-installed"))
+        assertTrue(probe.contains("codex:workdir-missing"))
+        assertTrue(probe.contains("'/srv/my app'"))
+
+        val fresh = buildSshCodexCommand("修一下 '登录' 问题", resumeSessionId = null)
+        assertTrue(fresh.contains("codex exec --json"))
+        assertTrue(fresh.contains("--sandbox workspace-write"))
+        assertTrue(fresh.contains("'修一下 '\\''登录'\\'' 问题'"))
+
+        val resumed = buildSshCodexCommand("继续", resumeSessionId = "thread-123")
+        assertTrue(resumed.contains("codex exec resume --json 'thread-123' -"))
+
+        assertEquals("Codex Agent 已就绪（codex-cli 1.0）", sshCodexStatusLabel("codex:ready:codex-cli 1.0"))
+        assertTrue(sshCodexStatusLabel("codex:not-installed").contains("未安装"))
+        assertEquals(600, clampSshCodexTimeoutSeconds(null))
+        assertEquals(1_800, clampSshCodexTimeoutSeconds(99_999))
+    }
 }

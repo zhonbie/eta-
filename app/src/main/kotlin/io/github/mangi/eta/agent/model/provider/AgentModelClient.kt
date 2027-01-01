@@ -33,6 +33,7 @@ import org.json.JSONObject
 import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
+import io.github.mangi.eta.agent.model.AgentToolScene
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
@@ -145,6 +146,19 @@ internal object AgentModelClient {
         onEvent: (AgentEvent) -> Unit = {}
     ): ModelResponse.Text {
         config.validate()
+        // 工具目录场景裁剪：闲聊/知识问答只带核心工具（load_tools 按需扩容），
+        // 任务类消息保持全量。判断保守，任一任务信号即全量，不破坏工具调用。
+        val chatScene = !rewriteReply && !compactOnly && roleplayContext == null &&
+            AgentToolScene.isChatScene(
+                prompt = prompt,
+                hasImages = images.isNotEmpty(),
+                historyHasToolCalls = history.any {
+                    it.toolCallsJson.isNotBlank() || it.role == "tool"
+                },
+                commanderOrTeaching = config.commanderMode || config.teachingMode,
+                hasRemoteContext = "远程执行位置" in extraSystemContext,
+            )
+        val loadedToolGroups = mutableSetOf<String>()
         val initialCapabilities = capabilitiesProvider()
         // 工具目录缓存：capabilities 与相关偏好未变时直接返回上一份目录，
         // 不每轮重建 JSONArray；任一变化都会使缓存失效，新增工具发现逻辑不变。
@@ -156,7 +170,10 @@ internal object AgentModelClient {
                 Prefs.isEnabled(Prefs.Keys.AGENT_GITHUB_CONNECTOR_ENABLED)
             val disabledTools = Prefs.effectiveDisabledTools()
             val permissionMode = Prefs.chatPermissionMode()
-            val cacheKey = listOf(capabilities, githubConnectorTools, disabledTools, permissionMode)
+            val cacheKey = listOf(
+                capabilities, githubConnectorTools, disabledTools, permissionMode,
+                chatScene, loadedToolGroups.toSet(),
+            )
             cachedTools?.let { cached ->
                 if (cachedToolsKey == cacheKey) return cached
             }
@@ -185,10 +202,21 @@ internal object AgentModelClient {
                 }
             }
             val filtered = toolFilter?.invoke(tools) ?: tools
-            return AgentToolDefinition.fromJsonArray(filtered).also { built ->
-                cachedToolsKey = cacheKey
-                cachedTools = built
+            // 闲聊场景裁到核心集 + 已加载分组；只查看档目录为空时不注入 load_tools。
+            val sceneFiltered = if (chatScene && permissionMode != ChatPermissionMode.READ_ONLY) {
+                AgentToolScene.filterCatalog(filtered, loadedToolGroups)
+            } else {
+                filtered
             }
+            // 工具按名排序 + 去重：目录顺序固定，Provider 前缀缓存不被
+            // 附加工具（MCP/子代理/定时）的枚举顺序抖动击穿。
+            return AgentToolDefinition.fromJsonArray(sceneFiltered)
+                .distinctBy { it.name }
+                .sortedBy { it.name }
+                .also { built ->
+                    cachedToolsKey = cacheKey
+                    cachedTools = built
+                }
         }
         val tools = toolsFor(initialCapabilities)
         val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
@@ -308,6 +336,40 @@ internal object AgentModelClient {
                     return@ToolExecutor ToolResult(
                         JSONObject().put("ok", false).put("code", permissionBlocked.first)
                             .put("message", permissionBlocked.second).toString(),
+                    )
+                }
+                if (call.name == AgentToolScene.LOAD_TOOLS) {
+                    // 闲聊精简目录的扩容入口：记录分组，下一轮 toolsForRound
+                    // 把对应工具追加进目录（只增不减，已发出调用的配对不受影响）。
+                    val args = runCatching {
+                        JSONObject(call.argumentsJson.ifBlank { "{}" })
+                    }.getOrNull() ?: JSONObject()
+                    val requested = args.optJSONArray("groups")
+                    val accepted = mutableListOf<String>()
+                    if (requested != null) {
+                        for (index in 0 until requested.length()) {
+                            val group = requested.optString(index).trim()
+                            if (group in AgentToolScene.GROUP_NAMES) {
+                                loadedToolGroups += group
+                                accepted += group
+                            }
+                        }
+                    }
+                    return@ToolExecutor ToolResult(
+                        JSONObject()
+                            .put("ok", accepted.isNotEmpty())
+                            .put("loaded_groups", org.json.JSONArray(accepted))
+                            .put(
+                                "message",
+                                if (accepted.isEmpty()) {
+                                    "没有可识别的工具分组，可选：" +
+                                        AgentToolScene.GROUP_NAMES.joinToString(",")
+                                } else {
+                                    "已加载工具分组 ${accepted.joinToString(",")}，" +
+                                        "下一轮即可调用对应工具"
+                                },
+                            )
+                            .toString(),
                     )
                 }
                 val unavailable = AgentToolRequirements.find(call.name)?.let {

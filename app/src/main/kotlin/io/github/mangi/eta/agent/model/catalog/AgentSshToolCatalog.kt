@@ -4,12 +4,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * SSH 远程工具目录：ssh_hosts 只读列主机、ssh_exec 在已保存主机上执行命令。
+ * SSH 远程工具目录：ssh_hosts 只读列主机、ssh_exec 在已保存主机上执行命令、
+ * ssh_codex 在远程主机上跑 Codex CLI（连接方式为 Codex Agent 的主机默认走它）。
  * 两者都只对用户已在界面添加、且主机指纹已被信任的主机工作；
  * 工具调用不弹指纹确认，未信任直接报错。凭据不经过模型。
  */
 internal object AgentSshToolCatalog {
-    val names = setOf("ssh_hosts", "ssh_exec")
+    val names = setOf("ssh_hosts", "ssh_exec", "ssh_codex")
 
     fun appendTo(tools: JSONArray) {
         tools.put(
@@ -46,6 +47,36 @@ internal object AgentSshToolCatalog {
                             ),
                     )
                     .put("required", JSONArray(listOf("command")))
+                    .put("additionalProperties", false),
+            ),
+        )
+        tools.put(
+            AgentToolSchema.function(
+                name = "ssh_codex",
+                description = "在已保存的 SSH 主机上经 exec 通道运行远程 Codex CLI（codex exec）执行开发任务，" +
+                    "工作目录为该主机保存的工作目录，同一主机自动复用 Codex 会话上下文。" +
+                    "连接方式为 Codex Agent 的主机，编码/改文件/跑测试默认用它；简单只读查看用 ssh_exec。" +
+                    "远程未装 Codex 或工作目录不存在时如实返回 CODEX_NOT_INSTALLED / CODEX_WORKDIR_MISSING，不假装执行。" +
+                    "超时默认 600 秒、最多 1800 秒。返回 Codex 最终回复、会话 id 与状态。",
+                parameters = JSONObject()
+                    .put("type", "object")
+                    .put(
+                        "properties",
+                        JSONObject()
+                            .put("prompt", text("交给远程 Codex 的完整任务说明：目标、范围、验收标准写清。"))
+                            .put("host_id", text("可选。ssh_hosts 返回的主机 id（或主机名称）；省略用当前选中主机。"))
+                            .put(
+                                "fresh_session",
+                                JSONObject().put("type", "boolean")
+                                    .put("description", "可选。true 时不复用旧 Codex 会话、新开会话；默认复用。"),
+                            )
+                            .put(
+                                "timeout_seconds",
+                                JSONObject().put("type", "integer")
+                                    .put("description", "可选。超时秒数，默认 600，最多 1800。"),
+                            ),
+                    )
+                    .put("required", JSONArray(listOf("prompt")))
                     .put("additionalProperties", false),
             ),
         )

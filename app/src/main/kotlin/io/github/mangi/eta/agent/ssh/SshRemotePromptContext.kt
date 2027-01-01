@@ -13,6 +13,7 @@ internal fun buildSshRemoteSystemContext(host: SshHost, fullAccess: Boolean): St
         SshConnectionMode.TERMINAL_ONLY -> "仅 Agent（只建 SSH 连接，不启动远程进程）"
         SshConnectionMode.STARTUP_COMMAND -> "托管实例（连接时确保启动命令在远程后台运行）"
         SshConnectionMode.EXISTING_SESSION -> "已有实例（远程服务已在运行，连接时建立本地端口转发隧道）"
+        SshConnectionMode.CODEX_AGENT -> "Codex Agent（远程 Codex CLI 执行，同一对话复用 Codex 会话）"
     }
     val workDir = host.workingDirectory.trim().ifBlank { "（未设置，远程登录默认目录）" }
     val header = """
@@ -21,8 +22,16 @@ internal fun buildSshRemoteSystemContext(host: SshHost, fullAccess: Boolean): St
     """.trimIndent()
     if (!fullAccess) {
         return header + "\n" +
-            "远程执行在当前权限档位不可用（ssh_exec / ssh_hosts 仅完全访问档开放）。" +
+            "远程执行在当前权限档位不可用（ssh_exec / ssh_hosts / ssh_codex 仅完全访问档开放）。" +
             "不要改用手机本地 terminal 冒充远程执行；涉及这台主机的操作请用户先把权限档位切到「完全访问」再继续。"
+    }
+    if (host.connectionMode == SshConnectionMode.CODEX_AGENT) {
+        return header + "\n" + """
+            这台主机是 Codex Agent：编码、改文件、跑测试等开发任务默认交远程 Codex 执行，用 ssh_codex 并显式传 host_id="${host.id}"，prompt 写清目标、范围与验收；同一对话自动复用 Codex 会话上下文，不要每轮把全部背景重述一遍。
+            简单只读查看（ls、cat、git status 等）可用 ssh_exec 直接查，不必惊动 Codex；不要改用手机本地 terminal 冒充远程执行，汇报时说清结果来自远程 Codex 还是 ssh_exec。
+            ssh_codex 返回 CODEX_NOT_INSTALLED / CODEX_WORKDIR_MISSING 时如实告诉用户远程还没装好 Codex 或工作目录不存在，不要假装已执行、不要改用本地执行绕过；请用户在远程装好 Codex（或改工作目录）后重连复检。
+            若 ssh_codex 返回主机指纹未信任（HOST_KEY_UNTRUSTED），不要重试；请用户先去远程主机页连接一次并确认指纹，再继续。
+        """.trimIndent()
     }
     return header + "\n" + """
         shell、文件、代码、Git 等操作默认在这台远程主机上执行：用 ssh_exec，并显式传 host_id="${host.id}"，不要省略 host_id 依赖当前选中主机（用户中途切换主机会串机）。

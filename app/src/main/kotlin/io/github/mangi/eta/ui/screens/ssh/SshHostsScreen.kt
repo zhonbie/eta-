@@ -171,7 +171,11 @@ internal fun SshHostsScreen(
                         )
                         state.managedStatus?.let { managed ->
                             Text(
-                                text = stringResource(R.string.ssh_managed_status, managed),
+                                text = if (managed.startsWith("codex:")) {
+                                    io.github.mangi.eta.agent.ssh.sshCodexStatusLabel(managed)
+                                } else {
+                                    stringResource(R.string.ssh_managed_status, managed)
+                                },
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                             )
@@ -527,7 +531,7 @@ internal fun SshHostsScreen(
                     )
                     BasicComponent(
                         title = stringResource(R.string.ssh_remote_tools),
-                        summary = "ssh_exec / ssh_hosts",
+                        summary = "ssh_exec / ssh_hosts / ssh_codex",
                     )
                 }
             }
@@ -565,6 +569,7 @@ internal fun SshConnectionMode.labelRes(): Int = when (this) {
     SshConnectionMode.TERMINAL_ONLY -> R.string.ssh_mode_terminal_only
     SshConnectionMode.STARTUP_COMMAND -> R.string.ssh_mode_startup_command
     SshConnectionMode.EXISTING_SESSION -> R.string.ssh_mode_existing_session
+    SshConnectionMode.CODEX_AGENT -> R.string.ssh_mode_codex_agent
 }
 
 private fun loadHosts(store: SshHostStore): List<SshHost> =
@@ -957,6 +962,7 @@ private fun SshHostForm(
                     SshConnectionMode.TERMINAL_ONLY -> R.string.ssh_mode_terminal_only_summary
                     SshConnectionMode.STARTUP_COMMAND -> R.string.ssh_mode_startup_summary
                     SshConnectionMode.EXISTING_SESSION -> R.string.ssh_mode_existing_summary
+                    SshConnectionMode.CODEX_AGENT -> R.string.ssh_mode_codex_summary
                 },
             ),
             fontSize = 12.sp,

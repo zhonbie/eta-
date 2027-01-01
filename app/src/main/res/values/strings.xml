@@ -1984,6 +1984,8 @@
   <string name="ssh_mode_terminal_only_summary">Just connect; terminal and ssh_exec only, nothing is started remotely</string>
   <string name="ssh_mode_startup_summary">Ensure the startup command runs in the background (tmux reuse, or pid file + nohup); reused if already running</string>
   <string name="ssh_mode_existing_summary">The service already runs remotely; open a local port-forward tunnel and show the local address</string>
+  <string name="ssh_mode_codex_agent">Codex Agent</string>
+  <string name="ssh_mode_codex_summary">Runs the Codex CLI remotely: probing install and working directory on connect; chats switched to this host go straight to remote Codex (session reused per chat), missing installs are reported honestly</string>
   <string name="ssh_field_startup_command">Startup command (managed instance)</string>
   <string name="ssh_field_session_name">Session name (tmux, blank uses baize)</string>
   <string name="ssh_field_working_directory">Working directory (cd / instance cwd, blank = unchanged)</string>

@@ -95,6 +95,7 @@ import io.github.mangi.eta.ui.markdown.StreamingMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import io.github.mangi.eta.ui.markdown.THINKING_LINE_HEIGHT_SP
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.CacheUsageDiagnostics
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.ComposerSentMentionHighlightUi
 import io.github.mangi.eta.ui.model.ComposerSentSkillPillUi
@@ -1181,7 +1182,20 @@ private fun AgentUsageCaption(
                 usage.cachedTokens != null || usage.reasoningTokens != null ->
                 segments += "输出 —"
         }
-        usage.cachedTokens?.takeIf { it > 0 }?.let { segments += "缓存 ${formatTokenCount(it)}" }
+        // 缓存命中：数量 + 命中率（缓存读 / 提示词总量），服务端未回缓存字段时不编造。
+        usage.cachedTokens?.let { cached ->
+            val promptTokens = CacheUsageDiagnostics.resolvePromptBreakdown(usage).promptTokens
+            val hitRate = if (promptTokens > 0) {
+                (cached.toLong().coerceAtMost(promptTokens) * 100 / promptTokens).toInt()
+            } else {
+                null
+            }
+            segments += if (hitRate != null) {
+                "缓存 ${formatTokenCount(cached)}（命中 $hitRate%）"
+            } else {
+                "缓存 ${formatTokenCount(cached)}"
+            }
+        }
         usage.reasoningTokens?.takeIf { it > 0 }?.let { segments += "思考 ${formatTokenCount(it)}" }
         estimate?.let { segments += "约 ${it.formatted()}（估算）" }
         segments.joinToString(" · ").takeIf(String::isNotBlank)

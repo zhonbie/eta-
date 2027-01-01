@@ -10,27 +10,10 @@ import io.github.mangi.eta.agent.roleplay.RoleplayRunContext
 import io.github.mangi.eta.agent.skill.SkillContext
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
-import io.github.mangi.eta.config.Prefs
 import org.json.JSONObject
 
 /** 组装每次 run 的系统约束、历史与当前用户输入。 */
 internal object AgentPromptBuilder {
-    private val WHITESPACE_REGEX = Regex("\\s+")
-    // 技能描述规范化缓存：键为原始描述，值与逐次计算完全一致，避免每轮重复规范化。
-    private val skillDescriptionCache = LinkedHashMap<String, String>()
-
-    private fun normalizedSkillDescription(raw: String): String =
-        synchronized(skillDescriptionCache) {
-            skillDescriptionCache.getOrPut(raw) {
-                raw.replace(WHITESPACE_REGEX, " ")
-                    .trim()
-                    .let { if (it.length <= 120) it else it.take(120) + "..." }
-                    .ifBlank { "无描述" }
-            }.also {
-                if (skillDescriptionCache.size > 512) skillDescriptionCache.clear()
-            }
-        }
-
     private val GUI_TOOL_NAMES = setOf(
         "observe_screen",
         "launch_app",
@@ -492,30 +475,14 @@ internal object AgentPromptBuilder {
         // 按 id 排序保证技能索引字节序稳定，文件系统枚举顺序抖动不击穿前缀缓存。
         val installed = skillContext.installedSkills.sortedBy { it.id }
         if (installed.isEmpty()) return null
+        // 索引只发名称：技能多时描述逐条注入每轮都烧输入 token。
+        // 详情按需加载——先 skills_list(query=关键词) 查描述判断匹配，
+        // 选中后再 skills_read 读正文。名称为空时回退 id，保证可定位。
+        val names = installed.map { skill -> skill.name.ifBlank { skill.id } }
         val body = buildString {
             appendLine("<available_skills>")
-            appendLine("以下为已启用 Skills 索引（仅元信息，正文按需加载）。任务匹配某个 Skill 时，先调用 skills_read 读取其 SKILL.md，正文引用附属文本时再调用 skills_read_resource；不要为了读取 Skill 资源开启终端，也不要凭索引臆测正文细节。")
-            installed.forEach { skill ->
-                val capabilities = buildList {
-                    if (skill.hasScripts) add("scripts")
-                    if (skill.hasReferences) add("references")
-                    if (skill.hasAssets) add("assets")
-                    if (skill.hasEvals) add("evals")
-                }.joinToString(",")
-                // 描述截到 120 字足够判断是否匹配；path 与 capabilities 在无附属资源时
-                // 不注入（skills_read 按 id 即可读取），技能多时每轮省下可观的索引体积。
-                val description = normalizedSkillDescription(skill.description)
-                appendLine(
-                    buildString {
-                        append("- id=").append(skill.id)
-                        append(" | name=").append(skill.name)
-                        if (capabilities.isNotBlank()) {
-                            append(" | capabilities=").append(capabilities)
-                        }
-                        append(" | description=").append(description)
-                    },
-                )
-            }
+            appendLine("已启用 Skills（仅名称索引，详情按需加载）：任务可能匹配某个 Skill 时，先调用 skills_list 并传 query 关键词查其描述确认匹配，再调用 skills_read 读取正文；不要凭名称臆测正文细节，也不要为了读取 Skill 资源开启终端。")
+            appendLine(names.joinToString("、"))
             appendLine("</available_skills>")
         }.trim()
         return AgentMessage.system(body)

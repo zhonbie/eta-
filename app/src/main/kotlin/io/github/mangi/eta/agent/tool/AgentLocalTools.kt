@@ -369,7 +369,7 @@ internal class AgentLocalTools(
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
                 in AgentGitHubToolCatalog.names -> textResult(githubConnectorTools.execute(effectiveName, args))
                 in SpaceToolCatalog.names -> textResult(spaceTools.execute(effectiveName, args).toString())
-                "ssh_hosts", "ssh_exec" -> textResult(SshAgentTools.execute(context, effectiveName, args))
+                "ssh_hosts", "ssh_exec", "ssh_codex" -> textResult(SshAgentTools.execute(context, effectiveName, args))
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",

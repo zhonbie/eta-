@@ -75,7 +75,13 @@ internal fun SshHostBar(
     val detailParts = mutableListOf(sshStatusText(state))
     val managedStatus = state.managedStatus
     if (managedStatus != null) {
-        detailParts += stringResource(R.string.ssh_managed_status, managedStatus)
+        // Codex Agent 状态行（codex:ready/not-installed/...）显示人话，
+        // 未装/未连/目录不存在都如实呈现，不假装已就绪。
+        detailParts += if (managedStatus.startsWith("codex:")) {
+            io.github.mangi.eta.agent.ssh.sshCodexStatusLabel(managedStatus)
+        } else {
+            stringResource(R.string.ssh_managed_status, managedStatus)
+        }
     }
     for (address in forwardAddresses) {
         detailParts += stringResource(R.string.ssh_forward_active, address)
