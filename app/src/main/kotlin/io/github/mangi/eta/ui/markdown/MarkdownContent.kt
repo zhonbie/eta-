@@ -438,6 +438,11 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
         val fenced = remember(codeText, block.language) {
             "```" + (block.language ?: "") + "\n" + codeText.trimEnd() + "\n```"
         }
+        // stringResource 是 @Composable，必须在组合上下文先取好，
+        // 不能在 onClick 等普通 lambda 里调用。
+        val explainPrompt = stringResource(R.string.code_ask_explain_prompt, fenced)
+        val testPrompt = stringResource(R.string.code_ask_test_prompt, fenced)
+        val edgePrompt = stringResource(R.string.code_ask_edge_prompt, fenced)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -447,15 +452,15 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
         ) {
             CodeQuickAskChip(
                 text = stringResource(R.string.code_ask_explain),
-                onClick = { quickAsk(stringResource(R.string.code_ask_explain_prompt, fenced)) },
+                onClick = { quickAsk(explainPrompt) },
             )
             CodeQuickAskChip(
                 text = stringResource(R.string.code_ask_test),
-                onClick = { quickAsk(stringResource(R.string.code_ask_test_prompt, fenced)) },
+                onClick = { quickAsk(testPrompt) },
             )
             CodeQuickAskChip(
                 text = stringResource(R.string.code_ask_edge),
-                onClick = { quickAsk(stringResource(R.string.code_ask_edge_prompt, fenced)) },
+                onClick = { quickAsk(edgePrompt) },
             )
         }
     }
