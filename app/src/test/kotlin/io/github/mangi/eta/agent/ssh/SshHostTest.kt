@@ -86,4 +86,46 @@ class SshHostTest {
         assertTrue("hunter2" !in credential.toString())
         assertTrue("key-material" !in credential.toString())
     }
+
+    @Test
+    fun startupInputCoversModesAndQuoting() {
+        fun host(
+            mode: SshConnectionMode,
+            command: String = "",
+            workDir: String = "",
+        ) = SshHost(
+            id = "1",
+            name = "server",
+            host = "example.com",
+            port = 22,
+            username = "root",
+            authType = SshAuthType.PASSWORD,
+            connectionMode = mode,
+            startupCommand = command,
+            workingDirectory = workDir,
+        )
+
+        // 仅终端且没填工作目录：连接后不发送任何自动输入。
+        assertNull(sshStartupInput(host(SshConnectionMode.TERMINAL_ONLY)))
+        // 工作目录带空格/单引号时必须整体引用，不能拼出多余命令。
+        assertEquals(
+            "cd -- '/srv/my app'\n",
+            sshStartupInput(host(SshConnectionMode.TERMINAL_ONLY, workDir = "/srv/my app")),
+        )
+        assertEquals(
+            "cd -- '/srv/it'\\''s'\n",
+            sshStartupInput(host(SshConnectionMode.TERMINAL_ONLY, workDir = "/srv/it's")),
+        )
+        // 启动命令模式：先 cd 再原样执行用户命令。
+        assertEquals(
+            "cd -- '/srv'\n./run.sh --flag\n",
+            sshStartupInput(
+                host(SshConnectionMode.STARTUP_COMMAND, command = "./run.sh --flag", workDir = "/srv"),
+            ),
+        )
+        // 已有会话：接入 tmux 会话，名字清洗后为空回退默认名。
+        val attach = sshStartupInput(host(SshConnectionMode.EXISTING_SESSION, command = "my session!"))
+        assertTrue(attach!!.contains("tmux new-session -A -s 'mysession'"))
+        assertEquals("baize", sshTmuxSessionName("  !!!  "))
+    }
 }

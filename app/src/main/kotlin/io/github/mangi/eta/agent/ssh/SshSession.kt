@@ -84,12 +84,17 @@ internal class SshSession(
     @Volatile
     private var hostKeyAcceptedByUser = false
 
+    /** 用户在本实例内已确认过的指纹；压缩回退重试时同一指纹不再重复弹窗。 */
+    @Volatile
+    private var acceptedFingerprint: String? = null
+
     val isConnected: Boolean
         get() = !closed.get() && session?.isConnected == true && channel?.isConnected == true
 
     /**
      * 建立连接并打开 PTY shell。阻塞调用（含等待用户确认指纹），须在后台线程执行。
      * [onOutput] 在读取线程回调原始字节；[onClosed] 在连接结束时回调一次。
+     * 开了 SSH 压缩但协商失败时，自动回退为不压缩重试一次（认证/指纹失败不重试）。
      */
     fun connect(
         cols: Int,
@@ -99,49 +104,73 @@ internal class SshSession(
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
     ) {
         check(session == null) { "session already started" }
-        val client = JSch()
-        jsch = client
         try {
-            when (host.authType) {
-                SshAuthType.PASSWORD -> Unit
-                SshAuthType.PRIVATE_KEY -> {
-                    val keyText = credential.privateKey?.trim().orEmpty()
-                    if (keyText.isEmpty()) throw SshConnectException(SshConnectError.PRIVATE_KEY_INVALID)
-                    try {
-                        client.addIdentity(
-                            "eta-ssh-${host.id}",
-                            keyText.toByteArray(Charsets.UTF_8),
-                            null,
-                            credential.passphrase?.takeIf { it.isNotEmpty() }
-                                ?.toByteArray(Charsets.UTF_8),
-                        )
-                    } catch (_: JSchException) {
-                        throw SshConnectException(SshConnectError.PRIVATE_KEY_INVALID)
-                    }
+            attemptConnect(cols, rows, onOutput, onClosed, timeoutMs, host.compressionEnabled)
+        } catch (failure: SshConnectException) {
+            if (!host.compressionEnabled ||
+                failure.kind != SshConnectError.ALGORITHM_NEGOTIATION
+            ) {
+                throw failure
+            }
+            // 服务器不支持压缩算法：清掉本次尝试后不压缩重试，指纹已确认过的不再弹窗。
+            cleanupAttempt()
+            hostKeyPromptRejected = null
+            attemptConnect(cols, rows, onOutput, onClosed, timeoutMs, compression = false)
+        }
+    }
+
+    /**
+     * 测试连接：真实完成 TCP + SSH 握手 + 认证（含指纹确认），但不打开终端通道，
+     * 成功后立即断开。阻塞调用，须在后台线程执行；失败抛分类异常。
+     */
+    fun testConnection(timeoutMs: Int = DEFAULT_TIMEOUT_MS) {
+        check(session == null) { "session already started" }
+        try {
+            attemptTest(timeoutMs, host.compressionEnabled)
+        } catch (failure: SshConnectException) {
+            if (!host.compressionEnabled ||
+                failure.kind != SshConnectError.ALGORITHM_NEGOTIATION
+            ) {
+                throw failure
+            }
+            cleanupAttempt()
+            hostKeyPromptRejected = null
+            attemptTest(timeoutMs, compression = false)
+        } finally {
+            close()
+        }
+    }
+
+    private fun attemptTest(timeoutMs: Int, compression: Boolean) {
+        try {
+            val sshSession = buildSession(compression)
+            sshSession.connect(timeoutMs)
+            if (hostKeyAcceptedByUser) {
+                presentedFingerprint?.let { fingerprint ->
+                    onHostKeyAccepted(presentedKeyType, fingerprint)
                 }
             }
-            client.setHostKeyRepository(TofuHostKeyRepository())
-            val sshSession = client.getSession(host.username, host.host, host.port)
-            session = sshSession
-            sshSession.setUserInfo(CredentialUserInfo())
-            if (host.authType == SshAuthType.PASSWORD) {
-                credential.password?.let { sshSession.setPassword(it.toByteArray(Charsets.UTF_8)) }
-            }
-            sshSession.setConfig("StrictHostKeyChecking", "ask")
-            sshSession.setConfig(
-                "PreferredAuthentications",
-                when (host.authType) {
-                    SshAuthType.PASSWORD -> "password,keyboard-interactive"
-                    SshAuthType.PRIVATE_KEY -> "publickey"
-                },
-            )
-            // 已确认过某种主机密钥类型时只协商该类型，避免服务器换一种密钥类型
-            // 被误报成指纹变更；类型本身被移除时协商失败，用户可清除指纹后重连。
-            host.knownHostKeyType?.takeIf { it.isNotBlank() }?.let { knownType ->
-                sshSession.setConfig("server_host_key", knownType)
-            }
-            sshSession.setServerAliveInterval(SERVER_ALIVE_INTERVAL_MS)
-            sshSession.setServerAliveCountMax(SERVER_ALIVE_COUNT_MAX)
+            sshSession.disconnect()
+        } catch (error: SshConnectException) {
+            cleanupAttempt()
+            throw error
+        } catch (error: Exception) {
+            val kind = classifySshConnectError(error.message, hostKeyPromptRejected)
+            cleanupAttempt()
+            throw SshConnectException(kind)
+        }
+    }
+
+    private fun attemptConnect(
+        cols: Int,
+        rows: Int,
+        onOutput: (ByteArray) -> Unit,
+        onClosed: () -> Unit,
+        timeoutMs: Int,
+        compression: Boolean,
+    ) {
+        try {
+            val sshSession = buildSession(compression)
             sshSession.connect(timeoutMs)
 
             // 用户刚确认的新/变更指纹在连接成功后才落盘，连接失败不保存信任。
@@ -161,14 +190,79 @@ internal class SshSession(
             shell.connect(timeoutMs)
             startReader(input, onOutput, onClosed)
             startReader(extInput, onOutput, onClosed)
+            // 连接后自动动作：工作目录 cd、启动命令或接入已有 tmux 会话。
+            sshStartupInput(host)?.let { startup -> write(startup) }
         } catch (error: SshConnectException) {
-            close()
+            cleanupAttempt()
             throw error
         } catch (error: Exception) {
             val kind = classifySshConnectError(error.message, hostKeyPromptRejected)
-            close()
+            cleanupAttempt()
             throw SshConnectException(kind)
         }
+    }
+
+    /** 组装 JSch 会话：身份、TOFU 指纹仓库、认证方式、压缩与保活配置。 */
+    private fun buildSession(compression: Boolean): Session {
+        val client = JSch()
+        jsch = client
+        when (host.authType) {
+            SshAuthType.PASSWORD -> Unit
+            SshAuthType.PRIVATE_KEY -> {
+                val keyText = credential.privateKey?.trim().orEmpty()
+                if (keyText.isEmpty()) throw SshConnectException(SshConnectError.PRIVATE_KEY_INVALID)
+                try {
+                    client.addIdentity(
+                        "eta-ssh-${host.id}",
+                        keyText.toByteArray(Charsets.UTF_8),
+                        null,
+                        credential.passphrase?.takeIf { it.isNotEmpty() }
+                            ?.toByteArray(Charsets.UTF_8),
+                    )
+                } catch (_: JSchException) {
+                    throw SshConnectException(SshConnectError.PRIVATE_KEY_INVALID)
+                }
+            }
+        }
+        client.setHostKeyRepository(TofuHostKeyRepository())
+        val sshSession = client.getSession(host.username, host.host, host.port)
+        session = sshSession
+        sshSession.setUserInfo(CredentialUserInfo())
+        if (host.authType == SshAuthType.PASSWORD) {
+            credential.password?.let { sshSession.setPassword(it.toByteArray(Charsets.UTF_8)) }
+        }
+        sshSession.setConfig("StrictHostKeyChecking", "ask")
+        sshSession.setConfig(
+            "PreferredAuthentications",
+            when (host.authType) {
+                SshAuthType.PASSWORD -> "password,keyboard-interactive"
+                SshAuthType.PRIVATE_KEY -> "publickey"
+            },
+        )
+        // 已确认过某种主机密钥类型时只协商该类型，避免服务器换一种密钥类型
+        // 被误报成指纹变更；类型本身被移除时协商失败，用户可清除指纹后重连。
+        host.knownHostKeyType?.takeIf { it.isNotBlank() }?.let { knownType ->
+            sshSession.setConfig("server_host_key", knownType)
+        }
+        // SSH 压缩：开则优先协商 zlib（服务器不支持时由调用方回退重试），关则明确 none。
+        val compressionAlgorithms =
+            if (compression) "zlib@openssh.com,zlib,none" else "none"
+        sshSession.setConfig("compression.s2c", compressionAlgorithms)
+        sshSession.setConfig("compression.c2s", compressionAlgorithms)
+        sshSession.setServerAliveInterval(SERVER_ALIVE_INTERVAL_MS)
+        sshSession.setServerAliveCountMax(SERVER_ALIVE_COUNT_MAX)
+        return sshSession
+    }
+
+    /** 清理一次失败尝试的通道/会话/身份，但不标记整体关闭，允许回退重试。 */
+    private fun cleanupAttempt() {
+        runCatching { channel?.disconnect() }
+        runCatching { session?.disconnect() }
+        runCatching { jsch?.removeAllIdentity() }
+        channel = null
+        session = null
+        stdin = null
+        jsch = null
     }
 
     /** 向远程 PTY 写入输入字节；断开后静默丢弃，由界面断线状态提示用户。 */
@@ -195,13 +289,7 @@ internal class SshSession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { channel?.disconnect() }
-        runCatching { session?.disconnect() }
-        runCatching { jsch?.removeAllIdentity() }
-        channel = null
-        session = null
-        stdin = null
-        jsch = null
+        cleanupAttempt()
     }
 
     private fun startReader(
@@ -273,6 +361,7 @@ internal class SshSession(
             val fingerprint = presentedFingerprint ?: return false
             val known = host.knownHostFingerprint?.takeIf { it.isNotBlank() }
             if (known == fingerprint) return true
+            if (acceptedFingerprint == fingerprint) return true
             val prompt = SshHostKeyPrompt(
                 keyType = presentedKeyType,
                 fingerprint = fingerprint,
@@ -281,6 +370,7 @@ internal class SshSession(
             val accepted = runCatching { hostKeyDecision(prompt) }.getOrDefault(false)
             if (accepted) {
                 hostKeyAcceptedByUser = true
+                acceptedFingerprint = fingerprint
             } else {
                 hostKeyPromptRejected = prompt
             }

@@ -10,6 +10,19 @@ internal enum class SshAuthType {
 }
 
 /**
+ * 连接方式（添加/编辑主机页三段选择），语义都是真实执行的：
+ * - [TERMINAL_ONLY] 只打开远程 shell（填了工作目录则连接后先 cd 过去）；
+ * - [STARTUP_COMMAND] 打开 shell 后自动执行用户填的启动命令；
+ * - [EXISTING_SESSION] 接入远程已有的 tmux 会话（`tmux new-session -A`，没有就新建，
+ *   会话名取启动命令栏填写的名字，留空用 baize；远程没装 tmux 时停留在普通终端并提示）。
+ */
+internal enum class SshConnectionMode {
+    TERMINAL_ONLY,
+    STARTUP_COMMAND,
+    EXISTING_SESSION,
+}
+
+/**
  * SSH 主机的公开元数据（不含任何凭据）。
  *
  * [knownHostKeyType] / [knownHostFingerprint] 是 TOFU 首次连接时用户确认后保存的
@@ -22,6 +35,13 @@ internal data class SshHost(
     val port: Int,
     val username: String,
     val authType: SshAuthType,
+    val connectionMode: SshConnectionMode = SshConnectionMode.TERMINAL_ONLY,
+    /** 启动命令；[SshConnectionMode.EXISTING_SESSION] 时这里填的是 tmux 会话名。 */
+    val startupCommand: String = "",
+    /** 连接后自动 cd 的远程工作目录，留空不切换。 */
+    val workingDirectory: String = "",
+    /** SSH 压缩协商开关；服务器不支持时自动回退为不压缩重试。 */
+    val compressionEnabled: Boolean = false,
     val knownHostKeyType: String? = null,
     val knownHostFingerprint: String? = null,
     val updatedAt: Long = 0L,
@@ -130,4 +150,43 @@ internal fun sshHostKeyType(keyBlob: ByteArray): String? {
 internal fun sshSha256Fingerprint(keyBlob: ByteArray): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(keyBlob)
     return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(digest)
+}
+
+/** 把文本包成 shell 单引号字面量，内部单引号按 '\'' 规则转义。 */
+internal fun sshShellQuote(value: String): String =
+    "'" + value.replace("'", "'\\''") + "'"
+
+/** tmux 会话名只保留字母、数字、下划线、连字符；清洗后为空时用默认名。 */
+internal fun sshTmuxSessionName(raw: String): String {
+    val cleaned = raw.trim().filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        .take(64)
+    return cleaned.ifEmpty { "baize" }
+}
+
+/**
+ * 连接 shell 打开后要自动发送的输入（工作目录 cd + 按连接方式的启动动作）。
+ * 没有可执行内容时返回 null。启动命令是用户自己填的、发往他自己的服务器，
+ * 原样发送（含多行）；工作目录与会话名经引用/清洗，避免拼进多余命令。
+ */
+internal fun sshStartupInput(host: SshHost): String? {
+    val lines = mutableListOf<String>()
+    val workDir = host.workingDirectory.trim()
+    if (workDir.isNotEmpty()) {
+        lines += "cd -- " + sshShellQuote(workDir)
+    }
+    when (host.connectionMode) {
+        SshConnectionMode.TERMINAL_ONLY -> Unit
+        SshConnectionMode.STARTUP_COMMAND -> {
+            val command = host.startupCommand.trim()
+            if (command.isNotEmpty()) lines += command
+        }
+        SshConnectionMode.EXISTING_SESSION -> {
+            val sessionName = sshShellQuote(sshTmuxSessionName(host.startupCommand))
+            lines += "command -v tmux >/dev/null 2>&1 && tmux new-session -A -s " +
+                sessionName +
+                " || echo '[白泽] 远程未安装 tmux，无法接入已有会话，已停留在普通终端'"
+        }
+    }
+    if (lines.isEmpty()) return null
+    return lines.joinToString(separator = "\n", postfix = "\n")
 }
