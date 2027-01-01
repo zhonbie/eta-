@@ -165,6 +165,39 @@ private fun AgentWorkHeader(
         message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ModelRetry && message.running
     } as? SystemNoticeMessageUi
     val summary = remember(messages) { messages.workSummary() }
+    // 气泡外主体：写了文件时直接报「写入 N 个文件 · 编辑 X · +A -R」，不再只报思考/工具次数。
+    val fileWrites = remember(messages) {
+        messages.filterIsInstance<ToolActivityMessageUi>()
+            .mapNotNull { FileActivityPayload.decode(it.command) }
+            .filter { it.tool == "write_file" || it.tool == "edit_file" }
+    }
+    val fileSubject = if (fileWrites.isEmpty()) {
+        null
+    } else {
+        val fileCount = fileWrites.map { it.path.ifBlank { it.fileName } }.distinct().size
+        val added = fileWrites.sumOf { maxOf(it.addedLines, it.lineCount ?: 0) }
+        val removed = fileWrites.sumOf { it.removedLines }
+        val wroteLabel = stringResource(R.string.work_wrote_files, fileCount)
+        val failedLabel = if (summary.failedCount > 0) {
+            pluralStringResource(
+                R.plurals.work_summary_failed,
+                summary.failedCount,
+                summary.failedCount,
+            )
+        } else {
+            null
+        }
+        buildString {
+            append(wroteLabel)
+            if (fileCount == 1) {
+                val only = fileWrites.last()
+                if (only.fileName.isNotBlank()) append(" · ").append(only.fileName)
+            }
+            if (added > 0) append(" · +").append(added)
+            if (removed > 0) append(" -").append(removed)
+            if (failedLabel != null) append(" · ").append(failedLabel)
+        }
+    }
     val text = when {
         runningTool != null -> {
             val runningPayload = remember(runningTool.command) {
@@ -192,6 +225,7 @@ private fun AgentWorkHeader(
             ) + " · " + actionLabel
         }
         activeRetry != null -> rememberModelRetryStatusText(activeRetry)
+        fileSubject != null -> fileSubject
         working -> stringResource(R.string.work_analyzing)
         else -> workSummaryText(summary)
     }

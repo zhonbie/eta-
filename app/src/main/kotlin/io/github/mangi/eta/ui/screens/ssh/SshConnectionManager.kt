@@ -532,6 +532,9 @@ internal class SshTerminalController(
     @Volatile
     private var connectGeneration = 0
 
+    /** 连接建立前/断线瞬间敲的输入先排队，连上后按序真发送，不静默丢弃。 */
+    private val pendingInput = ArrayDeque<String>()
+
     private var lastCols = DEFAULT_COLS
     private var lastRows = DEFAULT_ROWS
     private var gridReady = false
@@ -565,7 +568,10 @@ internal class SshTerminalController(
 
     /** 未连接时建立连接；已连接/连接中直接复用（会话保持）。 */
     fun ensureConnected() {
-        if (connecting || session?.isConnected == true) return
+        // 已有会话对象就复用：isConnected 瞬时为 false 时新建会话会让两条 shell
+        // 同时往同一画面输出（欢迎信息重复）且输入写进旧会话。真断线由
+        // onSessionClosed 清掉 session 后再走自动/手动重连。
+        if (connecting || session != null) return
         closedByUser = false
         reconnectPolicy.reset()
         connect(autoReconnect = false)
@@ -578,10 +584,19 @@ internal class SshTerminalController(
         session?.close()
         session = null
         closedByUser = false
+        // 手动重连开新 shell：清掉旧画面，欢迎信息只出现一次，不与上一会话叠刷。
+        synchronized(bufferLock) {
+            buffer = TerminalScreenBuffer(lastCols, lastRows, SCROLLBACK_LINES).also {
+                it.defaultForeground = themeColors.first
+                it.defaultBackground = themeColors.second
+            }
+        }
+        flushFrame()
         connect(autoReconnect = false)
     }
 
     fun disconnect() {
+        synchronized(pendingInput) { pendingInput.clear() }
         closedByUser = true
         reconnectPolicy.reset()
         connectGeneration += 1
@@ -592,6 +607,7 @@ internal class SshTerminalController(
 
     /** 主机被删除时彻底关闭；之后控制器不再复用。 */
     fun close() {
+        synchronized(pendingInput) { pendingInput.clear() }
         closedByUser = true
         reconnectPolicy.reset()
         connectGeneration += 1
@@ -600,17 +616,37 @@ internal class SshTerminalController(
     }
 
     fun sendText(text: String, modifiers: TerminalModifiers) {
-        session?.write(TerminalKeyEncoder.text(text, modifiers))
+        writeOrQueue(TerminalKeyEncoder.text(text, modifiers))
     }
 
     fun sendKey(key: TerminalKey, modifiers: TerminalModifiers) {
         val applicationCursorKeys = synchronized(bufferLock) { buffer.applicationCursorKeys }
-        session?.write(TerminalKeyEncoder.key(key, modifiers, applicationCursorKeys))
+        writeOrQueue(TerminalKeyEncoder.key(key, modifiers, applicationCursorKeys))
     }
 
     fun paste(text: String) {
         val bracketed = synchronized(bufferLock) { buffer.bracketedPaste }
-        session?.write(TerminalKeyEncoder.paste(text, bracketed))
+        writeOrQueue(TerminalKeyEncoder.paste(text, bracketed))
+    }
+
+    private fun writeOrQueue(encoded: String) {
+        if (encoded.isEmpty()) return
+        val current = session
+        if (current != null && current.isConnected) {
+            current.write(encoded)
+            return
+        }
+        synchronized(pendingInput) {
+            if (pendingInput.size < MAX_PENDING_INPUT) pendingInput.addLast(encoded)
+        }
+        if (!closedByUser) ensureConnected()
+    }
+
+    private fun flushPendingInput(target: SshSession) {
+        val queued = synchronized(pendingInput) {
+            pendingInput.toList().also { pendingInput.clear() }
+        }
+        queued.forEach { target.write(it) }
     }
 
     fun setThemeColors(foreground: Long, background: Long) {
@@ -707,12 +743,13 @@ internal class SshTerminalController(
                         SshConnectionManager.notifyHostsChanged()
                     },
                 )
+                session?.takeIf { it !== newSession }?.close()
                 session = newSession
                 val generation = connectGeneration
                 newSession.connect(
                     cols = cols,
                     rows = rows,
-                    onOutput = { chunk -> onOutput(chunk) },
+                    onOutput = { chunk -> onOutput(newSession, chunk) },
                     onClosed = { onSessionClosed(newSession, generation) },
                     // 自动重连不重复执行启动命令（防副作用命令被反复跑）；
                     // cd 与 tmux 接入仍执行。手动连接才跑启动命令。
@@ -733,6 +770,7 @@ internal class SshTerminalController(
                 }
                 // 连接期间网格尺寸可能已变化，补一次同步。
                 newSession.resize(lastCols, lastRows)
+                flushPendingInput(newSession)
             } catch (failure: SshConnectException) {
                 session = null
                 // 自动重连尝试本身失败（网络类）同样受窗口总上限约束；
@@ -758,7 +796,9 @@ internal class SshTerminalController(
         }
     }
 
-    private fun onOutput(chunk: ByteArray) {
+    private fun onOutput(source: SshSession, chunk: ByteArray) {
+        // 已被替换的旧会话迟到输出不再喂屏，避免欢迎信息/提示符重复刷。
+        if (session !== source) return
         var responses: String? = null
         var synchronizing = false
         synchronized(bufferLock) {
@@ -839,6 +879,7 @@ internal class SshTerminalController(
         const val FLUSH_INTERVAL_MS = 50L
         const val SYNCHRONIZED_OUTPUT_TIMEOUT_MS = 200L
         const val AUTO_RECONNECT_DELAY_MS = 3_000L
+        const val MAX_PENDING_INPUT = 256
         // 自动重连只重试网络类失败；认证/指纹/私钥/协商失败重试不会变好。
         val RETRYABLE_ERRORS = setOf(
             SshConnectError.TIMEOUT,

@@ -89,6 +89,7 @@ import io.github.mangi.eta.ui.components.chat.composer.buildSentMentionAnnotated
 import io.github.mangi.eta.ui.layout.rememberIsWideScreen
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownTone
+import io.github.mangi.eta.ui.markdown.LocalCodeQuickAsk
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdown
 import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
@@ -301,6 +302,7 @@ internal fun ChatMessageItem(
             modelDisplayName = modelDisplayName,
             isFinalResult = isFinalResult,
             showModelWithoutUsage = showModelWithoutUsage,
+            onSuggestionClick = onSuggestionClick,
             modifier = modifier,
         )
         is SystemNoticeMessageUi -> when (message.code) {
@@ -908,6 +910,7 @@ private fun AgentMessageBlock(
     modelDisplayName: String? = null,
     isFinalResult: Boolean = false,
     showModelWithoutUsage: Boolean = false,
+    onSuggestionClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -972,6 +975,9 @@ private fun AgentMessageBlock(
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             },
         ) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalCodeQuickAsk provides onSuggestionClick,
+            ) {
             when {
                 message.content.isBlank() && message.isStreaming -> {
                     AITypingIndicator(
@@ -1010,6 +1016,7 @@ private fun AgentMessageBlock(
                         )
                     }
                 }
+            }
             }
         }
 
@@ -1339,9 +1346,10 @@ internal fun ThinkingRow(
     // 已解除而正文仍展开，会以全文高度闪现一帧，再从该高度执行收起动画。
     // 精简历史时流式思考也不自动展开，只留一行摘要，用户点开仍看全文。
     val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
-    val expanded = manualExpanded ?: (message.isStreaming && !compactHistory)
-    // 自动模式下高度上限覆盖到收起动画结束，退出过程不会先撑开再收拢。
-    val tailWindow = manualExpanded == null
+    // 工作过程内（compact）展开即显示思考全文；独立思考卡仍只在流式时自动展开。
+    val expanded = manualExpanded ?: (compact || (message.isStreaming && !compactHistory))
+    // 尾部窗口只用于流式自动展开；已完成思考展开时显示全文。
+    val tailWindow = manualExpanded == null && message.isStreaming
 
     val pulse = rememberDrawPhasePulse(active = message.isStreaming, minAlpha = 0.58f)
 

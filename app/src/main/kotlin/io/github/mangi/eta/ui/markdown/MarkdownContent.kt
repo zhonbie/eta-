@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.markdown
 
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,6 +173,9 @@ private class MarkdownRenderScope(
 
 /** 嵌套列表的层级只影响 marker 字形，用 CompositionLocal 传递，块组件不必逐层转发。 */
 private val LocalListDepth = compositionLocalOf { 0 }
+
+/** 代码块底部快捷追问的发送回调；聊天正文提供，思考/文档预览不提供则不显示按钮。 */
+internal val LocalCodeQuickAsk = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 @Composable
 private fun MarkdownBlockColumn(
@@ -342,6 +348,14 @@ private fun MarkdownText(
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     val style = scope.style
+    val quickAsk = LocalCodeQuickAsk.current
+    var wrapLines by rememberSaveable(block.offset) { mutableStateOf(false) }
+    val codeText = block.text.text
+    val lineCount = remember(codeText) {
+        if (codeText.isEmpty()) 0 else codeText.trimEnd('\n').count { it == '\n' } + 1
+    }
+    val languageLabel = remember(block.language) { displayLanguage(block.language) }
+    Column(modifier = Modifier.fillMaxWidth()) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -352,24 +366,46 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 34.dp)
+                .heightIn(min = 38.dp)
                 .background(style.codeHeaderBackground)
                 .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = block.language ?: stringResource(R.string.markdown_code_block),
+                text = languageLabel ?: stringResource(R.string.markdown_code_block),
                 style = MiuixTheme.textStyles.footnote2.copy(
-                    fontFamily = if (block.language != null) EtaMonospace else null,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontFamily = EtaMonospace,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
                 ),
-                color = style.secondaryColor,
+                color = style.textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-            CopyButton(text = block.text.text, tint = style.secondaryColor)
+            if (lineCount > 0) {
+                Text(
+                    text = stringResource(R.string.code_block_lines, lineCount),
+                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.5.sp),
+                    color = style.secondaryColor,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = stringResource(R.string.code_wrap_toggle),
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontSize = 12.sp,
+                    fontWeight = if (wrapLines) FontWeight.Bold else FontWeight.Normal,
+                ),
+                color = if (wrapLines) MiuixTheme.colorScheme.primary else style.secondaryColor,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { wrapLines = !wrapLines }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+            CopyButton(text = codeText, tint = style.secondaryColor)
         }
         Box(
             modifier = Modifier
@@ -377,16 +413,99 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .height(0.5.dp)
                 .background(style.subtleBorderColor),
         )
-        if (ChatRichBlock(block.language, block.text.text, style)) return@Column
-        // 代码不折行，长行横向滚动，保留缩进与对齐。
-        Box(
+        if (ChatRichBlock(block.language, codeText, style)) return@Column
+        if (wrapLines) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            ) {
+                MarkdownText(block, style.code, scope, softWrap = true)
+            }
+        } else {
+            // 默认不折行，长行横向滚动保留缩进与对齐；点「自动换行」切换。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            ) {
+                MarkdownText(block, style.code, scope, softWrap = false)
+            }
+        }
+    }
+    if (quickAsk != null && style.tone == MarkdownTone.Answer && codeText.isNotBlank()) {
+        val fenced = remember(codeText, block.language) {
+            "```" + (block.language ?: "") + "\n" + codeText.trimEnd() + "\n```"
+        }
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(top = 8.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         ) {
-            MarkdownText(block, style.code, scope, softWrap = false)
+            CodeQuickAskChip(
+                text = stringResource(R.string.code_ask_explain),
+                onClick = { quickAsk(stringResource(R.string.code_ask_explain_prompt, fenced)) },
+            )
+            CodeQuickAskChip(
+                text = stringResource(R.string.code_ask_test),
+                onClick = { quickAsk(stringResource(R.string.code_ask_test_prompt, fenced)) },
+            )
+            CodeQuickAskChip(
+                text = stringResource(R.string.code_ask_edge),
+                onClick = { quickAsk(stringResource(R.string.code_ask_edge_prompt, fenced)) },
+            )
         }
+    }
+    }
+}
+
+@Composable
+private fun stringResource(resId: Int, arg: String): String =
+    androidx.compose.ui.res.stringResource(resId, arg)
+
+@Composable
+private fun CodeQuickAskChip(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .border(0.5.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.5.sp),
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun displayLanguage(language: String?): String? {
+    val raw = language?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return when (raw.lowercase()) {
+        "kotlin", "kt", "kts" -> "Kotlin"
+        "java" -> "Java"
+        "python", "py" -> "Python"
+        "javascript", "js" -> "JavaScript"
+        "typescript", "ts" -> "TypeScript"
+        "json" -> "JSON"
+        "xml" -> "XML"
+        "html" -> "HTML"
+        "css" -> "CSS"
+        "bash", "sh", "shell" -> "Shell"
+        "sql" -> "SQL"
+        "c" -> "C"
+        "cpp", "c++" -> "C++"
+        "rust", "rs" -> "Rust"
+        "go" -> "Go"
+        "swift" -> "Swift"
+        "diff" -> "Diff"
+        else -> raw.replaceFirstChar { it.uppercase() }
     }
 }
 

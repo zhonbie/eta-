@@ -84,12 +84,15 @@ private data class DiffVisualPalette(
     val removeBar: Color,
     val gutterFg: Color,
     val gapBg: Color,
+    val textFg: Color,
+    val mutedFg: Color,
 )
 
 @Composable
-private fun rememberDiffPalette(): DiffVisualPalette {
+private fun rememberDiffPalette(darkCard: Boolean = false): DiffVisualPalette {
     val colors = MiuixTheme.colorScheme
-    val isDark = colors.surface.luminance() < 0.5f
+    // 内联 diff 卡固定深色（照图：深蓝底、红绿行），不跟随浅色主题。
+    val isDark = darkCard || colors.surface.luminance() < 0.5f
     val addFg = if (isDark) Color(0xFF4CD97B) else Color(0xFF188038)
     val removeFg = StatusError
     return DiffVisualPalette(
@@ -99,8 +102,11 @@ private fun rememberDiffPalette(): DiffVisualPalette {
         removeFg = removeFg,
         removeBg = removeFg.copy(alpha = if (isDark) 0.14f else 0.09f),
         removeBar = removeFg.copy(alpha = if (isDark) 0.85f else 0.72f),
-        gutterFg = colors.onSurfaceVariantSummary.copy(alpha = 0.58f),
-        gapBg = colors.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.48f),
+        gutterFg = if (darkCard) Color(0xFF8B93A7) else colors.onSurfaceVariantSummary.copy(alpha = 0.58f),
+        gapBg = if (darkCard) Color.White.copy(alpha = 0.06f)
+            else colors.surfaceVariant.copy(alpha = if (isDark) 0.55f else 0.48f),
+        textFg = if (darkCard) Color(0xFFE6EAF2) else colors.onSurface,
+        mutedFg = if (darkCard) Color(0xFF9AA3B8) else colors.onSurfaceVariantSummary.copy(alpha = 0.72f),
     )
 }
 
@@ -236,17 +242,19 @@ internal fun FileActivityInlineCard(
         }
     }
 
+    val isDiffCard = diffSlice != null
     Column(
         modifier = modifier
             .fillMaxWidth()
             .squircleSurface(
-                color = colors.surfaceContainer,
-                cornerRadius = 12.dp,
+                color = if (isDiffCard) Color(0xFF141A2E) else colors.surfaceContainer,
+                cornerRadius = 14.dp,
             )
             .squircleBorder(
                 width = 0.5.dp,
-                color = colors.outline.copy(alpha = 0.45f),
-                cornerRadius = 12.dp,
+                color = if (isDiffCard) Color.White.copy(alpha = 0.14f)
+                    else colors.outline.copy(alpha = 0.45f),
+                cornerRadius = 14.dp,
             ),
     ) {
         // 顶栏：精简路径 + 环境徽标 + 一键复制
@@ -282,7 +290,7 @@ internal fun FileActivityInlineCard(
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
                 ),
-                color = colors.onSurfaceVariantSummary,
+                color = if (isDiffCard) Color(0xFFC7CEDD) else colors.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -303,7 +311,11 @@ internal fun FileActivityInlineCard(
                             if (copied) R.string.copy_copied else R.string.file_activity_copy_content,
                         ),
                         modifier = Modifier.size(14.dp),
-                        tint = if (copied) colors.primary else colors.onSurfaceVariantActions,
+                        tint = when {
+                            copied -> colors.primary
+                            isDiffCard -> Color(0xFFC7CEDD)
+                            else -> colors.onSurfaceVariantActions
+                        },
                     )
                 }
             }
@@ -342,6 +354,7 @@ internal fun FileActivityInlineCard(
                 diffSlice != null -> DiffLinesBlock(
                     items = diffSlice.items,
                     wrapLines = false,
+                    darkCard = true,
                 )
                 textSlice != null -> TextLinesBlock(
                     items = textSlice.items,
@@ -639,8 +652,9 @@ private fun DiffLinesBlock(
     items: List<InlineDiffItem>,
     wrapLines: Boolean,
     selectable: Boolean = false,
+    darkCard: Boolean = false,
 ) {
-    val palette = rememberDiffPalette()
+    val palette = rememberDiffPalette(darkCard = darkCard)
     val gutterDigits = remember(items) {
         val maxNo = items.mapNotNull { item ->
             (item as? InlineDiffItem.Line)?.diffLine?.let { maxOf(it.oldLine ?: 0, it.newLine ?: 0) }
@@ -758,7 +772,7 @@ private fun DiffCodeRow(
                 fontSize = 11.5.sp,
                 lineHeight = 17.sp,
             ),
-            color = MiuixTheme.colorScheme.onSurface,
+            color = palette.textFg,
             softWrap = wrapLines,
             maxLines = if (wrapLines) Int.MAX_VALUE else 1,
             modifier = if (wrapLines) Modifier.weight(1f) else Modifier,
@@ -894,7 +908,7 @@ private fun FoldDividerRow(
                 lineHeight = 14.sp,
                 fontFeatureSettings = "tnum",
             ),
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.72f),
+            color = palette.mutedFg,
             softWrap = false,
             maxLines = 1,
         )

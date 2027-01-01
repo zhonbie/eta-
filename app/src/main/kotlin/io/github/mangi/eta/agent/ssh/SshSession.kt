@@ -539,8 +539,10 @@ internal class SshSession(
             val extInput = shell.extInputStream
             stdin = shell.outputStream
             shell.connect(timeoutMs)
-            startReader(input, onOutput, onClosed)
-            startReader(extInput, onOutput, onClosed)
+            startReader(input, onOutput, onClosed, notifyClosed = true)
+            // 扩展流（stderr）在 shell 通道上常立即 EOF：只转发输出，绝不能当会话关闭，
+            // 否则会误触发自动重连、欢迎信息重复刷、输入写进已被替换的旧会话。
+            startReader(extInput, onOutput, onClosed, notifyClosed = false)
             // shell 只做工作目录 cd；托管启动/已有隧道已在 openSessionAttempt 完成。
             sshStartupInput(host, includeStartupCommand)?.let { startup -> write(startup) }
         } catch (error: SshConnectException) {
@@ -737,6 +739,7 @@ internal class SshSession(
         input: InputStream,
         onOutput: (ByteArray) -> Unit,
         onClosed: () -> Unit,
+        notifyClosed: Boolean,
     ) {
         thread(name = "ssh-terminal-reader", isDaemon = true) {
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -749,7 +752,7 @@ internal class SshSession(
             } catch (_: Exception) {
                 // 断线或主动关闭时读端抛错，统一走 onClosed 上报。
             } finally {
-                if (closeNotified.compareAndSet(false, true)) onClosed()
+                if (notifyClosed && closeNotified.compareAndSet(false, true)) onClosed()
             }
         }
     }

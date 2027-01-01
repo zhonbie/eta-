@@ -315,4 +315,13 @@
   <string name="chat_sources_sheet_title">Sources (%1$d)</string>
   <string name="chat_sources_open_desc">Open in browser</string>
   <string name="chat_sources_open_failed">Unable to open link</string>
+  <string name="work_wrote_files">Wrote %1$d file(s)</string>
+  <string name="code_block_lines">%1$d lines</string>
+  <string name="code_wrap_toggle">Wrap</string>
+  <string name="code_ask_explain">Explain code</string>
+  <string name="code_ask_test">How to test</string>
+  <string name="code_ask_edge">Edge cases</string>
+  <string name="code_ask_explain_prompt">Explain this code:\n%1$s</string>
+  <string name="code_ask_test_prompt">How should I test this code?\n%1$s</string>
+  <string name="code_ask_edge_prompt">What edge cases should I watch for in this code?\n%1$s</string>
 </resources>

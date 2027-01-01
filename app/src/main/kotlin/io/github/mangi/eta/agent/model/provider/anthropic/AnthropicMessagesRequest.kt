@@ -72,7 +72,11 @@ internal object AnthropicMessagesRequest {
                     appendTurn(
                         turns = turns,
                         role = "assistant",
-                        blocks = convertAssistantBlocks(message, preserveSignedThinking),
+                        blocks = convertAssistantBlocks(
+                            message,
+                            preserveSignedThinking,
+                            dropUnsignedThinking = compat.requiresThinkingSignatureOnToolTurn,
+                        ),
                     )
                     index++
                 }
@@ -324,12 +328,16 @@ internal object AnthropicMessagesRequest {
     private fun convertAssistantBlocks(
         message: AgentMessage.Assistant,
         preserveSignedThinking: Boolean,
+        dropUnsignedThinking: Boolean = false,
     ): List<PendingBlock> {
         val converted = buildList {
             for (block in message.blocks) {
                 when (block) {
                     is AgentAssistantBlock.Thinking -> {
                         if (!preserveSignedThinking) continue
+                        // 需要签名的端点（官方/冒充官方的中转）不回签名时，剥离无签名思考块
+                        // 继续工具回合，而不是带无签名块被拒或整轮失败；兼容端点保留原样回放。
+                        if (dropUnsignedThinking && !block.redacted && block.signature.isNullOrEmpty()) continue
                         if (block.redacted) {
                             val data = block.signature ?: continue
                             add(

@@ -140,7 +140,7 @@ internal fun ToolActivityRow(
         )
         return
     }
-    var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    var manualExpanded by rememberSaveable(message.id) { mutableStateOf<Boolean?>(null) }
     var showFileSheet by rememberSaveable(message.id) { mutableStateOf(false) }
     val onExpandItem = LocalOnChatItemExpand.current
     // 只有「当前浏览器」条目订阅实时会话快照，避免每个工具行都跟随快照重组。
@@ -221,6 +221,8 @@ internal fun ToolActivityRow(
     }
     // 精简历史：独立工具条目只留一行标题摘要，结论行收起（失败原因保留），点开看详情；
     // 无可展开详情时保留结论行，避免信息被藏到无处可看。
+    // 带 diff 的文件行默认展开 diff 卡（展开工作过程即看到思考+diff），用户点过后认手动选择。
+    val expanded = manualExpanded ?: (filePayload?.diffLines?.isNotEmpty() == true)
     val subtitle = if (compactHistory && !failed && !expanded && hasDetail) null else rawSubtitle
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -234,7 +236,7 @@ internal fun ToolActivityRow(
                         Modifier.clickable {
                             val nextExpanded = !expanded
                             if (nextExpanded) onExpandItem()
-                            expanded = nextExpanded
+                            manualExpanded = nextExpanded
                         }
                     } else {
                         Modifier
@@ -341,7 +343,12 @@ internal fun ToolGroupRow(
     var manualExpanded by rememberSaveable(group.key) { mutableStateOf<Boolean?>(null) }
     val onExpandItem = LocalOnChatItemExpand.current
     val running = group.running
-    val expanded = manualExpanded ?: (isSubagentGroup && running)
+    val groupHasDiff = remember(group.calls) {
+        group.calls.any { call ->
+            FileActivityPayload.decode(call.command)?.diffLines?.isNotEmpty() == true
+        }
+    }
+    val expanded = manualExpanded ?: ((isSubagentGroup && running) || groupHasDiff)
     val latest = group.calls.last()
     val title = if (isSubagentGroup) {
         if (running) {

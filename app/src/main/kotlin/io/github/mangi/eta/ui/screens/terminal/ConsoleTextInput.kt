@@ -39,11 +39,16 @@ internal interface ConsoleInputSink {
 internal class ConsoleKeyboardController {
     internal var node: ConsoleTextInputNode? = null
 
+    /** 节点尚未挂载时先记下请求，挂载后立即执行，不丢掉进页面时的自动弹键盘。 */
+    internal var pendingShow: Boolean = false
+
     fun show() {
-        node?.requestKeyboard(show = true)
+        val current = node
+        if (current == null) pendingShow = true else current.requestKeyboard(show = true)
     }
 
     fun hide() {
+        pendingShow = false
         node?.requestKeyboard(show = false)
     }
 }
@@ -98,6 +103,10 @@ internal class ConsoleTextInputNode(
 
     override fun onAttach() {
         controller.node = this
+        if (controller.pendingShow) {
+            controller.pendingShow = false
+            requestKeyboard(show = true)
+        }
     }
 
     override fun onDetach() {
@@ -120,9 +129,22 @@ internal class ConsoleTextInputNode(
         establishTextInputSession {
             val inputMethodManager = view.context.getSystemService(InputMethodManager::class.java)
             launch {
+                var showJob: Job? = null
                 for (show in keyboardRequests) {
+                    showJob?.cancel()
                     if (show) {
-                        inputMethodManager.showSoftInput(view, 0)
+                        // 输入连接刚建立时 showSoftInput 常被系统忽略：重启输入并重试几次，
+                        // 直到键盘真正弹出；期间收到收起请求会取消重试。
+                        showJob = launch {
+                            repeat(4) { attempt ->
+                                if (attempt > 0) kotlinx.coroutines.delay(160L)
+                                inputMethodManager.restartInput(view)
+                                inputMethodManager.showSoftInput(
+                                    view,
+                                    InputMethodManager.SHOW_IMPLICIT,
+                                )
+                            }
+                        }
                     } else {
                         inputMethodManager.hideSoftInputFromWindow(view.windowToken, 0)
                     }

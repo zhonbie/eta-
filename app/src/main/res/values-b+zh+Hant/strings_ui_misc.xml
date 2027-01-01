@@ -304,4 +304,13 @@
   <string name="chat_sources_sheet_title">參考來源 (%1$d)</string>
   <string name="chat_sources_open_desc">在瀏覽器中開啟</string>
   <string name="chat_sources_open_failed">無法開啟該連結</string>
+  <string name="work_wrote_files">寫入 %1$d 個檔案</string>
+  <string name="code_block_lines">%1$d 行</string>
+  <string name="code_wrap_toggle">自動換行</string>
+  <string name="code_ask_explain">解釋程式碼</string>
+  <string name="code_ask_test">怎麼測試</string>
+  <string name="code_ask_edge">邊界情況</string>
+  <string name="code_ask_explain_prompt">解釋一下這段程式碼：\n%1$s</string>
+  <string name="code_ask_test_prompt">這段程式碼怎麼測試？\n%1$s</string>
+  <string name="code_ask_edge_prompt">這段程式碼有哪些邊界情況要注意？\n%1$s</string>
 </resources>

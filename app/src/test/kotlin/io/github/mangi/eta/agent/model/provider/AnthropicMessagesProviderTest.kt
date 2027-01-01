@@ -361,7 +361,9 @@ class AnthropicMessagesProviderTest {
             AgentMessage.ToolResult(toolCallId = "toolu_err", content = """{"ok":false,"code":"FAILED"}""", toolName = "browser_use"),
         )
         val body = AnthropicMessagesProvider.buildRequestJson(
-            config = providerRequest("https://api.anthropic.com").config,
+            config = providerRequest("https://api.anthropic.com").config.copy(
+                providerSourceType = ProviderSourceTypes.ANTHROPIC,
+            ),
             messages = messages,
             tools = emptyList(),
             toolResultImages = mapOf(
@@ -741,7 +743,7 @@ class AnthropicMessagesProviderTest {
     }
 
     @Test
-    fun rejectsToolRoundWhoseThinkingBlockHasNoSignature() {
+    fun degradesToolRoundWhoseThinkingBlockHasNoSignature() {
         val body = buildString {
             append(blockStart(0, JSONObject().put("type", "thinking").put("thinking", "需要调用工具")))
             append(blockStop(0))
@@ -753,14 +755,36 @@ class AnthropicMessagesProviderTest {
                 ),
             )
             append(blockStop(1))
+            append(event("message_delta", JSONObject().put("delta", JSONObject().put("stop_reason", "tool_use"))))
             append(event("message_stop", JSONObject()))
         }
+        lateinit var assistant: AgentMessage.Assistant
         withAnthropicServer(body) { baseUrl ->
-            val failure = runCatching {
-                AnthropicMessagesProvider.complete(providerRequest(baseUrl), AgentRunController())
-            }.exceptionOrNull()
-            assertTrue(failure?.message.orEmpty().contains("缺少思考签名"))
+            // 中转不返思考签名时不整轮失败：工具调用照常返回，思考保留展示。
+            assistant = AnthropicMessagesProvider.complete(
+                providerRequest(baseUrl),
+                AgentRunController(),
+            ).assistantMessage
         }
+        assertEquals("需要调用工具", assistant.reasoningContent)
+        assertEquals("toolu_1", assistant.toolCalls.single().id)
+
+        // 下一轮请求剥离无签名思考块，只带 tool_use 继续，已完成工具结果保留。
+        val followUp = AnthropicMessagesProvider.buildRequestJson(
+            config = providerRequest("https://api.anthropic.com").config,
+            messages = listOf(
+                AgentMessage.userText("查看设备"),
+                assistant,
+                AgentMessage.ToolResult(toolCallId = "toolu_1", content = "ok"),
+            ),
+        )
+        val messages = followUp.getJSONArray("messages")
+        val assistantBlocks = messages.getJSONObject(1).getJSONArray("content")
+        assertEquals(1, assistantBlocks.length())
+        assertEquals("tool_use", assistantBlocks.getJSONObject(0).getString("type"))
+        val resultBlocks = messages.getJSONObject(2).getJSONArray("content")
+        assertEquals("tool_result", resultBlocks.getJSONObject(0).getString("type"))
+        assertEquals("ok", resultBlocks.getJSONObject(0).getString("content"))
     }
 
     @Test

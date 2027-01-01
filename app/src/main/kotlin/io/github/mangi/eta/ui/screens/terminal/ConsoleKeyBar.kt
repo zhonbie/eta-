@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -145,6 +147,8 @@ private val KEY_CORNER = 10.dp
 private const val REPEAT_DELAY_MS = 380L
 private const val REPEAT_INTERVAL_MS = 55L
 
+private val LocalConsoleKeyBarDark = compositionLocalOf { false }
+
 @Composable
 internal fun ConsoleKeyBar(
     modifierKeys: ConsoleModifierKeys,
@@ -154,9 +158,11 @@ internal fun ConsoleKeyBar(
     onPaste: () -> Unit,
     onToggleKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
+    dark: Boolean = false,
 ) {
+  CompositionLocalProvider(LocalConsoleKeyBarDark provides dark) {
     val listState = rememberLazyListState()
-    val fadeColor = MiuixTheme.colorScheme.surface
+    val fadeColor = if (dark) Color(0xFF111827) else MiuixTheme.colorScheme.surface
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -214,7 +220,7 @@ internal fun ConsoleKeyBar(
                 .padding(horizontal = 2.dp)
                 .width(0.5.dp)
                 .height(20.dp)
-                .background(MiuixTheme.colorScheme.dividerLine),
+                .background(if (dark) Color.White.copy(alpha = 0.14f) else MiuixTheme.colorScheme.dividerLine),
         )
         KeyCap(
             icon = if (keyboardVisible) MiuixIcons.Symbol.ExpandList else MiuixIcons.Symbol.Keyboard,
@@ -226,6 +232,7 @@ internal fun ConsoleKeyBar(
             modifier = Modifier.padding(start = 6.dp, end = 10.dp),
         )
     }
+  }
 }
 
 @Composable
@@ -249,12 +256,17 @@ private fun KeyCap(
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     var pressed by remember { mutableStateOf(false) }
 
-    val idle = if (subtle) Color.Transparent else colors.surfaceContainer
+    val dark = LocalConsoleKeyBarDark.current
+    val idle = when {
+        subtle -> Color.Transparent
+        dark -> Color(0xFF1E293B)
+        else -> colors.surfaceContainer
+    }
     val background by animateColorAsState(
         targetValue = when {
             sticky == StickyModifier.LOCKED -> colors.primary
             sticky == StickyModifier.ONCE -> colors.primary.copy(alpha = 0.16f)
-            pressed -> colors.surfaceContainerHighest
+            pressed -> if (dark) Color(0xFF334155) else colors.surfaceContainerHighest
             else -> idle
         },
         label = "keyBackground",
@@ -262,7 +274,11 @@ private fun KeyCap(
     val content = when (sticky) {
         StickyModifier.LOCKED -> colors.onPrimary
         StickyModifier.ONCE -> colors.primary
-        StickyModifier.OFF -> if (subtle) colors.onSurfaceVariantSummary else colors.onSurface
+        StickyModifier.OFF -> when {
+            dark -> Color(0xFFE2E8F0)
+            subtle -> colors.onSurfaceVariantSummary
+            else -> colors.onSurface
+        }
     }
 
     Box(

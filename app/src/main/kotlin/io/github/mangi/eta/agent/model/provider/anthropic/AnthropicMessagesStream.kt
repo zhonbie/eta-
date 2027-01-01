@@ -65,13 +65,13 @@ internal object AnthropicMessagesStream {
         val toolCallBlocks = blocks.values
             .filter { it.type == "tool_use" && it.name.isNotBlank() }
             .sortedBy { it.index }
-        if (requireThinkingSignature &&
-            toolCallBlocks.isNotEmpty() &&
+        // 中转站常不回思考签名：不再整轮失败重试。工具调用照常执行，思考文本保留给界面展示；
+        // 下一轮请求由 AnthropicMessagesRequest 在需要签名的端点上剥离无签名思考块，
+        // 只带 tool_use + tool_result 继续，已完成的工具结果不丢。
+        val hasUnsignedThinking = toolCallBlocks.isNotEmpty() &&
             blocks.values.any { it.type == "thinking" && it.signature.isEmpty() }
-        ) {
-            throw AgentModelFailure.incompleteStream(
-                AppStrings.get(R.string.provider_err_anthropic_missing_signature, "Anthropic SSE 工具回合缺少思考签名"),
-            )
+        if (requireThinkingSignature && hasUnsignedThinking) {
+            // 降级路径：不抛错、不重试，见上。
         }
 
         val resolvedToolIds = toolCallBlocks.mapIndexed { position, block ->
