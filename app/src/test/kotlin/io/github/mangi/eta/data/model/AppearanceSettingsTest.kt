@@ -26,6 +26,7 @@ class AppearanceSettingsTest {
         assertFalse(settings.simpleModeEnabled)
         assertEquals(DEFAULT_SIMPLE_MODE_HIDDEN_MODULES, settings.simpleModeHiddenModules)
         assertFalse(settings.wallpaperAccentEnabled)
+        assertFalse(settings.compactHistoryEnabled)
         assertEquals(null, settings.wallpaperAccentSeedArgb)
         assertEquals(AppearanceLauncherIconStyle.CHARACTER, settings.launcherIconStyle)
         assertFalse(settings.hasCustomAccentSeed)

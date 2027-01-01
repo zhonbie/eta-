@@ -33,6 +33,7 @@ class AppearanceSettingsRepositoryTest {
             wallpaperAccentEnabled = true,
             wallpaperAccentSeedArgb = 0xFF336699.toInt(),
             launcherIconStyle = AppearanceLauncherIconStyle.NANAN_DARK,
+            compactHistoryEnabled = true,
         )
 
         try {

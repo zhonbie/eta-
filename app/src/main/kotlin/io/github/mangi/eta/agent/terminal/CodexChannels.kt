@@ -127,11 +127,31 @@ internal class CodexChannels(context: Context) {
             }
             secret(existing)
         } else validateKey(key)
+        // 先记下旧凭据：渠道配置落盘失败时把 Key 一并回滚，
+        // 避免「Key 已换、渠道还是旧地址」的半成功状态。
+        val previousCredential = if (key.isNotBlank()) {
+            runCatching { credentials.read(credentialId) }.getOrNull()
+        } else {
+            null
+        }
         if (key.isNotBlank()) {
             credentials.write(credentialId, ProviderCredential("codex_channel", "eta", accessToken = secret))
         }
         val active = activeId().takeUnless { it == channel.id && !channel.supportsCodex }
-        write(if (existing == null) all + channel else all.map { if (it.id == channel.id) channel else it }, active)
+        try {
+            write(if (existing == null) all + channel else all.map { if (it.id == channel.id) channel else it }, active)
+        } catch (failure: Exception) {
+            if (key.isNotBlank()) {
+                runCatching {
+                    if (previousCredential != null) {
+                        credentials.write(credentialId, previousCredential)
+                    } else {
+                        credentials.delete(credentialId)
+                    }
+                }
+            }
+            throw failure
+        }
         if (previousKeyId != null && previousKeyId != credentialId) credentials.delete(previousKeyId)
     }
 
@@ -148,6 +168,9 @@ internal class CodexChannels(context: Context) {
         models: List<String>,
         key: String,
     ): Boolean = synchronized(channelLock) {
+        // 同步必须带明确的 Key：草稿里清空了 Key 就报错，
+        // 不能悄悄复用渠道里存的旧 Key 还报同步成功。
+        require(key.isNotBlank()) { "请先填写 API Key 再同步。" }
         val normalized = CodexChannel.validateUrl(address, protocol)
         val existing = list().firstOrNull { it.addresses[protocol] == normalized }
         save(

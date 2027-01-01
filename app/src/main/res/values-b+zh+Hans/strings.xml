@@ -1937,6 +1937,7 @@
   <string name="ssh_settings_entry">SSH 主机</string>
   <string name="ssh_settings_summary">SSH 远程终端，凭据只加密保存在本机</string>
   <string name="appearance_launcher_icon_baize_text">白泽文字（透明底）</string>
+  <string name="appearance_launcher_icon_failed">桌面图标切换失败，已恢复之前的图标，请重试。</string>
   <string name="ssh_current_host_title">正在使用</string>
   <string name="ssh_current_local">本机</string>
   <string name="ssh_current_local_summary">本地终端 · 未使用远程主机</string>

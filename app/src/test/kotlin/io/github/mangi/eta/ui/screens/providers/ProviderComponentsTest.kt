@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.screens.providers
 
 import androidx.compose.runtime.saveable.SaverScope
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.terminal.CodexChannelProtocol
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
 import io.github.mangi.eta.data.model.CustomProviderSetting
@@ -287,6 +288,48 @@ class ProviderComponentsTest {
         assertEquals(listOf("first", "later"), filterProviderModels(models, "   ").map { it.id })
         assertEquals(listOf("first", "later"), filterProviderModels(models, "---").map { it.id })
         assertEquals(emptyList<Model>(), filterProviderModels(models, "missing"))
+    }
+
+    @Test
+    fun channelSyncUsesUnsavedDraftValuesNotSavedProvider() {
+        val provider = CustomProviderSetting(
+            id = "sync-draft-provider",
+            name = "旧名称",
+            baseUrl = "https://old.example.test/v1",
+            apiKey = "old-key",
+            models = listOf(
+                model(id = "m1", modelId = "model-a", displayName = "A", sortOrder = 0),
+                model(id = "m2", modelId = "model-off", displayName = "Off", sortOrder = 1)
+                    .copy(isEnabled = false),
+            ),
+        )
+        val draft = ProviderConfigDraft.from(provider).copy(
+            name = " 新名称 ",
+            baseUrl = " https://new.example.test/v1 ",
+            apiKey = " new-key ",
+            protocol = ApiProtocol.OPENAI_CHAT_COMPLETIONS,
+        )
+
+        val values = requireNotNull(providerChannelSyncValues(provider, draft))
+
+        assertEquals("新名称", values.name)
+        assertEquals("https://new.example.test/v1", values.address)
+        assertEquals("new-key", values.key)
+        assertEquals(CodexChannelProtocol.CHAT_COMPLETIONS, values.protocol)
+        assertEquals(listOf("model-a"), values.models)
+        // OAuth / Vertex 草稿不参与同步。
+        assertNull(
+            providerChannelSyncValues(
+                provider,
+                draft.copy(authMode = ProviderAuthModes.OPENAI_CHATGPT),
+            ),
+        )
+        assertNull(
+            providerChannelSyncValues(
+                provider,
+                draft.copy(protocol = ApiProtocol.GEMINI_VERTEX_AI),
+            ),
+        )
     }
 
     private fun model(

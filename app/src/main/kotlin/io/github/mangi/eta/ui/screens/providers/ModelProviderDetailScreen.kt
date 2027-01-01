@@ -528,7 +528,7 @@ private fun ProviderConfigTab(
 
         if (!isNew) {
             item(key = "inference_probe") { ProviderInferenceProbeSection(provider) }
-            item(key = "channel_sync") { ProviderChannelSyncSection(provider) }
+            item(key = "channel_sync") { ProviderChannelSyncSection(provider, draft) }
         }
 
         providerHeadersEditor(

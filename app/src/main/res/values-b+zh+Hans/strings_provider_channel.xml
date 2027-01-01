@@ -5,7 +5,7 @@
     <string name="provider_health_invalid">配置异常</string>
     <string name="provider_test_connection_readonly_summary">只读探测：拉取模型列表（GET /models），不发送对话、不消耗 token。</string>
     <string name="provider_channel_sync_title">同步到 Codex 渠道</string>
-    <string name="provider_channel_sync_summary">把此供应商的接口地址、API Key 和已启用模型复制到本机 Codex 渠道配置（设置 → Codex 渠道）。Key 只存本机加密存储，不会上传。</string>
+    <string name="provider_channel_sync_summary">把上面当前填写的接口地址、API Key（还没保存也按填写值）和已启用模型复制到本机 Codex 渠道配置（设置 → Codex 渠道）。Key 只存本机加密存储，不会上传。</string>
     <string name="provider_channel_sync_action">立即同步</string>
     <string name="provider_channel_sync_confirm_title">同步到 Codex 渠道？</string>
     <string name="provider_channel_sync_confirm_summary">将把 %1$s（%2$s）及其 API Key 写入本机 Codex 渠道配置；已有同地址渠道会原地更新。数据不离开本机。</string>

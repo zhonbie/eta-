@@ -5,7 +5,7 @@
     <string name="provider_health_invalid">Check config</string>
     <string name="provider_test_connection_readonly_summary">Read-only: fetches the model list (GET /models). Sends no chat message and uses no tokens.</string>
     <string name="provider_channel_sync_title">Sync to Codex channel</string>
-    <string name="provider_channel_sync_summary">Copies this provider\'s base URL, API key and enabled models into the on-device Codex channel config (Settings → Codex). The key stays in encrypted on-device storage and is never uploaded.</string>
+    <string name="provider_channel_sync_summary">Copies the base URL and API key currently filled in above (even if not saved yet) and the enabled models into the on-device Codex channel config (Settings → Codex). The key stays in encrypted on-device storage and is never uploaded.</string>
     <string name="provider_channel_sync_action">Sync now</string>
     <string name="provider_channel_sync_confirm_title">Sync to Codex channel?</string>
     <string name="provider_channel_sync_confirm_summary">Writes %1$s (%2$s) and its API key into the on-device Codex channel config. An existing channel with the same address is updated in place. Nothing leaves this device.</string>

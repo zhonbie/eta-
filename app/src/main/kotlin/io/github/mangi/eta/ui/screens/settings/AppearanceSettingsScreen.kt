@@ -34,6 +34,8 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +85,7 @@ import io.github.mangi.eta.ui.components.extractWallpaperAccentSeedArgb
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.importChatBackgroundImage
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -135,6 +138,10 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
     val isBlurSupported = isRuntimeShaderSupported()
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    // 桌面图标切换失败时递增，强制下拉框按旧样式重建（回滚界面选中项）。
+    var launcherIconResetKey by remember { mutableIntStateOf(0) }
+    var launcherIconFailed by remember { mutableStateOf(false) }
+    var launcherIconBusy by remember { mutableStateOf(false) }
 
     var densityScaleDraft by remember {
         mutableFloatStateOf((appearance.densityScale * 100f).roundToInt().toFloat())
@@ -621,30 +628,75 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 12.dp),
             ) {
-                GlassDropdownPreference(
-                    title = stringResource(R.string.appearance_launcher_icon),
-                    items = listOf(
-                        stringResource(R.string.appearance_launcher_icon_character),
-                        stringResource(R.string.appearance_launcher_icon_nanan),
-                        stringResource(R.string.appearance_launcher_icon_nanan_dark),
-                        stringResource(R.string.appearance_launcher_icon_baize_text),
-                    ),
-                    selectedIndex = appearance.launcherIconStyle.ordinal,
-                    backdrop = backdrop,
-                    onSelectedIndexChange = { index ->
-                        AppearanceLauncherIconStyle.entries.getOrNull(index)?.let { style ->
-                            if (style != appearance.launcherIconStyle) {
-                                applyLauncherIconStyle(context, style)
-                                update { current -> current.copy(launcherIconStyle = style) }
-                                Toast.makeText(
-                                    context,
-                                    R.string.appearance_launcher_icon_summary,
-                                    Toast.LENGTH_LONG,
-                                ).show()
+                key(appearance.launcherIconStyle, launcherIconResetKey) {
+                    GlassDropdownPreference(
+                        title = stringResource(R.string.appearance_launcher_icon),
+                        items = listOf(
+                            stringResource(R.string.appearance_launcher_icon_character),
+                            stringResource(R.string.appearance_launcher_icon_nanan),
+                            stringResource(R.string.appearance_launcher_icon_nanan_dark),
+                            stringResource(R.string.appearance_launcher_icon_baize_text),
+                        ),
+                        selectedIndex = appearance.launcherIconStyle.ordinal,
+                        backdrop = backdrop,
+                        onSelectedIndexChange = { index ->
+                            AppearanceLauncherIconStyle.entries.getOrNull(index)?.let { style ->
+                                val previous = appearance.launcherIconStyle
+                                if (style != previous && !launcherIconBusy) {
+                                    launcherIconBusy = true
+                                    launcherIconFailed = false
+                                    // 先切图标、成功才落盘；任一步失败都回滚到旧样式，
+                                    // 界面选中项也弹回旧样式，并提示可重试。
+                                    val applied = applyLauncherIconStyle(context, style, previous)
+                                    if (!applied) {
+                                        launcherIconBusy = false
+                                        launcherIconFailed = true
+                                        launcherIconResetKey++
+                                        Toast.makeText(
+                                            context,
+                                            R.string.appearance_launcher_icon_failed,
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    } else {
+                                        coroutineScope.launch {
+                                            try {
+                                                AppearanceSettingsRepository.update { current ->
+                                                    current.copy(launcherIconStyle = style)
+                                                }
+                                                Toast.makeText(
+                                                    context,
+                                                    R.string.appearance_launcher_icon_summary,
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                applyLauncherIconStyle(context, previous, style)
+                                                launcherIconFailed = true
+                                                launcherIconResetKey++
+                                                Toast.makeText(
+                                                    context,
+                                                    R.string.appearance_launcher_icon_failed,
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            } finally {
+                                                launcherIconBusy = false
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
+                if (launcherIconFailed) {
+                    Text(
+                        text = stringResource(R.string.appearance_launcher_icon_failed),
+                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                        color = MiuixTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.appearance_launcher_icon_summary),
                     fontSize = MiuixTheme.textStyles.body2.fontSize,

@@ -297,6 +297,8 @@ internal object SettingsDataStore {
         intPreferencesKey("appearance_wallpaper_accent_seed_argb")
     private val APPEARANCE_LAUNCHER_ICON_STYLE =
         stringPreferencesKey("appearance_launcher_icon_style")
+    private val APPEARANCE_COMPACT_HISTORY_ENABLED =
+        booleanPreferencesKey("appearance_compact_history_enabled")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -524,6 +526,7 @@ internal object SettingsDataStore {
             launcherIconStyle = AppearanceLauncherIconStyle.fromPersistedValue(
                 this[APPEARANCE_LAUNCHER_ICON_STYLE],
             ),
+            compactHistoryEnabled = this[APPEARANCE_COMPACT_HISTORY_ENABLED] ?: false,
         ),
     )
 
@@ -553,5 +556,6 @@ internal object SettingsDataStore {
             this[APPEARANCE_WALLPAPER_ACCENT_SEED_ARGB] = seedArgb
         }
         this[APPEARANCE_LAUNCHER_ICON_STYLE] = settings.launcherIconStyle.persistedValue
+        this[APPEARANCE_COMPACT_HISTORY_ENABLED] = settings.compactHistoryEnabled
     }
 }
