@@ -14,6 +14,8 @@ internal class AgentModelFailure(
     val retryable: Boolean,
     message: String,
     cause: Throwable? = null,
+    /** 服务端在错误体中给出的 Retry-After（毫秒）；无则为 null，退避时取其与本地退避的较大值。 */
+    val retryAfterMs: Long? = null,
 ) : IllegalStateException(message, cause) {
     companion object {
         private val transientStatus = setOf(408, 429, 500, 502, 503, 504, 524, 529)
@@ -128,23 +130,32 @@ internal class AgentModelFailure(
                     )
                 }
             }
+            val baseMessage = if (permanent) {
+                AppStrings.get(
+                    R.string.model_err_http_quota,
+                    "模型接口额度或计费受限（HTTP %1\$d），请检查服务商账户。",
+                    status,
+                )
+            } else when (status) {
+                400 -> AppStrings.get(R.string.model_err_http_400, "模型请求参数无效（HTTP 400），请检查模型配置。")
+                401 -> AppStrings.get(R.string.model_err_http_401, "模型接口认证失败（HTTP 401），请检查 API Key。")
+                403 -> forbiddenMessage(error)
+                404 -> AppStrings.get(R.string.model_err_http_404, "模型接口或模型不存在（HTTP 404），请检查接口地址与模型名称。")
+                429 -> AppStrings.get(R.string.model_err_http_429, "模型接口暂时限流（HTTP 429）。")
+                else -> AppStrings.get(R.string.model_err_http_other, "模型接口返回 HTTP %1\$d", status)
+            }
+            // 仅瞬态状态（限流/上游 5xx）附脱敏后的服务端消息便于区分中转与上游报错；
+            // 400/401/403 等可能回显提示词与凭据，保持固定文案（与既有诊断脱敏策略一致）。
+            val serverDetail = if (status in transientStatus && !permanent) {
+                sanitizedServerMessage(error)
+            } else {
+                null
+            }
             return AgentModelFailure(
                 code = "HTTP_$status",
                 retryable = status in transientStatus && !permanent,
-                message = if (permanent) {
-                    AppStrings.get(
-                        R.string.model_err_http_quota,
-                        "模型接口额度或计费受限（HTTP %1\$d），请检查服务商账户。",
-                        status,
-                    )
-                } else when (status) {
-                    400 -> AppStrings.get(R.string.model_err_http_400, "模型请求参数无效（HTTP 400），请检查模型配置。")
-                    401 -> AppStrings.get(R.string.model_err_http_401, "模型接口认证失败（HTTP 401），请检查 API Key。")
-                    403 -> forbiddenMessage(error)
-                    404 -> AppStrings.get(R.string.model_err_http_404, "模型接口或模型不存在（HTTP 404），请检查接口地址与模型名称。")
-                    429 -> AppStrings.get(R.string.model_err_http_429, "模型接口暂时限流（HTTP 429）。")
-                    else -> AppStrings.get(R.string.model_err_http_other, "模型接口返回 HTTP %1\$d", status)
-                },
+                message = if (serverDetail == null) baseMessage else "$baseMessage（服务端消息：$serverDetail）",
+                retryAfterMs = retryAfterMs(error),
             )
         }
 
@@ -184,16 +195,33 @@ internal class AgentModelFailure(
                 error.optJSONObject("metadata")?.optString("error_type").orEmpty(),
             ).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
             val errorMessage = error.optString("message")
+            val detail = sanitizedServerMessage(error)
+            val withDetail = if (detail == null || message.contains(detail)) {
+                message
+            } else {
+                "$message（服务端消息：$detail）"
+            }
             return AgentModelFailure(
                 code = "PROVIDER_STREAM_ERROR",
                 retryable = !isPermanent(error, errorMessage) &&
                     (codes.any { it in transientCodes || it.toIntOrNull() in transientStatus } ||
                         transientMessagePattern.containsMatchIn(errorMessage)),
-                message = message,
+                message = "服务端报错：$withDetail",
+                retryAfterMs = retryAfterMs(error),
             )
         }
 
-        fun incompleteStream(message: String) = AgentModelFailure("STREAM_INCOMPLETE", true, message)
+        /** 流在终态事件前结束：属于中转/上游断流，与服务端明确报错、等待超时区分展示。 */
+        fun incompleteStream(message: String) =
+            AgentModelFailure("STREAM_INCOMPLETE", true, "中转断流：$message")
+
+        /** 流式空闲看门狗触发：长时间无任何数据，主动断开。 */
+        fun idleTimeout(idleSeconds: Long) = AgentModelFailure(
+            "MODEL_IDLE_TIMEOUT",
+            true,
+            "模型流式响应空闲超时：$idleSeconds 秒未收到任何数据" +
+                "（中转或上游可能已挂起），已主动断开。",
+        )
 
         fun transport(failure: Exception): AgentModelFailure? = when (failure) {
             is AgentModelFailure -> failure
@@ -204,7 +232,7 @@ internal class AgentModelFailure(
                     R.string.model_err_timeout,
                     "模型请求等待超时（连接或写入超时，或读取响应等待超过 %1\$d 分钟）。",
                     AgentHttpClient.MODEL_READ_TIMEOUT_MS / 60_000,
-                ),
+                ) + "（原始原因：${causeDetail(failure)}）",
                 failure,
             )
             is SSLException -> null
@@ -223,9 +251,48 @@ internal class AgentModelFailure(
             AppStrings.get(
                 R.string.model_err_connection_failed,
                 "模型连接中断或暂时无法建立，请检查网络与服务商状态。",
-            ),
+            ) + "（原始原因：${causeDetail(cause)}）",
             cause,
         )
+
+        /** 异常类型 + 脱敏、截断后的异常消息；不带堆栈与请求内容。 */
+        private fun causeDetail(cause: Throwable): String {
+            val type = cause.javaClass.simpleName.ifBlank { "IOException" }
+            val detail = cause.message?.let(::sanitizeDetail)?.takeIf(String::isNotBlank)
+            return if (detail == null) type else "$type: $detail"
+        }
+
+        private fun sanitizedServerMessage(error: JSONObject?): String? =
+            error?.optString("message")?.let(::sanitizeDetail)?.takeIf(String::isNotBlank)
+
+        /**
+         * 脱敏：去掉疑似密钥、Bearer 令牌与长串凭据，压平换行并截断。
+         * 服务端/网关可能回显提示词与凭据，只保留可读的短错误描述。
+         */
+        private fun sanitizeDetail(raw: String): String {
+            var text = raw.replace(Regex("[\r\n\t]+"), " ").trim()
+            text = text.replace(Regex("(?i)bearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer ***")
+            text = text.replace(Regex("(?i)\bsk-[A-Za-z0-9_-]{8,}"), "sk-***")
+            text = text.replace(Regex("\b[A-Za-z0-9_-]{40,}\b"), "***")
+            return if (text.length > MAX_DETAIL_CHARS) text.take(MAX_DETAIL_CHARS) + "…" else text
+        }
+
+        private const val MAX_DETAIL_CHARS = 200
+
+        /** 错误体中的 retry_after / retryAfter（秒）或 retry_after_ms；HTTP 头的 Retry-After 调用方未透传，见 NOTES。 */
+        private fun retryAfterMs(error: JSONObject?): Long? {
+            if (error == null) return null
+            val ms = listOf("retry_after_ms", "retryAfterMs").firstNotNullOfOrNull { key ->
+                error.opt(key)?.toString()?.toLongOrNull()
+            }
+            if (ms != null) return ms.coerceIn(0L, MAX_RETRY_AFTER_MS)
+            val seconds = listOf("retry_after", "retryAfter").firstNotNullOfOrNull { key ->
+                error.opt(key)?.toString()?.toDoubleOrNull()
+            } ?: return null
+            return (seconds * 1_000).toLong().coerceIn(0L, MAX_RETRY_AFTER_MS)
+        }
+
+        private const val MAX_RETRY_AFTER_MS = 120_000L
 
         private fun isContextOverflow(error: JSONObject?, status: Int? = null): Boolean {
             if (status == 413) return true

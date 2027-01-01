@@ -39,12 +39,13 @@ class AgentModelRetryTest {
         val failure = assertThrows(AgentModelFailure::class.java) {
             complete(retry, provider { _, _ -> calls++; throw SocketTimeoutException("timeout") })
         }
-        assertEquals(9, calls)
-        assertEquals(
-            listOf(2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L, 30_000L, 30_000L),
-            delays,
-        )
-        assertTrue(failure.message.orEmpty().contains("已重试 8 次"))
+        assertEquals(4, calls)
+        // 指数退避 2s/4s/8s + 0~50% 随机抖动。
+        assertEquals(3, delays.size)
+        assertTrue(delays[0] in 2_000L..3_000L)
+        assertTrue(delays[1] in 4_000L..6_000L)
+        assertTrue(delays[2] in 8_000L..12_000L)
+        assertTrue(failure.message.orEmpty().contains("已重试 3 次"))
         delays.clear()
         calls = 0
         val result = complete(retry, provider { _, _ ->
@@ -52,7 +53,8 @@ class AgentModelRetryTest {
             response()
         })
         assertEquals(2, result.round)
-        assertEquals(listOf(2_000L), delays)
+        assertEquals(1, delays.size)
+        assertTrue(delays.single() in 2_000L..3_000L)
     }
 
     @Test
@@ -72,7 +74,8 @@ class AgentModelRetryTest {
             })
             assertEquals(2, result.round)
             assertEquals(2, calls)
-            assertEquals(listOf(2_000L), delays)
+            assertEquals(1, delays.size)
+        assertTrue(delays.single() in 2_000L..3_000L)
         }
         val malformed = ProtocolException("Unexpected status line")
         assertSame(malformed, assertThrows(ProtocolException::class.java) {
@@ -167,6 +170,38 @@ class AgentModelRetryTest {
         assertEquals("HTTP_429", throttled.code)
         assertTrue(throttled.retryable)
         assertFalse(AgentModelFailure.http(503, "secret request text").message.orEmpty().contains("secret"))
+    }
+
+    @Test
+    fun retryAfterAndErrorDetailsAreRespectedAndSanitized() {
+        // 错误体中的 retry_after（秒）优先于本地退避。
+        val throttled = AgentModelFailure.http(
+            429,
+            """{"error":{"message":"slow down","retry_after":20}}""",
+        )
+        assertEquals(20_000L, throttled.retryAfterMs)
+        assertEquals(20_000L, AgentModelRetry.backoffDelayMs(1, throttled.retryAfterMs))
+        assertTrue(throttled.message.orEmpty().contains("服务端消息：slow down"))
+        // 服务端消息脱敏：密钥不外泄。
+        val leaked = AgentModelFailure.http(
+            503,
+            """{"error":{"message":"upstream failed for sk-abcdefgh12345678"}}""",
+        )
+        assertFalse(leaked.message.orEmpty().contains("sk-abcdefgh"))
+        assertTrue(leaked.message.orEmpty().contains("HTTP 503"))
+        // 断流 / 服务端报错 / 空闲超时文案可区分。
+        assertTrue(AgentModelFailure.incompleteStream("缺少终止事件").message.orEmpty().startsWith("中转断流："))
+        assertTrue(
+            AgentModelFailure.stream(JSONObject().put("type", "overloaded_error"), "过载")
+                .message.orEmpty().startsWith("服务端报错："),
+        )
+        val idle = AgentModelFailure.idleTimeout(90)
+        assertEquals("MODEL_IDLE_TIMEOUT", idle.code)
+        assertTrue(idle.retryable)
+        assertTrue(idle.message.orEmpty().contains("空闲超时"))
+        // 传输异常带原始原因类型。
+        val reset = requireNotNull(AgentModelFailure.transport(IOException("connection reset")))
+        assertTrue(reset.message.orEmpty().contains("IOException: connection reset"))
     }
 
     private fun complete(

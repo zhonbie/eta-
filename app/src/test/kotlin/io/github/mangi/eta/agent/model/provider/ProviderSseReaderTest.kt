@@ -59,6 +59,54 @@ class ProviderSseReaderTest {
         assertTrue(stream.closed)
     }
 
+    @Test
+    fun idleWatchdogCancelsSilentStream() {
+        // 首行后长时间无数据：看门狗关闭流并报空闲超时，而不是等 readTimeout。
+        val stream = BlockingAfterFirstLineStream("data: first\n\n")
+        val received = mutableListOf<String>()
+        val failure = runCatching {
+            readProviderSse(stream, AgentRunController(), idleTimeoutMs = 200L) { _, data ->
+                received += data
+                true
+            }
+        }.exceptionOrNull()
+        assertEquals(listOf("first"), received)
+        assertTrue(failure is AgentModelFailure)
+        assertEquals("MODEL_IDLE_TIMEOUT", (failure as AgentModelFailure).code)
+        assertTrue(stream.closed)
+    }
+
+    /** 读完给定内容后阻塞，直到 close() 打断（模拟挂死的中转流）。 */
+    private class BlockingAfterFirstLineStream(content: String) : java.io.InputStream() {
+        private val bytes = content.toByteArray(Charsets.UTF_8)
+        private var pos = 0
+        @Volatile var closed = false
+            private set
+        private val latch = java.util.concurrent.CountDownLatch(1)
+
+        override fun read(): Int {
+            val buffer = ByteArray(1)
+            val count = read(buffer, 0, 1)
+            return if (count < 0) -1 else buffer[0].toInt() and 0xFF
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (pos < bytes.size) {
+                val count = minOf(length, bytes.size - pos)
+                System.arraycopy(bytes, pos, buffer, offset, count)
+                pos += count
+                return count
+            }
+            latch.await()
+            return -1
+        }
+
+        override fun close() {
+            closed = true
+            latch.countDown()
+        }
+    }
+
     private class TrackedStream(
         content: String,
         private val rejectEofRead: Boolean = false,

@@ -89,7 +89,7 @@ class AgentRunMessageProjectorTest {
     }
 
     @Test
-    fun retryKeepsFailedAttemptSeparateAndReplayClearsItsNotice() {
+    fun retryDiscardsFailedAttemptTextAndReplayClearsItsNotice() {
         val projector = AgentRunMessageProjector { 1_000L }
         val partial = projector.appendTextDelta("retry-run", 2, 0, "半截", emptyList())
         val event = AgentEvent.ModelRetryScheduled(2, 1, 3, 2_000, "MODEL_TIMEOUT")
@@ -98,9 +98,11 @@ class AgentRunMessageProjectorTest {
         assertEquals("assistant-retry-run-3-result", AgentRunMessageProjector.resultFallbackId("retry-run", retrying))
         val repeated = projector.scheduleModelRetry("retry-run", event, retrying)
         assertEquals(retrying, repeated)
+        // 失败轮半截正文已删除，重试后只剩新回答，避免重复开场白。
+        assertTrue(retrying.filterIsInstance<AgentMessageUi>().isEmpty())
         val resumed = projector.appendTextDelta("retry-run", 3, 0, "完整回答", retrying)
-        assertEquals(listOf("半截", "完整回答"), resumed.filterIsInstance<AgentMessageUi>().map { it.content })
-        assertFalse(resumed.filterIsInstance<AgentMessageUi>().first().isStreaming)
+        assertEquals(listOf("完整回答"), resumed.filterIsInstance<AgentMessageUi>().map { it.content })
+        assertTrue(resumed.filterIsInstance<AgentMessageUi>().first().isStreaming)
         assertEquals(SystemNoticeCode.ModelRetry, resumed.filterIsInstance<SystemNoticeMessageUi>().single().code)
         assertTrue(projector.resetForReplay("retry-run", resumed).isEmpty())
     }
@@ -114,13 +116,13 @@ class AgentRunMessageProjectorTest {
 
         messages = projector.applyEvent(
             runId,
-            AgentEvent.ModelRetryScheduled(2, 1, 8, 2_000, "MODEL_TIMEOUT"),
+            AgentEvent.ModelRetryScheduled(2, 1, 3, 2_000, "MODEL_TIMEOUT"),
             messages,
         )
         val first = messages.filterIsInstance<SystemNoticeMessageUi>().single()
         assertTrue(first.running)
         assertEquals(1, first.retryInfo?.attempt)
-        assertEquals(8, first.retryInfo?.maxAttempts)
+        assertEquals(3, first.retryInfo?.maxAttempts)
         assertEquals(10_000L, first.retryInfo?.scheduledAtEpochMs)
         assertFalse(first.retryInfo?.recovered ?: true)
 
@@ -135,7 +137,7 @@ class AgentRunMessageProjectorTest {
         ), messages)
         messages = projector.applyEvent(
             runId,
-            AgentEvent.ModelRetryScheduled(3, 2, 8, 4_000, "STREAM_INCOMPLETE"),
+            AgentEvent.ModelRetryScheduled(3, 2, 3, 4_000, "STREAM_INCOMPLETE"),
             messages,
         )
         val merged = messages.filterIsInstance<SystemNoticeMessageUi>()
@@ -165,7 +167,7 @@ class AgentRunMessageProjectorTest {
         )
         messages = projector.applyEvent(
             runId,
-            AgentEvent.ModelRetryScheduled(5, 1, 8, 2_000, "HTTP_429"),
+            AgentEvent.ModelRetryScheduled(5, 1, 3, 2_000, "HTTP_429"),
             messages,
         )
         val notices = messages.filterIsInstance<SystemNoticeMessageUi>()

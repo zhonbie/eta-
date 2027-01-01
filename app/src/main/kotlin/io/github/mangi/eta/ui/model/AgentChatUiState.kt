@@ -165,6 +165,8 @@ data class TokenUsageUi(
     val ttftSteps: Int? = null,
     val decodeMs: Long? = null,
     val decodeTokens: Int? = null,
+    /** outputTokens 为断流估算值，脚注须标注“估算”；仅运行期存在，落盘后不保留此标记。 */
+    val outputTokensEstimated: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() = contextTokens == null &&

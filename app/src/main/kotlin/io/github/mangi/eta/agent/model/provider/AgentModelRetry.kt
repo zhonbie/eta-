@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
+import java.util.concurrent.ThreadLocalRandom
 
 /** 重试只包围模型请求；完整响应返回前不提交历史或执行本地工具。 */
 internal class AgentModelRetry(
@@ -45,6 +46,7 @@ internal class AgentModelRetry(
                 val classified = AgentModelFailure.transport(failure) ?: throw failure
                 if (hostedToolStarted) throw AgentModelFailure(
                     classified.code, false, classified.message.orEmpty(), classified,
+                    retryAfterMs = classified.retryAfterMs,
                 )
                 if (!classified.retryable) throw classified
                 val retryLimit = maxRetries.coerceAtLeast(0)
@@ -54,10 +56,11 @@ internal class AgentModelRetry(
                         classified.code, false,
                         "${classified.message} 已重试 $retryLimit 次仍未恢复，已保留此前完成的工具结果。",
                         classified,
+                        retryAfterMs = classified.retryAfterMs,
                     )
                 }
                 retries += 1
-                val delayMs = minOf(BASE_DELAY_MS shl (retries - 1), MAX_DELAY_MS)
+                val delayMs = backoffDelayMs(retries, classified.retryAfterMs)
                 onEvent(AgentEvent.ModelRetryScheduled(round, retries, retryLimit, delayMs.toInt(), classified.code))
                 waitBeforeRetry(controller, delayMs)
                 controller.throwIfCancelled()
@@ -69,8 +72,18 @@ internal class AgentModelRetry(
     }
 
     companion object {
-        internal const val MAX_RETRIES = 8
+        internal const val MAX_RETRIES = 3
         private const val BASE_DELAY_MS = 2_000L
         private const val MAX_DELAY_MS = 30_000L
+
+        /**
+         * 指数退避（2s/4s/8s）+ 0~50% 随机抖动，避免多请求同刻重试打爆中转；
+         * 服务端给出 Retry-After 时取较大值（已在分类层封顶 120s）。
+         */
+        internal fun backoffDelayMs(retryAttempt: Int, retryAfterMs: Long? = null): Long {
+            val base = minOf(BASE_DELAY_MS shl (retryAttempt - 1).coerceAtLeast(0), MAX_DELAY_MS)
+            val jitter = ThreadLocalRandom.current().nextLong(base / 2 + 1)
+            return maxOf(base + jitter, retryAfterMs ?: 0L)
+        }
     }
 }

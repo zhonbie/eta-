@@ -242,7 +242,7 @@ private fun retryReasonLabel(reasonCode: String): String {
     val normalized = reasonCode.trim().uppercase()
     return stringResource(
         when {
-            normalized == "MODEL_TIMEOUT" || normalized in TIMEOUT_CODES -> R.string.work_retry_reason_timeout
+            normalized == "MODEL_TIMEOUT" || normalized == "MODEL_IDLE_TIMEOUT" || normalized in TIMEOUT_CODES -> R.string.work_retry_reason_timeout
             normalized == "HTTP_429" -> R.string.work_retry_reason_rate_limit
             normalized == "HTTP_503" || normalized == "HTTP_529" -> R.string.work_retry_reason_overloaded
             normalized == "HTTP_500" || normalized == "HTTP_502" -> R.string.work_retry_reason_server

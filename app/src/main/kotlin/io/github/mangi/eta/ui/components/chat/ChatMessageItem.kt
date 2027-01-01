@@ -1136,6 +1136,7 @@ private fun AgentMessageBlock(
  * 最终结果气泡下方的小字一行：`模型名 · 输入 X · 输出 Y · 缓存 Z · 约 ¥0.0000（估算）`。
  *
  * - token 取消息 usage 的现有字段；字段为 null（或缓存为 0）时省略对应段，
+ *   但已有其他用量而输出缺失时显示“输出 —”，断流估算的输出标注“（估算）”；
  *   三段皆无时整行不显示。
  * - 模型名优先显示名、其次 modelId；两者都拿不到时省略模型段，不编造。
  * - 费用按 [ModelPricing] 估算（自定义单价优先于内置公开价）；查不到单价时
@@ -1163,7 +1164,16 @@ private fun AgentUsageCaption(
         (modelDisplayName?.takeIf(String::isNotBlank) ?: modelId?.takeIf(String::isNotBlank))
             ?.let { segments += it }
         usage.inputTokens?.let { segments += "输入 ${formatTokenCount(it)}" }
-        usage.outputTokens?.let { segments += "输出 ${formatTokenCount(it)}" }
+        val outputTokens = usage.outputTokens
+        when {
+            outputTokens != null -> segments +=
+                "输出 ${formatTokenCount(outputTokens)}" +
+                    if (usage.outputTokensEstimated) "（估算）" else ""
+            // 有其他用量但输出缺失（如断流且无增量可估算）时明确显示 —，不省略误导。
+            usage.inputTokens != null || usage.contextTokens != null ||
+                usage.cachedTokens != null || usage.reasoningTokens != null ->
+                segments += "输出 —"
+        }
         usage.cachedTokens?.takeIf { it > 0 }?.let { segments += "缓存 ${formatTokenCount(it)}" }
         usage.reasoningTokens?.takeIf { it > 0 }?.let { segments += "思考 ${formatTokenCount(it)}" }
         estimate?.let { segments += "约 ${it.formatted()}（估算）" }

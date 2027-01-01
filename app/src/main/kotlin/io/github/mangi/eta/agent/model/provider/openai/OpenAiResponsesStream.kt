@@ -403,10 +403,12 @@ internal object OpenAiResponsesStream {
         }
 
         if (!sawEvent) throw AgentModelFailure.incompleteStream(
-            AppStrings.get(R.string.provider_err_no_sse_chunk, "模型接口未返回 SSE data chunk"),
+            AppStrings.get(R.string.provider_err_no_sse_chunk, "模型接口未返回 SSE data chunk") +
+                "（未收到任何事件）",
         )
         val finalResponse = terminal ?: throw AgentModelFailure.incompleteStream(
-            AppStrings.get(R.string.provider_err_responses_no_terminal, "模型接口 Responses SSE 流缺少合法终止事件"),
+            AppStrings.get(R.string.provider_err_responses_no_terminal, "模型接口 Responses SSE 流缺少合法终止事件") +
+                "（已收到正文 ${streamedText.length} 字、思考 ${streamedReasoning.length} 字后流结束）",
         )
         if (terminalType == "response.failed") throwResponseFailure(finalResponse)
 
@@ -723,6 +725,9 @@ internal object OpenAiResponsesStream {
 
     private fun String.compactError(): String =
         replace('\n', ' ').replace('\r', ' ')
+            // 服务端错误文案可能回显凭据，展示前脱敏。
+            .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer ***")
+            .replace(Regex("(?i)\\bsk-[A-Za-z0-9_-]{8,}"), "sk-***")
             .let { if (it.length > MAX_ERROR_CHARS) it.take(MAX_ERROR_CHARS) + "..." else it }
 
     private data class StreamingFunctionCall(

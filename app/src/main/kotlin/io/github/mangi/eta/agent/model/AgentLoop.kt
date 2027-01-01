@@ -182,6 +182,9 @@ internal class AgentLoop(
             var firstTokenAtMs: Long? = null
             var lastTextBlockIndex: Int? = null
             var lastTextBlockChars = 0
+            var attemptRound = round
+            var attemptDeltaChars = 0
+            var attemptDeltaCjkChars = 0
             val reasoningLengthBeforeRound = accumulatedReasoning.length
             var overflowRecoveredThisRound = false
             val completedRound = try {
@@ -203,7 +206,10 @@ internal class AgentLoop(
                             controller = runController,
                             onEvent = { event ->
                                 if (event is AgentEvent.ModelRetryScheduled) {
-                                    val failedUsage = roundUsage
+                                    // 断流时服务端通常不回传 usage：按本尝试已输出增量估算 output 并标注估算。
+                                    val failedUsage = withEstimatedOutput(
+                                        roundUsage, attemptDeltaChars, attemptDeltaCjkChars,
+                                    )
                                     if (failedUsage != null && !failedUsage.isEmpty) {
                                         val failedLlmMs = (monotonicNowMs() - stepStartedAtMs).coerceAtLeast(0L)
                                         val accumulated = turnMetrics.recordFailedAttempt(
@@ -219,6 +225,9 @@ internal class AgentLoop(
                                     }
                                 }
                                 if (event is AgentEvent.RoundStarted) {
+                                    attemptRound = event.round
+                                    attemptDeltaChars = 0
+                                    attemptDeltaCjkChars = 0
                                     roundInputTokens = null
                                     roundUsage = null
                                     stepStartedAtMs = monotonicNowMs()
@@ -273,6 +282,10 @@ internal class AgentLoop(
                                     thinkingBlockStartMs.putIfAbsent(attemptRound to providerEvent.index, monotonicNowMs())
                                     accumulatedReasoning.append(providerEvent.delta)
                                 }
+                                if (providerEvent is ProviderEvent.BlockDelta) {
+                                    attemptDeltaChars += providerEvent.delta.length
+                                    attemptDeltaCjkChars += providerEvent.delta.count { it.code >= 0x2E80 }
+                                }
                                 if (providerEvent is ProviderEvent.BlockDelta &&
                                     providerEvent.kind == AssistantBlockKind.TEXT
                                 ) {
@@ -305,7 +318,27 @@ internal class AgentLoop(
                             !hostedToolStartedInAttempt &&
                             !emittedBlockInAttempt &&
                             !SignedToolContext.hasPendingResponse(messages)
-                        if (!canRecoverOverflow) throw failure
+                        if (!canRecoverOverflow) {
+                            // 重试耗尽/不可重试的终局失败同样结算本尝试用量（缺失时估算标注），不丢账。
+                            val failedUsage = withEstimatedOutput(
+                                roundUsage, attemptDeltaChars, attemptDeltaCjkChars,
+                            )
+                            if (failedUsage != null && !failedUsage.isEmpty) {
+                                val accumulated = turnMetrics.recordFailedAttempt(
+                                    stepLlmMs = (monotonicNowMs() - stepStartedAtMs).coerceAtLeast(0L),
+                                    stepUsage = failedUsage,
+                                    stepPromptTokens = roundInputTokens,
+                                )
+                                if (!accumulated.isEmpty) {
+                                    onEvent(AgentEvent.UsageReceived(round = attemptRound, usage = accumulated))
+                                }
+                                roundUsage = null
+                                roundInputTokens = null
+                                attemptDeltaChars = 0
+                                attemptDeltaCjkChars = 0
+                            }
+                            throw failure
+                        }
                         overflowRecoveredThisRound = true
                         accumulatedReasoning.setLength(reasoningLengthBeforeRound)
                         // 上下文溢出前尚未产生任何可见输出或远端托管工具副作用：允许做一次全力压缩自救，失败时透传原始溢出错误。
@@ -1003,6 +1036,7 @@ internal class AgentLoop(
         private var reasoningTokens: Int? = null
         private var cachedTokens: Int? = null
         private var cacheWriteTokens: Int? = null
+        private var outputTokensEstimated: Boolean = false
 
         fun reset() {
             stepCount = 0
@@ -1018,6 +1052,7 @@ internal class AgentLoop(
             reasoningTokens = null
             cachedTokens = null
             cacheWriteTokens = null
+            outputTokensEstimated = false
         }
 
         fun recordStep(
@@ -1044,6 +1079,7 @@ internal class AgentLoop(
             stepUsage?.reasoningTokens?.let { reasoningTokens = (reasoningTokens ?: 0) + it }
             stepUsage?.cachedTokens?.let { cachedTokens = (cachedTokens ?: 0) + it }
             stepUsage?.cacheWriteTokens?.let { cacheWriteTokens = (cacheWriteTokens ?: 0) + it }
+            if (stepUsage?.outputTokensEstimated == true) outputTokensEstimated = true
             return snapshot()
         }
 
@@ -1058,6 +1094,7 @@ internal class AgentLoop(
             stepUsage?.reasoningTokens?.let { reasoningTokens = (reasoningTokens ?: 0) + it }
             stepUsage?.cachedTokens?.let { cachedTokens = (cachedTokens ?: 0) + it }
             stepUsage?.cacheWriteTokens?.let { cacheWriteTokens = (cacheWriteTokens ?: 0) + it }
+            if (stepUsage?.outputTokensEstimated == true) outputTokensEstimated = true
             return snapshot()
         }
 
@@ -1076,6 +1113,7 @@ internal class AgentLoop(
             ttftSteps = ttftSteps.takeIf { it > 0 },
             decodeMs = decodeMs.takeIf { decodeTokens > 0 && it > 0L },
             decodeTokens = decodeTokens.takeIf { decodeMs > 0L && it > 0 },
+            outputTokensEstimated = outputTokensEstimated,
         )
 
         fun recordToolMs(elapsedMs: Long) {
@@ -1086,5 +1124,24 @@ internal class AgentLoop(
     companion object {
         private const val REPEAT_BREAKER_WARN_AT = 3
         private const val REPEAT_BREAKER_FORCE_WRAP_UP = 6
+
+        /**
+         * 服务端 usage 缺失 output 时，按已输出增量估算：CJK 约 1 token/字，其余约 4 字/token。
+         * 仅作断流对账参考，标记 outputTokensEstimated，展示时标注“估算”。
+         */
+        internal fun withEstimatedOutput(
+            usage: AgentTokenUsage?,
+            deltaChars: Int,
+            deltaCjkChars: Int,
+        ): AgentTokenUsage? {
+            if (usage?.outputTokens != null) return usage
+            if (deltaChars <= 0) return usage
+            val nonCjk = (deltaChars - deltaCjkChars).coerceAtLeast(0)
+            val estimated = (deltaCjkChars + (nonCjk + 3) / 4).coerceAtLeast(1)
+            return (usage ?: AgentTokenUsage()).copy(
+                outputTokens = estimated,
+                outputTokensEstimated = true,
+            )
+        }
     }
 }

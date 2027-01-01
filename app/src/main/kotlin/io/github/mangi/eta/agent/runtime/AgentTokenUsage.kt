@@ -15,6 +15,8 @@ internal data class AgentTokenUsage(
     val ttftSteps: Int? = null,
     val decodeMs: Long? = null,
     val decodeTokens: Int? = null,
+    /** outputTokens 为断流时按已输出增量估算（非服务端回传），展示时须标注“估算”。 */
+    val outputTokensEstimated: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() = contextTokens == null &&

@@ -337,14 +337,18 @@ internal class AgentRunMessageProjector(
         messages: List<AgentChatMessageUi>,
         scheduledAtEpochMs: Long = nowEpochMs(),
     ): List<AgentChatMessageUi> {
-        val finalized = finalizeTextRound(runId, event.round, messages.filterNot {
-            if (it !is ThinkingMessageUi || !isThinkingMessageForRound(it.id, runId, event.round)) {
-                false
-            } else {
-                thinkingStartedAt.remove(it.id)
-                true
+        // 失败轮的思考与正文一并删除：重试会重新生成整段回答，保留半截正文只会与新开场白重复。
+        // 本轮工具尚未执行（工具在完整响应后才跑），删除不丢已完成结果；此前轮次正文不受影响。
+        val finalized = messages.filterNot { message ->
+            when {
+                message is ThinkingMessageUi && isThinkingMessageForRound(message.id, runId, event.round) -> {
+                    thinkingStartedAt.remove(message.id)
+                    true
+                }
+                message is AgentMessageUi && isAssistantMessageForRound(message.id, runId, event.round) -> true
+                else -> false
             }
-        })
+        }
         val previousIndex = lastRetryIndex(runId, finalized)
         val previous = finalized.getOrNull(previousIndex) as? SystemNoticeMessageUi
         val targetId = "assistant-$runId-retry-${event.round}"
@@ -1277,6 +1281,7 @@ internal class AgentRunMessageProjector(
                 ttftSteps = sumInt(first.ttftSteps, second.ttftSteps),
                 decodeMs = sumLong(first.decodeMs, second.decodeMs),
                 decodeTokens = sumInt(first.decodeTokens, second.decodeTokens),
+                outputTokensEstimated = first.outputTokensEstimated || second.outputTokensEstimated,
             )
         }
 
@@ -1320,4 +1325,5 @@ internal fun AgentTokenUsage.toUi(): TokenUsageUi =
         ttftSteps = ttftSteps,
         decodeMs = decodeMs,
         decodeTokens = decodeTokens,
+        outputTokensEstimated = outputTokensEstimated,
     )
