@@ -457,6 +457,7 @@ private fun SshHostForm(
     var password by remember { mutableStateOf("") }
     var privateKey by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf("") }
+    var certificate by remember { mutableStateOf("") }
     var clearFingerprint by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<SshHostInputError?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -505,6 +506,15 @@ private fun SshHostForm(
                 SshCredential(
                     privateKey = it,
                     passphrase = passphrase.takeIf { value -> value.isNotEmpty() },
+                )
+            }
+        SshAuthType.NONE -> SshCredential()
+        SshAuthType.CERTIFICATE ->
+            privateKey.trim().takeIf { it.isNotEmpty() }?.let {
+                SshCredential(
+                    privateKey = it,
+                    passphrase = passphrase.takeIf { value -> value.isNotEmpty() },
+                    certificate = certificate.trim().takeIf { value -> value.isNotEmpty() },
                 )
             }
     }
@@ -610,6 +620,26 @@ private fun SshHostForm(
                     secret = true,
                     inputTransformation = null,
                     onChange = { passphrase = it },
+                )
+            }
+            SshAuthType.NONE -> Text(
+                text = stringResource(R.string.ssh_auth_none_summary),
+                fontSize = 12.sp,
+            )
+            SshAuthType.CERTIFICATE -> {
+                SettingsTextField(
+                    label = stringResource(R.string.ssh_field_private_key),
+                    value = privateKey,
+                    singleLine = false,
+                    inputTransformation = null,
+                    onChange = { privateKey = it },
+                )
+                SettingsTextField(
+                    label = stringResource(R.string.ssh_field_certificate),
+                    value = certificate,
+                    singleLine = false,
+                    inputTransformation = null,
+                    onChange = { certificate = it },
                 )
             }
         }
@@ -864,4 +894,8 @@ private fun SshHostInputError.messageRes(): Int = when (this) {
     SshHostInputError.PASSWORD_BLANK -> R.string.ssh_error_password_blank
     SshHostInputError.PRIVATE_KEY_BLANK -> R.string.ssh_error_private_key_blank
     SshHostInputError.PRIVATE_KEY_INVALID -> R.string.ssh_error_private_key_invalid
+    SshHostInputError.CERTIFICATE_BLANK -> R.string.ssh_error_certificate_blank
+    SshHostInputError.CERTIFICATE_INVALID -> R.string.ssh_error_certificate_invalid
+    SshHostInputError.FORWARD_PORT_INVALID -> R.string.ssh_error_forward_port_invalid
+    SshHostInputError.FORWARD_HOST_INVALID -> R.string.ssh_error_forward_host_invalid
 }

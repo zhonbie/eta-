@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.ssh
 
+import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
@@ -8,11 +10,14 @@ import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.InetSocketAddress
 import java.net.PortUnreachableException
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.Security
@@ -48,7 +53,42 @@ internal enum class SshConnectError {
     NETWORK_UNREACHABLE,
     /** 握手/认证途中服务器提前断开（EOF、被远端关闭）。 */
     CONNECTION_CLOSED,
+    /** 指纹尚未被用户信任（工具调用不弹窗，直接拒绝并提示先在界面连接确认）。 */
+    HOST_KEY_UNTRUSTED,
+    /** 托管实例启动或已有实例隧道建立失败。 */
+    MODE_SETUP_FAILED,
     GENERIC,
+}
+
+/** 测试连接实测延迟：TCP 建连与 SSH 握手+认证分别计时（毫秒）。 */
+internal data class SshLatency(val tcpMs: Long, val handshakeMs: Long) {
+    val totalMs: Long get() = tcpMs + handshakeMs
+}
+
+/** 一条远程 exec 命令的结果；输出已按字节上限截断，[truncated] 标记是否丢弃过。 */
+internal data class SshExecResult(
+    val stdout: String,
+    val stderr: String,
+    val exitCode: Int?,
+    val timedOut: Boolean,
+    val truncated: Boolean,
+)
+
+/** SFTP 目录条目（不含凭据与内容）。 */
+internal data class SshSftpEntry(
+    val name: String,
+    val isDirectory: Boolean,
+    val sizeBytes: Long,
+    val modifiedAtSeconds: Long,
+)
+
+/** 一条本地端口转发（绑 127.0.0.1）的描述。 */
+internal data class SshForward(
+    val localPort: Int,
+    val remoteHost: String,
+    val remotePort: Int,
+) {
+    val localAddress: String get() = "127.0.0.1:$localPort"
 }
 
 internal class SshConnectException(val kind: SshConnectError) : Exception(kind.name)
@@ -115,6 +155,20 @@ internal class SshSession(
     val isConnected: Boolean
         get() = !closed.get() && session?.isConnected == true && channel?.isConnected == true
 
+    /** 底层 SSH 会话是否已连（exec/SFTP/转发不依赖 shell 通道）。 */
+    val isSessionConnected: Boolean
+        get() = !closed.get() && session?.isConnected == true
+
+    /** 托管实例确保运行后远程回的状态行（如 running:tmux:baize-xxx）；未托管为 null。 */
+    @Volatile
+    var managedStatus: String? = null
+        private set
+
+    /** 已有实例隧道实际绑定的本地地址（如 127.0.0.1:18080）；未建隧道为 null。 */
+    @Volatile
+    var activeForward: SshForward? = null
+        private set
+
     /**
      * 建立连接并打开 PTY shell。阻塞调用（含等待用户确认指纹），须在后台线程执行。
      * [onOutput] 在读取线程回调原始字节；[onClosed] 在连接结束时回调一次。
@@ -157,8 +211,23 @@ internal class SshSession(
      * 测试连接：真实完成 TCP + SSH 握手 + 认证（含指纹确认），但不打开终端通道，
      * 成功后立即断开。阻塞调用，须在后台线程执行；失败抛分类异常。
      */
-    fun testConnection(timeoutMs: Int = DEFAULT_TIMEOUT_MS) {
+    fun testConnection(timeoutMs: Int = DEFAULT_TIMEOUT_MS): SshLatency {
         check(session == null) { "session already started" }
+        // 先单独测 TCP 建连耗时（连上立刻关），再测 SSH 握手+认证，
+        // 两段都是实测，不拿总时长冒充分段数据。
+        val tcpStarted = System.nanoTime()
+        try {
+            Socket().use { socket ->
+                socket.connect(
+                    InetSocketAddress(host.host, host.port),
+                    timeoutMs.coerceAtMost(10_000),
+                )
+            }
+        } catch (error: Exception) {
+            throw SshConnectException(classifySshConnectThrowable(error, null))
+        }
+        val tcpMs = (System.nanoTime() - tcpStarted) / 1_000_000
+        val handshakeStarted = System.nanoTime()
         try {
             withHostKeyConfirmation {
                 try {
@@ -178,6 +247,195 @@ internal class SshSession(
         } finally {
             close()
         }
+        val handshakeMs = (System.nanoTime() - handshakeStarted) / 1_000_000
+        return SshLatency(tcpMs = tcpMs, handshakeMs = handshakeMs)
+    }
+
+    /**
+     * 只建立 SSH 会话（不打开 shell），供 exec/SFTP/端口转发与 ssh_exec 工具使用。
+     * [prepareMode] 为真时按连接方式做真实准备：托管实例确保启动命令在远程运行、
+     * 已有实例建立本地转发隧道；准备失败抛 [SshConnectError.MODE_SETUP_FAILED]。
+     * 阻塞调用，须在后台线程执行；用完必须 [close]。
+     */
+    fun connectSessionOnly(
+        timeoutMs: Int = DEFAULT_TIMEOUT_MS,
+        prepareMode: Boolean = true,
+        includeStartupCommand: Boolean = true,
+    ) {
+        check(session == null) { "session already started" }
+        withHostKeyConfirmation {
+            try {
+                openSessionAttempt(timeoutMs, host.compressionEnabled, prepareMode, includeStartupCommand)
+            } catch (failure: SshConnectException) {
+                if (!host.compressionEnabled ||
+                    failure.kind != SshConnectError.ALGORITHM_NEGOTIATION ||
+                    pendingHostKeyPrompt != null
+                ) {
+                    throw failure
+                }
+                cleanupAttempt()
+                hostKeyPromptRejected = null
+                openSessionAttempt(timeoutMs, false, prepareMode, includeStartupCommand)
+            }
+        }
+    }
+
+    /** 在已连会话上执行一条远程命令（exec 通道），收集 stdout/stderr/退出码。 */
+    fun exec(command: String, timeoutMs: Long, cwd: String? = null): SshExecResult {
+        val sshSession = session?.takeIf { it.isConnected }
+            ?: throw SshConnectException(SshConnectError.CONNECTION_CLOSED)
+        val execChannel = sshSession.openChannel("exec") as ChannelExec
+        try {
+            execChannel.setCommand(buildSshExecCommand(command, cwd))
+            val stdout = execChannel.inputStream
+            val stderr = execChannel.errStream
+            execChannel.connect(10_000)
+            val outBuffer = BoundedBuffer(EXEC_OUTPUT_BYTE_LIMIT)
+            val errBuffer = BoundedBuffer(EXEC_OUTPUT_BYTE_LIMIT)
+            val outThread = thread(name = "ssh-exec-out", isDaemon = true) {
+                outBuffer.readFrom(stdout)
+            }
+            val errThread = thread(name = "ssh-exec-err", isDaemon = true) {
+                errBuffer.readFrom(stderr)
+            }
+            val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(1_000)
+            var timedOut = false
+            while (!execChannel.isClosed) {
+                if (System.currentTimeMillis() >= deadline) {
+                    timedOut = true
+                    break
+                }
+                Thread.sleep(25)
+            }
+            if (timedOut) {
+                runCatching { execChannel.disconnect() }
+            }
+            outThread.join(2_000)
+            errThread.join(2_000)
+            return SshExecResult(
+                stdout = outBuffer.text(),
+                stderr = errBuffer.text(),
+                exitCode = if (timedOut) null else execChannel.exitStatus.takeIf { it >= 0 },
+                timedOut = timedOut,
+                truncated = outBuffer.truncated || errBuffer.truncated,
+            )
+        } catch (error: SshConnectException) {
+            throw error
+        } catch (error: Exception) {
+            throw SshConnectException(classifySshConnectThrowable(error, null))
+        } finally {
+            runCatching { execChannel.disconnect() }
+        }
+    }
+
+    /** 打开 SFTP 通道（调用方负责 disconnect）；目录浏览/上传/下载都走流式传输。 */
+    fun openSftp(): ChannelSftp {
+        val sshSession = session?.takeIf { it.isConnected }
+            ?: throw SshConnectException(SshConnectError.CONNECTION_CLOSED)
+        val sftp = sshSession.openChannel("sftp") as ChannelSftp
+        try {
+            sftp.connect(15_000)
+        } catch (error: Exception) {
+            runCatching { sftp.disconnect() }
+            throw SshConnectException(classifySshConnectThrowable(error, null))
+        }
+        return sftp
+    }
+
+    /** 列远程目录（跳过 . 与 ..），目录在前、名称排序。 */
+    fun sftpList(path: String): List<SshSftpEntry> {
+        val sftp = openSftp()
+        try {
+            @Suppress("UNCHECKED_CAST")
+            val entries = sftp.ls(path) as java.util.Vector<ChannelSftp.LsEntry>
+            return entries
+                .filter { it.filename != "." && it.filename != ".." }
+                .map { entry ->
+                    SshSftpEntry(
+                        name = entry.filename,
+                        isDirectory = entry.attrs.isDir,
+                        sizeBytes = entry.attrs.size,
+                        modifiedAtSeconds = entry.attrs.mTime.toLong(),
+                    )
+                }
+                .sortedWith(compareByDescending<SshSftpEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
+        } catch (error: SshConnectException) {
+            throw error
+        } catch (error: Exception) {
+            throw SshConnectException(classifySshConnectThrowable(error, null))
+        } finally {
+            runCatching { sftp.disconnect() }
+        }
+    }
+
+    /** 流式下载远程文件到 [output]（SAF 输出流）；返回传输字节数。 */
+    fun sftpDownload(remotePath: String, output: OutputStream): Long {
+        val sftp = openSftp()
+        try {
+            var total = 0L
+            sftp.get(remotePath).use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                    total += read
+                }
+            }
+            output.flush()
+            return total
+        } catch (error: SshConnectException) {
+            throw error
+        } catch (error: Exception) {
+            throw SshConnectException(classifySshConnectThrowable(error, null))
+        } finally {
+            runCatching { sftp.disconnect() }
+        }
+    }
+
+    /** 流式上传 [input]（SAF 输入流）到远程路径；返回传输字节数。 */
+    fun sftpUpload(input: InputStream, remotePath: String): Long {
+        val sftp = openSftp()
+        try {
+            var total = 0L
+            val counting = object : InputStream() {
+                override fun read(): Int = input.read().also { if (it >= 0) total += 1 }
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    input.read(buffer, offset, length).also { if (it > 0) total += it }
+            }
+            sftp.put(counting, remotePath)
+            return total
+        } catch (error: SshConnectException) {
+            throw error
+        } catch (error: Exception) {
+            throw SshConnectException(classifySshConnectThrowable(error, null))
+        } finally {
+            runCatching { sftp.disconnect() }
+        }
+    }
+
+    /**
+     * 建立本地端口转发：只绑 127.0.0.1（不对外暴露），返回实际绑定端口。
+     * 本地端口被占时抛 [SshConnectError.MODE_SETUP_FAILED]。
+     */
+    fun addLocalForward(forward: SshForward): SshForward {
+        val sshSession = session?.takeIf { it.isConnected }
+            ?: throw SshConnectException(SshConnectError.CONNECTION_CLOSED)
+        val assigned = try {
+            sshSession.setPortForwardingL(
+                "127.0.0.1",
+                forward.localPort,
+                forward.remoteHost,
+                forward.remotePort,
+            )
+        } catch (_: Exception) {
+            throw SshConnectException(SshConnectError.MODE_SETUP_FAILED)
+        }
+        return forward.copy(localPort = assigned)
+    }
+
+    fun removeLocalForward(localPort: Int) {
+        runCatching { session?.delPortForwardingL("127.0.0.1", localPort) }
     }
 
     /**
@@ -263,12 +521,11 @@ internal class SshSession(
         includeStartupCommand: Boolean,
     ) {
         try {
-            val sshSession = buildSession(compression)
-            sshSession.connect(timeoutMs)
-
-            // 用户刚确认的新/变更指纹在连接成功后才落盘，连接失败不保存信任。
-            notifyHostKeyAccepted()
-
+            val sshSession = openSessionAttempt(
+                timeoutMs, compression,
+                prepareMode = true,
+                includeStartupCommand = includeStartupCommand,
+            )
             val shell = sshSession.openChannel("shell") as ChannelShell
             channel = shell
             shell.setPtyType("xterm-256color", cols.coerceAtLeast(1), rows.coerceAtLeast(1), 0, 0)
@@ -279,8 +536,69 @@ internal class SshSession(
             shell.connect(timeoutMs)
             startReader(input, onOutput, onClosed)
             startReader(extInput, onOutput, onClosed)
-            // 连接后自动动作：工作目录 cd、启动命令或接入已有 tmux 会话。
+            // shell 只做工作目录 cd；托管启动/已有隧道已在 openSessionAttempt 完成。
             sshStartupInput(host, includeStartupCommand)?.let { startup -> write(startup) }
+        } catch (error: SshConnectException) {
+            cleanupAttempt()
+            throw error
+        } catch (error: Exception) {
+            val kind = classifySshConnectThrowable(error, hostKeyPromptRejected)
+            cleanupAttempt()
+            throw SshConnectException(kind)
+        }
+    }
+
+    /**
+     * 建立并认证 SSH 会话，按连接方式做真实准备后返回会话：
+     * - 托管实例：exec 确保启动命令在远程后台运行（tmux 复用或 pid+nohup），
+     *   状态行记入 [managedStatus]；确保失败抛 MODE_SETUP_FAILED，不假装已启动。
+     * - 已有实例：建立本地端口转发隧道，实际地址记入 [activeForward]；
+     *   未配置转发端口时不建隧道（表单校验会拦，这里只做防御）。
+     * - 仅 Agent：什么都不启动。
+     */
+    private fun openSessionAttempt(
+        timeoutMs: Int,
+        compression: Boolean,
+        prepareMode: Boolean,
+        includeStartupCommand: Boolean,
+    ): Session {
+        try {
+            val sshSession = buildSession(compression)
+            sshSession.connect(timeoutMs)
+            // 用户刚确认的新/变更指纹在连接成功后才落盘，连接失败不保存信任。
+            notifyHostKeyAccepted()
+            if (prepareMode) {
+                when (host.connectionMode) {
+                    SshConnectionMode.TERMINAL_ONLY -> Unit
+                    SshConnectionMode.STARTUP_COMMAND -> {
+                        val ensure = sshManagedEnsureCommand(host)
+                        if (ensure != null) {
+                            val result = exec(ensure, timeoutMs = 30_000)
+                            val statusLine = result.stdout.lineSequence()
+                                .map { it.trim() }
+                                .firstOrNull { it.isNotEmpty() }
+                            if (result.timedOut || statusLine == null ||
+                                !(statusLine.startsWith("running:") || statusLine.startsWith("started:"))
+                            ) {
+                                throw SshConnectException(SshConnectError.MODE_SETUP_FAILED)
+                            }
+                            managedStatus = statusLine
+                        }
+                    }
+                    SshConnectionMode.EXISTING_SESSION -> {
+                        if (host.localForwardPort > 0 && host.remoteForwardPort > 0) {
+                            activeForward = addLocalForward(
+                                SshForward(
+                                    localPort = host.localForwardPort,
+                                    remoteHost = host.remoteForwardHost.ifBlank { "127.0.0.1" },
+                                    remotePort = host.remoteForwardPort,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            return sshSession
         } catch (error: SshConnectException) {
             cleanupAttempt()
             throw error
@@ -299,15 +617,23 @@ internal class SshSession(
         val client = JSch()
         jsch = client
         when (host.authType) {
-            SshAuthType.PASSWORD -> Unit
-            SshAuthType.PRIVATE_KEY -> {
+            SshAuthType.PASSWORD, SshAuthType.NONE -> Unit
+            SshAuthType.PRIVATE_KEY, SshAuthType.CERTIFICATE -> {
                 val keyText = credential.privateKey?.trim().orEmpty()
                 if (keyText.isEmpty()) throw SshConnectException(SshConnectError.PRIVATE_KEY_INVALID)
+                // 证书认证把证书 blob 作为公钥字节一并交给 JSch，服务器按证书授权；
+                // 证书文本解析不出 blob 时直接报私钥/证书无效，不降级成普通公钥。
+                val certBlob = if (host.authType == SshAuthType.CERTIFICATE) {
+                    decodeCertificateBlob(credential.certificate.orEmpty())
+                        ?: throw SshConnectException(SshConnectError.PRIVATE_KEY_INVALID)
+                } else {
+                    null
+                }
                 try {
                     client.addIdentity(
                         "eta-ssh-${host.id}",
                         keyText.toByteArray(Charsets.UTF_8),
-                        null,
+                        certBlob,
                         credential.passphrase?.takeIf { it.isNotEmpty() }
                             ?.toByteArray(Charsets.UTF_8),
                     )
@@ -328,7 +654,8 @@ internal class SshSession(
             "PreferredAuthentications",
             when (host.authType) {
                 SshAuthType.PASSWORD -> "password,keyboard-interactive"
-                SshAuthType.PRIVATE_KEY -> "publickey"
+                SshAuthType.PRIVATE_KEY, SshAuthType.CERTIFICATE -> "publickey"
+                SshAuthType.NONE -> "none"
             },
         )
         // 已确认过某种主机密钥类型时只协商该类型，避免服务器换一种密钥类型
@@ -360,6 +687,8 @@ internal class SshSession(
         session = null
         stdin = null
         jsch = null
+        managedStatus = null
+        activeForward = null
     }
 
     /** 向远程 PTY 写入输入字节；断开后静默丢弃，由界面断线状态提示用户。 */
@@ -496,7 +825,39 @@ internal class SshSession(
         const val SERVER_ALIVE_COUNT_MAX = 3
         // 单次连接最多弹两次指纹确认（首次 + 重连时钥匙又被换），防弹窗循环。
         const val MAX_HOST_KEY_PROMPTS = 2
+        // exec 单路输出字节上限，超出丢弃并标记 truncated，防远程刷屏撑爆内存。
+        const val EXEC_OUTPUT_BYTE_LIMIT = 262_144
     }
+}
+
+/** 有界收集 exec 输出：超过上限后继续读（防管道堵死）但不再保存。 */
+private class BoundedBuffer(private val limit: Int) {
+    private val buffer = ByteArrayOutputStream()
+    var truncated: Boolean = false
+        private set
+
+    fun readFrom(input: InputStream) {
+        val chunk = ByteArray(8192)
+        try {
+            while (true) {
+                val read = input.read(chunk)
+                if (read < 0) break
+                synchronized(buffer) {
+                    val room = limit - buffer.size()
+                    if (room >= read) {
+                        buffer.write(chunk, 0, read)
+                    } else {
+                        if (room > 0) buffer.write(chunk, 0, room)
+                        truncated = true
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // 通道关闭/超时断开时读端抛错，已收集部分照常返回。
+        }
+    }
+
+    fun text(): String = synchronized(buffer) { buffer.toString(Charsets.UTF_8.name()) }
 }
 
 /**

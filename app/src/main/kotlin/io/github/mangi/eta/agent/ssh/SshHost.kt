@@ -7,14 +7,21 @@ import java.util.Base64
 internal enum class SshAuthType {
     PASSWORD,
     PRIVATE_KEY,
+    /** 免凭据：只走 SSH none 认证（服务器须允许，如内网跳板/已授权通道）。 */
+    NONE,
+    /** 证书：私钥 + OpenSSH 证书（*-cert.pub 内容），以证书身份认证。 */
+    CERTIFICATE,
 }
 
 /**
  * 连接方式（添加/编辑主机页三段选择），语义都是真实执行的：
- * - [TERMINAL_ONLY] 只打开远程 shell（填了工作目录则连接后先 cd 过去）；
- * - [STARTUP_COMMAND] 打开 shell 后自动执行用户填的启动命令；
- * - [EXISTING_SESSION] 接入远程已有的 tmux 会话（`tmux new-session -A`，没有就新建，
- *   会话名取启动命令栏填写的名字，留空用 baize；远程没装 tmux 时停留在普通终端并提示）。
+ * - [TERMINAL_ONLY] 仅 Agent：只建 SSH 连接供终端与 ssh_exec 等工具使用，
+ *   不启动任何远程进程（填了工作目录则 shell 连接后先 cd 过去）；
+ * - [STARTUP_COMMAND] 托管实例：连接时经 exec 通道确保启动命令在远程后台运行
+ *   （优先 tmux 会话复用，无 tmux 时 pid 文件 + nohup），已在运行则复用不重复启动；
+ * - [EXISTING_SESSION] 已有实例：远程服务已在运行，连接时建立本地端口转发隧道
+ *   （127.0.0.1:本地端口 -> 远程主机:远程端口）并显示本地地址，不启动进程。
+ * 枚举名沿用一期存档值，避免旧主机记录失效；界面文案为「仅 Agent/托管实例/已有实例」。
  */
 internal enum class SshConnectionMode {
     TERMINAL_ONLY,
@@ -42,6 +49,14 @@ internal data class SshHost(
     val workingDirectory: String = "",
     /** SSH 压缩协商开关；服务器不支持时自动回退为不压缩重试。 */
     val compressionEnabled: Boolean = false,
+    /** 打开应用时自动连接这台主机（与「连接上次主机」相互独立，可多台）。 */
+    val autoConnect: Boolean = false,
+    /** 已有实例模式的本地转发端口（绑 127.0.0.1）；0 表示未配置。 */
+    val localForwardPort: Int = 0,
+    /** 已有实例模式转发到的远程地址（从 SSH 服务器视角解析），默认本机回环。 */
+    val remoteForwardHost: String = "127.0.0.1",
+    /** 已有实例模式转发到的远程端口；0 表示未配置。 */
+    val remoteForwardPort: Int = 0,
     val knownHostKeyType: String? = null,
     val knownHostFingerprint: String? = null,
     /**
@@ -113,9 +128,12 @@ internal class SshCredential(
     val password: String? = null,
     val privateKey: String? = null,
     val passphrase: String? = null,
+    /** OpenSSH 证书文本（*-cert.pub 一行内容）；仅证书认证使用，同样只进加密存储。 */
+    val certificate: String? = null,
 ) {
     val isEmpty: Boolean
-        get() = password.isNullOrEmpty() && privateKey.isNullOrBlank() && passphrase.isNullOrEmpty()
+        get() = password.isNullOrEmpty() && privateKey.isNullOrBlank() &&
+            passphrase.isNullOrEmpty() && certificate.isNullOrBlank()
 
     override fun toString(): String = "SshCredential(redacted)"
 }
@@ -131,6 +149,10 @@ internal enum class SshHostInputError {
     PASSWORD_BLANK,
     PRIVATE_KEY_BLANK,
     PRIVATE_KEY_INVALID,
+    CERTIFICATE_BLANK,
+    CERTIFICATE_INVALID,
+    FORWARD_PORT_INVALID,
+    FORWARD_HOST_INVALID,
 }
 
 /**
@@ -146,6 +168,11 @@ internal fun validateSshHostInput(
     password: String,
     privateKey: String,
     hasStoredCredential: Boolean,
+    certificate: String = "",
+    connectionMode: SshConnectionMode = SshConnectionMode.TERMINAL_ONLY,
+    localForwardPort: Int = 0,
+    remoteForwardHost: String = "127.0.0.1",
+    remoteForwardPort: Int = 0,
 ): SshHostInputError? {
     if (name.isBlank()) return SshHostInputError.NAME_BLANK
     val trimmedHost = host.trim()
@@ -173,6 +200,62 @@ internal fun validateSshHostInput(
                 return SshHostInputError.PRIVATE_KEY_INVALID
             }
         }
+        SshAuthType.NONE -> Unit
+        SshAuthType.CERTIFICATE -> {
+            val key = privateKey.trim()
+            if (key.isNotBlank() && !looksLikePrivateKey(key)) {
+                return SshHostInputError.PRIVATE_KEY_INVALID
+            }
+            if (key.isBlank() && !hasStoredCredential) {
+                return SshHostInputError.PRIVATE_KEY_BLANK
+            }
+            val cert = certificate.trim()
+            if (cert.isBlank()) {
+                if (!hasStoredCredential) return SshHostInputError.CERTIFICATE_BLANK
+            } else if (!looksLikeCertificate(cert)) {
+                return SshHostInputError.CERTIFICATE_INVALID
+            }
+        }
+    }
+    // 已有实例模式必须给出可用的转发目标，否则隧道建不起来、模式就是假的。
+    if (connectionMode == SshConnectionMode.EXISTING_SESSION) {
+        validateSshForward(localForwardPort, remoteForwardHost, remoteForwardPort)
+            ?.let { return it }
+    }
+    return null
+}
+
+/** 粗检 OpenSSH 证书文本：`<type>-cert-v01@openssh.com <base64> [注释]`。 */
+internal fun looksLikeCertificate(text: String): Boolean {
+    val parts = text.trim().split(Regex("\\s+"))
+    if (parts.size < 2) return false
+    if (!parts[0].endsWith("-cert-v01@openssh.com")) return false
+    return decodeCertificateBlob(text) != null
+}
+
+/** 解码证书的 base64 blob（传给 JSch addIdentity 的公钥/证书字节）；失败返回 null。 */
+internal fun decodeCertificateBlob(text: String): ByteArray? {
+    val parts = text.trim().split(Regex("\\s+"))
+    if (parts.size < 2) return null
+    return runCatching { Base64.getDecoder().decode(parts[1]) }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * 校验本地端口转发参数。本地端口只绑 127.0.0.1；1024 以下在 Android 上
+ * 普通应用通常绑不了，直接拒绝并提示换高端口，避免连接时才失败。
+ */
+internal fun validateSshForward(
+    localPort: Int,
+    remoteHost: String,
+    remotePort: Int,
+): SshHostInputError? {
+    if (localPort !in 1024..65535 || remotePort !in 1..65535) {
+        return SshHostInputError.FORWARD_PORT_INVALID
+    }
+    if (!isValidSshHostName(remoteHost.trim())) {
+        return SshHostInputError.FORWARD_HOST_INVALID
     }
     return null
 }
@@ -217,38 +300,19 @@ internal fun sshTmuxSessionName(raw: String): String {
 }
 
 /**
- * 连接 shell 打开后要自动发送的输入（工作目录 cd + 按连接方式的启动动作）。
- * 没有可执行内容时返回 null。启动命令是用户自己填的、发往他自己的服务器，
- * 原样发送（含多行）；工作目录与会话名经引用/清洗，避免拼进多余命令。
+ * 连接 shell 打开后要自动发送的输入：只有工作目录 cd。
+ * 托管实例的启动与已有实例的隧道在建连阶段经 exec/转发完成，不占用 shell。
  */
 internal fun sshStartupInput(
     host: SshHost,
     includeStartupCommand: Boolean = true,
 ): String? {
-    val lines = mutableListOf<String>()
+    // 托管实例的启动命令经 exec 通道在后台确保运行（见 sshManagedEnsureCommand），
+    // 已有实例只建端口转发隧道；两者都不再往 shell 里塞命令，shell 只做 cd。
+    // includeStartupCommand 保留参数兼容旧调用方（自动重连语义由 exec 确保逻辑保证幂等）。
     val workDir = host.workingDirectory.trim()
-    if (workDir.isNotEmpty()) {
-        lines += "cd -- " + sshShellQuote(workDir)
-    }
-    when (host.connectionMode) {
-        SshConnectionMode.TERMINAL_ONLY -> Unit
-        SshConnectionMode.STARTUP_COMMAND -> {
-            // 自动重连时不重复执行启动命令（可能有副作用，如启动服务/写文件）；
-            // cd 与 tmux 接入是幂等的，重连时仍执行。手动连接才执行启动命令。
-            if (includeStartupCommand) {
-                val command = host.startupCommand.trim()
-                if (command.isNotEmpty()) lines += command
-            }
-        }
-        SshConnectionMode.EXISTING_SESSION -> {
-            val sessionName = sshShellQuote(sshTmuxSessionName(host.startupCommand))
-            lines += "command -v tmux >/dev/null 2>&1 && tmux new-session -A -s " +
-                sessionName +
-                " || echo '[白泽] 远程未安装 tmux，无法接入已有会话，已停留在普通终端'"
-        }
-    }
-    if (lines.isEmpty()) return null
-    return lines.joinToString(separator = "\n", postfix = "\n")
+    if (workDir.isEmpty()) return null
+    return "cd -- " + sshShellQuote(workDir) + "\n"
 }
 
 
@@ -586,3 +650,98 @@ internal class SshAutoReconnectPolicy(
         return true
     }
 }
+
+/** ssh_exec 输出截断上限（字符）；超出部分丢弃并在结果里标记 truncated。 */
+internal const val SSH_EXEC_OUTPUT_LIMIT = 16_000
+
+/** ssh_exec 超时上限（秒）；模型传再大也钳到这里，避免一条命令挂死整个运行。 */
+internal const val SSH_EXEC_TIMEOUT_MAX_SECONDS = 180
+
+/** 截断远程输出；返回 (文本, 是否截断)。按字符截，不切坏代理对的概率可接受。 */
+internal fun truncateSshOutput(text: String, limit: Int = SSH_EXEC_OUTPUT_LIMIT): Pair<String, Boolean> =
+    if (text.length <= limit) text to false else text.take(limit) to true
+
+/** 把模型给的超时（秒，可空/非法）钳到 1..180，缺省 60。 */
+internal fun clampSshExecTimeoutSeconds(raw: Int?): Int =
+    (raw ?: 60).coerceIn(1, SSH_EXEC_TIMEOUT_MAX_SECONDS)
+
+/**
+ * 组装 exec 通道实际执行的命令：有工作目录先 cd（引用防拼命令），
+ * 再 exec 用户命令本身，使退出码就是命令的退出码。
+ */
+internal fun buildSshExecCommand(command: String, cwd: String?): String {
+    val dir = cwd?.trim().orEmpty()
+    return if (dir.isEmpty()) command else "cd -- " + sshShellQuote(dir) + " && exec sh -c " +
+        sshShellQuote(command)
+}
+
+/** 托管实例的 tmux 会话名：由主机 id 派生，同一主机多次连接复用同一会话。 */
+internal fun sshManagedSessionName(hostId: String): String =
+    "baize-" + hostId.filter { it.isLetterOrDigit() }.take(12).ifEmpty { "host" }
+
+/**
+ * 托管实例「确保运行」命令（经 exec 通道执行，幂等）：
+ * 远程有 tmux 时用 tmux 会话复用（已存在直接报 running）；
+ * 没有 tmux 时退到 pid 文件 + nohup 后台进程，pid 存活则复用。
+ * 输出一行状态：`running:tmux:<name>` / `started:tmux:<name>` /
+ * `running:pid:<pid>` / `started:pid:<pid>`，供界面与工具如实显示。
+ * 启动命令为空时返回 null（托管模式没填命令等于仅 Agent，不假装启动了什么）。
+ */
+internal fun sshManagedEnsureCommand(host: SshHost): String? {
+    val command = host.startupCommand.trim()
+    if (command.isEmpty()) return null
+    val session = sshShellQuote(sshManagedSessionName(host.id))
+    val workDir = host.workingDirectory.trim()
+    val cdPart = if (workDir.isEmpty()) "" else "cd -- " + sshShellQuote(workDir) + " && "
+    val inner = sshShellQuote(cdPart + command)
+    val pidDir = "\"\$HOME/.baize-ssh\""
+    val pidFile = "\"\$HOME/.baize-ssh/" + sshManagedSessionName(host.id) + ".pid\""
+    val logFile = "\"\$HOME/.baize-ssh/" + sshManagedSessionName(host.id) + ".log\""
+    return listOf(
+        "if command -v tmux >/dev/null 2>&1; then",
+        "  if tmux has-session -t $session 2>/dev/null; then echo \"running:tmux:\"$session;",
+        "  else tmux new-session -d -s $session sh -c $inner && echo \"started:tmux:\"$session; fi;",
+        "else",
+        "  mkdir -p $pidDir;",
+        "  if [ -f $pidFile ] && kill -0 \"\$(cat $pidFile)\" 2>/dev/null; then",
+        "    echo \"running:pid:\$(cat $pidFile)\";",
+        "  else",
+        "    nohup sh -c $inner >$logFile 2>&1 & echo \$! > $pidFile;",
+        "    echo \"started:pid:\$(cat $pidFile)\";",
+        "  fi;",
+        "fi",
+    ).joinToString("\n")
+}
+
+/** 托管实例停止命令：杀 tmux 会话或 pid 文件进程；没在运行也返回成功状态行。 */
+internal fun sshManagedStopCommand(host: SshHost): String {
+    val session = sshShellQuote(sshManagedSessionName(host.id))
+    val pidFile = "\"\$HOME/.baize-ssh/" + sshManagedSessionName(host.id) + ".pid\""
+    return listOf(
+        "if command -v tmux >/dev/null 2>&1 && tmux has-session -t $session 2>/dev/null; then",
+        "  tmux kill-session -t $session && echo \"stopped:tmux:\"$session;",
+        "elif [ -f $pidFile ]; then",
+        "  kill \"\$(cat $pidFile)\" 2>/dev/null; rm -f $pidFile; echo \"stopped:pid\";",
+        "else echo \"not-running\"; fi",
+    ).joinToString("\n")
+}
+
+/** SFTP 路径拼接：远程路径一律用 `/`，处理根目录与尾斜杠。 */
+internal fun sftpJoinPath(parent: String, name: String): String {
+    val cleanName = name.trim().trim('/')
+    if (cleanName.isEmpty()) return parent.ifEmpty { "/" }
+    val cleanParent = parent.trim().trimEnd('/')
+    return if (cleanParent.isEmpty()) "/$cleanName" else "$cleanParent/$cleanName"
+}
+
+/** SFTP 上级目录；根目录的上级仍是根目录。 */
+internal fun sftpParentPath(path: String): String {
+    val clean = path.trim().trimEnd('/')
+    if (clean.isEmpty() || clean == "/") return "/"
+    val index = clean.lastIndexOf('/')
+    return if (index <= 0) "/" else clean.substring(0, index)
+}
+
+/** 延迟展示：TCP 建连 + SSH 握手/认证两段实测毫秒。 */
+internal fun formatSshLatency(tcpMs: Long, handshakeMs: Long): String =
+    "TCP ${tcpMs}ms · SSH ${handshakeMs}ms · 合计 ${tcpMs + handshakeMs}ms"

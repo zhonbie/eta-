@@ -57,13 +57,22 @@ internal class SshHostStore(context: Context) {
         startupCommand: String = "",
         workingDirectory: String = "",
         compressionEnabled: Boolean = false,
+        autoConnect: Boolean = false,
+        localForwardPort: Int = 0,
+        remoteForwardHost: String = "127.0.0.1",
+        remoteForwardPort: Int = 0,
     ): String {
         val records = readRecords().toMutableList()
         val existing = id?.let { target -> records.firstOrNull { it.id == target } }
         val now = System.currentTimeMillis()
         val record = if (existing == null) {
-            val required = credential?.takeIf { !it.isEmpty }
-                ?: throw SshStoreException("credential_required")
+            // 免凭据主机不需要任何凭据；其余认证新建时必须提供。
+            val required = if (authType == SshAuthType.NONE) {
+                SshCredential()
+            } else {
+                credential?.takeIf { !it.isEmpty }
+                    ?: throw SshStoreException("credential_required")
+            }
             SshHostRecord(
                 id = UUID.randomUUID().toString(),
                 name = name.trim(),
@@ -75,9 +84,14 @@ internal class SshHostStore(context: Context) {
                 startupCommand = startupCommand.trim(),
                 workingDirectory = workingDirectory.trim(),
                 compressionEnabled = compressionEnabled,
+                autoConnect = autoConnect,
+                localForwardPort = localForwardPort,
+                remoteForwardHost = remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
+                remoteForwardPort = remoteForwardPort,
                 password = required.password,
                 privateKey = required.privateKey,
                 passphrase = required.passphrase,
+                certificate = required.certificate,
                 updatedAt = now,
             )
         } else {
@@ -93,9 +107,32 @@ internal class SshHostStore(context: Context) {
                 startupCommand = startupCommand.trim(),
                 workingDirectory = workingDirectory.trim(),
                 compressionEnabled = compressionEnabled,
-                password = credential?.password ?: existing.password,
-                privateKey = credential?.privateKey ?: existing.privateKey,
-                passphrase = credential?.passphrase ?: existing.passphrase,
+                autoConnect = autoConnect,
+                localForwardPort = localForwardPort,
+                remoteForwardHost = remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
+                remoteForwardPort = remoteForwardPort,
+                // 免凭据时清掉旧凭据；提供了新凭据则整体替换（切换认证方式不残留旧秘密）；
+                // credential 为 null 表示编辑时留空，保留已存凭据。
+                password = when {
+                    authType == SshAuthType.NONE -> null
+                    credential != null -> credential.password
+                    else -> existing.password
+                },
+                privateKey = when {
+                    authType == SshAuthType.NONE -> null
+                    credential != null -> credential.privateKey
+                    else -> existing.privateKey
+                },
+                passphrase = when {
+                    authType == SshAuthType.NONE -> null
+                    credential != null -> credential.passphrase
+                    else -> existing.passphrase
+                },
+                certificate = when {
+                    authType == SshAuthType.NONE -> null
+                    credential != null -> credential.certificate
+                    else -> existing.certificate
+                },
                 knownHostKeyType = if (targetChanged) null else existing.knownHostKeyType,
                 knownHostFingerprint = if (targetChanged) null else existing.knownHostFingerprint,
                 knownHostBoundHost = if (targetChanged) null else existing.knownHostBoundHost,
@@ -268,9 +305,15 @@ private data class SshHostRecord(
     val startupCommand: String = "",
     val workingDirectory: String = "",
     val compressionEnabled: Boolean = false,
+    // 二期字段：自动连接、已有实例转发、证书；旧存档缺键靠默认值兼容。
+    val autoConnect: Boolean = false,
+    val localForwardPort: Int = 0,
+    val remoteForwardHost: String = "127.0.0.1",
+    val remoteForwardPort: Int = 0,
     val password: String? = null,
     val privateKey: String? = null,
     val passphrase: String? = null,
+    val certificate: String? = null,
     val knownHostKeyType: String? = null,
     val knownHostFingerprint: String? = null,
     // 指纹绑定目标：旧存档没有这两个键，读出时按记录当时目标补齐（见 toHost）。
@@ -290,6 +333,10 @@ private data class SshHostRecord(
         startupCommand = startupCommand,
         workingDirectory = workingDirectory,
         compressionEnabled = compressionEnabled,
+        autoConnect = autoConnect,
+        localForwardPort = localForwardPort,
+        remoteForwardHost = remoteForwardHost,
+        remoteForwardPort = remoteForwardPort,
         knownHostKeyType = knownHostKeyType,
         knownHostFingerprint = knownHostFingerprint,
         // 旧存档的指纹是在当时目标上确认的、且改目标时已被清掉，
@@ -305,6 +352,7 @@ private data class SshHostRecord(
         password = password,
         privateKey = privateKey,
         passphrase = passphrase,
+        certificate = certificate,
     )
 
     // 防止误打日志时把凭据带出来。

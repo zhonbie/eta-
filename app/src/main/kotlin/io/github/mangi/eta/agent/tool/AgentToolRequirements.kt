@@ -50,6 +50,7 @@ internal object AgentToolRequirements {
             "github_write_file", "github_delete_file", "github_create_branch",
             "github_create_issue", "github_comment_issue", "github_close_issue",
             "generate_image",
+            "ssh_hosts", "ssh_exec",
         )
         register(
             RootRequirement.PARTIAL,

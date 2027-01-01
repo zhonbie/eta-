@@ -28,6 +28,7 @@ import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import io.github.mangi.eta.agent.spaces.SpaceTools
+import io.github.mangi.eta.agent.ssh.SshAgentTools
 import io.github.mangi.eta.agent.skill.SkillIndexService
 import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillPackageInstaller
@@ -368,6 +369,7 @@ internal class AgentLocalTools(
                 "skills_install_from_github" -> textResult(skillTools.installFromGitHub(args))
                 in AgentGitHubToolCatalog.names -> textResult(githubConnectorTools.execute(effectiveName, args))
                 in SpaceToolCatalog.names -> textResult(spaceTools.execute(effectiveName, args).toString())
+                "ssh_hosts", "ssh_exec" -> textResult(SshAgentTools.execute(context, effectiveName, args))
                 else -> textResult(
                     errorResult(
                         code = "UNKNOWN_TOOL",

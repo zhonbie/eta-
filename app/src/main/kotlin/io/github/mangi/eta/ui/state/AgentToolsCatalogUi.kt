@@ -116,6 +116,14 @@ internal fun buildToolsState(context: Context): AgentToolsUiState =
                 ),
             ),
             ToolGroupUi(
+                id = "ssh",
+                title = "SSH 远程主机",
+                tools = listOf(
+                    ToolItemUi("ssh_hosts", "SSH 主机列表", "列出已保存的 SSH 主机与指纹信任状态（只读，不含凭据）"),
+                    ToolItemUi("ssh_exec", "SSH 远程执行", "在已保存且指纹已信任的 SSH 主机上执行命令（仅完全访问档）"),
+                ),
+            ),
+            ToolGroupUi(
                 id = "terminal",
                 title = context.getString(R.string.state_terminal_and_files_ae7c54),
                 tools = listOf(

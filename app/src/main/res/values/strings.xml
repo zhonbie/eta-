@@ -1978,15 +1978,15 @@
   <string name="ssh_compact_history">Compact history</string>
   <string name="ssh_compact_history_summary">Thinking and tool steps in chats show as a one-line summary by default; tap to see full details</string>
   <string name="ssh_connection_mode">Connection mode</string>
-  <string name="ssh_mode_terminal_only">Terminal only</string>
-  <string name="ssh_mode_startup_command">Run startup command</string>
-  <string name="ssh_mode_existing_session">Existing session</string>
-  <string name="ssh_mode_terminal_only_summary">Just open the remote terminal after connecting</string>
-  <string name="ssh_mode_startup_summary">Automatically run the startup command below after connecting</string>
-  <string name="ssh_mode_existing_summary">Attach to an existing tmux session on the remote (created if missing); tmux must be installed there</string>
-  <string name="ssh_field_startup_command">Startup command (runs after connecting)</string>
+  <string name="ssh_mode_terminal_only">Agent only</string>
+  <string name="ssh_mode_startup_command">Managed instance</string>
+  <string name="ssh_mode_existing_session">Existing instance</string>
+  <string name="ssh_mode_terminal_only_summary">Just connect; terminal and ssh_exec only, nothing is started remotely</string>
+  <string name="ssh_mode_startup_summary">Ensure the startup command runs in the background (tmux reuse, or pid file + nohup); reused if already running</string>
+  <string name="ssh_mode_existing_summary">The service already runs remotely; open a local port-forward tunnel and show the local address</string>
+  <string name="ssh_field_startup_command">Startup command (managed instance)</string>
   <string name="ssh_field_session_name">Session name (tmux, blank uses baize)</string>
-  <string name="ssh_field_working_directory">Working directory (cd after connecting, blank keeps default)</string>
+  <string name="ssh_field_working_directory">Working directory (cd / instance cwd, blank = unchanged)</string>
   <string name="ssh_compression">SSH compression</string>
   <string name="ssh_compression_summary">Negotiate zlib compression; falls back to none if the server does not support it</string>
   <string name="ssh_credential_encryption_note">Passwords and private keys are encrypted with Android Keystore and stored only on this device; never uploaded or cloud-backed-up.</string>

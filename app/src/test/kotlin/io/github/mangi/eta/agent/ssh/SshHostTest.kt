@@ -159,16 +159,20 @@ class SshHostTest {
             "cd -- '/srv/it'\\''s'\n",
             sshStartupInput(host(SshConnectionMode.TERMINAL_ONLY, workDir = "/srv/it's")),
         )
-        // 启动命令模式：先 cd 再原样执行用户命令。
+        // 托管实例：启动命令经 exec 确保运行，shell 只 cd，不再塞命令。
         assertEquals(
-            "cd -- '/srv'\n./run.sh --flag\n",
+            "cd -- '/srv'\n",
             sshStartupInput(
                 host(SshConnectionMode.STARTUP_COMMAND, command = "./run.sh --flag", workDir = "/srv"),
             ),
         )
-        // 已有会话：接入 tmux 会话，名字清洗后为空回退默认名。
-        val attach = sshStartupInput(host(SshConnectionMode.EXISTING_SESSION, command = "my session!"))
-        assertTrue(attach!!.contains("tmux new-session -A -s 'mysession'"))
+        assertNull(
+            sshStartupInput(host(SshConnectionMode.STARTUP_COMMAND, command = "./run.sh")),
+        )
+        // 已有实例：只建隧道，shell 只 cd。
+        assertNull(
+            sshStartupInput(host(SshConnectionMode.EXISTING_SESSION, command = "my session!")),
+        )
         assertEquals("baize", sshTmuxSessionName("  !!!  "))
     }
 
@@ -322,8 +326,8 @@ class SshHostTest {
             startupCommand = "./run.sh",
             workingDirectory = "/srv",
         )
-        assertEquals("cd -- '/srv'\n./run.sh\n", sshStartupInput(host))
-        // 自动重连只 cd，不重复执行启动命令。
+        // 托管启动经 exec 幂等确保，shell 输入两种情况都只有 cd。
+        assertEquals("cd -- '/srv'\n", sshStartupInput(host))
         assertEquals(
             "cd -- '/srv'\n",
             sshStartupInput(host, includeStartupCommand = false),

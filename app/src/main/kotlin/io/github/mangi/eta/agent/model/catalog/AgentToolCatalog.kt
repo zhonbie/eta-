@@ -56,6 +56,8 @@ internal object AgentToolCatalog {
             }
             // 空间：本地 HTML 小应用，权限档位在目录过滤与执行入口统一拦截。
             SpaceToolCatalog.appendTo(tools)
+            // SSH 远程主机：ssh_hosts 只读列主机、ssh_exec 远程执行（仅完全访问档）。
+            AgentSshToolCatalog.appendTo(tools)
             if (terminalTools) {
                 AgentFileVisionToolCatalog.appendTo(tools)
                 AgentTerminalToolCatalog.appendTo(tools)

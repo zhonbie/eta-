@@ -614,6 +614,10 @@ internal object Prefs {
                 "replace_text", "clear_text", "paste_text", "press_key",
                 // 安装外部技能代码
                 "skills_install_from_github",
+                // SSH 远程执行与主机清单：改的是远程服务器，超出本机工作区，
+                // 与 GitHub 写工具同理仅完全访问档可用（ssh_hosts 只读也一并受限，
+                // 避免工作区档泄露主机清单、且与 exec 保持一致的开关语义）。
+                "ssh_exec", "ssh_hosts",
             ),
         )
     }

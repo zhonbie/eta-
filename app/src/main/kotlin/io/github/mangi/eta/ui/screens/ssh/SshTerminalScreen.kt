@@ -307,5 +307,7 @@ internal fun SshConnectError.messageRes(): Int = when (this) {
     SshConnectError.PRIVATE_KEY_INVALID -> R.string.ssh_error_private_key_parse
     SshConnectError.NETWORK_UNREACHABLE -> R.string.ssh_error_unreachable
     SshConnectError.CONNECTION_CLOSED -> R.string.ssh_error_closed
+    SshConnectError.HOST_KEY_UNTRUSTED -> R.string.ssh_error_host_key_untrusted
+    SshConnectError.MODE_SETUP_FAILED -> R.string.ssh_error_mode_setup_failed
     SshConnectError.GENERIC -> R.string.ssh_error_generic
 }
