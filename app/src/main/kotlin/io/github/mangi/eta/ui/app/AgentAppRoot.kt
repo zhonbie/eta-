@@ -900,7 +900,11 @@ fun AgentAppRoot(
             )
         }
         secondaryEntry<AppRoute.Hive>(swipeDismiss, showTopBarBackButton) {
-            HiveScreen(onBack = onPop, onManageHosts = { onPush(AppRoute.SshHosts) })
+            HiveScreen(
+                onBack = onPop,
+                onManageHosts = { onPush(AppRoute.SshHosts) },
+                onOpenDevices = { onPush(AppRoute.Devices()) },
+            )
         }
         secondaryEntry<AppRoute.About>(swipeDismiss, showTopBarBackButton) {
             AboutScreen(onBack = onPop)
