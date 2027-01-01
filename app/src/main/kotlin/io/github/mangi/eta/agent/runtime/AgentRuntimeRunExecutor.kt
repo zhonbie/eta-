@@ -74,6 +74,7 @@ import io.github.mangi.eta.data.repository.AgentMemoryRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
 import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -158,16 +159,22 @@ internal class AgentRuntimeRunExecutor(
                 baseClient = AgentHttpClient.client,
                 sharedCache = PublicGitHubSkillSource.processCache,
             )
-            val skillContext = runCatching {
-                SkillContext(
-                    installedSkills = skillIndexService.listInstalledSkills()
-                        .filter { SkillCompatibilityChecker.evaluate(it).available },
-                )
-            }.getOrElse { error ->
-                AndroidAgentLogger.warn("Agent skill index load skipped: type=${error.safeLogType()}")
-                SkillContext.EMPTY
+            // 发送前准备并行化：技能索引扫描、记忆开关、MCP 快照互不依赖，
+            // 先全部启动再按原顺序取结果，注入内容与错误处理保持不变。
+            val skillContextFuture = CompletableFuture.supplyAsync {
+                runCatching {
+                    SkillContext(
+                        installedSkills = skillIndexService.listInstalledSkills()
+                            .filter { SkillCompatibilityChecker.evaluate(it).available },
+                    )
+                }.getOrElse { error ->
+                    AndroidAgentLogger.warn("Agent skill index load skipped: type=${error.safeLogType()}")
+                    SkillContext.EMPTY
+                }
             }
-            val memoryEnabled = runBlocking { AgentMemoryRepository.isEnabled() }
+            val memoryEnabledFuture = CompletableFuture.supplyAsync {
+                runBlocking { AgentMemoryRepository.isEnabled() }
+            }
             val uiPayload = request.handoff
                 ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
                 ?.let { AgentUiHandoffPayload.from(it.payload) }
@@ -178,6 +185,22 @@ internal class AgentRuntimeRunExecutor(
             val conversationId = uiPayload?.conversationId
                 ?.takeIf { it.isNotBlank() }
             memoryConversationId = conversationId
+            val isMindPulseRunEarly = request.handoff?.source == AgentRuntimeWire.ETA_MIND_PULSE_HANDOFF_SOURCE
+            val mcpSnapshotFuture = if (isMindPulseRunEarly || scheduledRunContext?.capabilities?.mcpTools == false) {
+                CompletableFuture.completedFuture(McpRunSnapshot.EMPTY)
+            } else {
+                CompletableFuture.supplyAsync {
+                    runBlocking {
+                        runCatching { McpRunSnapshot.load() }.getOrElse { throwable ->
+                            AndroidAgentLogger.warnThrottled("agent_mcp_snapshot_failed") {
+                                "MCP tool snapshot unavailable: type=${throwable.safeLogType()}"
+                            }
+                            McpRunSnapshot.EMPTY
+                        }
+                    }
+                }
+            }
+            val memoryEnabled = memoryEnabledFuture.join()
             val roleplayContext = conversationId?.let { id ->
                 runBlocking { RoleplayRunContext.resolve(appContext, id, contextWindow, memoryEnabled) }
             }
@@ -208,21 +231,23 @@ internal class AgentRuntimeRunExecutor(
                     runBlocking { AgentMemoryRepository.isEnabled() }
                 }
             }
-            val memoryContext = if (memoryEnabled) {
-                runCatching {
-                    ConversationMemoryPins.contextFor(
-                        conversationId = conversationId,
-                        snapshot = AgentMemoryRepository.snapshot(),
-                        contextWindow = request.config.contextWindow,
-                    )
-                }.getOrElse { throwable ->
-                    AndroidAgentLogger.warnThrottled("agent_memory_context_failed") {
-                        "Agent memory context unavailable: type=${throwable.safeLogType()}"
+            val memoryContextFuture = CompletableFuture.supplyAsync {
+                if (memoryEnabled) {
+                    runCatching {
+                        ConversationMemoryPins.contextFor(
+                            conversationId = conversationId,
+                            snapshot = AgentMemoryRepository.snapshot(),
+                            contextWindow = request.config.contextWindow,
+                        )
+                    }.getOrElse { throwable ->
+                        AndroidAgentLogger.warnThrottled("agent_memory_context_failed") {
+                            "Agent memory context unavailable: type=${throwable.safeLogType()}"
+                        }
+                        AgentMemoryContextBuilder.empty(request.config.contextWindow)
                     }
-                    AgentMemoryContextBuilder.empty(request.config.contextWindow)
+                } else {
+                    AgentMemoryContext.DISABLED
                 }
-            } else {
-                AgentMemoryContext.DISABLED
             }
             if (request.config.terminalTools || request.config.deviceDirectTools) {
                 // 启动探测由 App 拥有；模型首轮等待其结果，并在历史曾授权但临时未就绪时自动复检。
@@ -235,18 +260,9 @@ internal class AgentRuntimeRunExecutor(
                 pulseGate = MindPulseSandboxRegistry.get(request.runId)?.gate
                     ?: ProactiveActionGate(initiallyTainted = true)
             }
-            val mcpSnapshot = if (isMindPulseRun || scheduledRunContext?.capabilities?.mcpTools == false) {
-                McpRunSnapshot.EMPTY
-            } else {
-                runBlocking {
-                    runCatching { McpRunSnapshot.load() }.getOrElse { throwable ->
-                        AndroidAgentLogger.warnThrottled("agent_mcp_snapshot_failed") {
-                            "MCP tool snapshot unavailable: type=${throwable.safeLogType()}"
-                        }
-                        McpRunSnapshot.EMPTY
-                    }
-                }
-            }
+            val skillContext = skillContextFuture.join()
+            val memoryContext = memoryContextFuture.join()
+            val mcpSnapshot = mcpSnapshotFuture.join()
             val mcpTools = JSONArray().also(mcpSnapshot::appendModelTools)
             val browserKey = AgentConversationIdentity.fromHandoff(request.handoff, request.runId)
             val targetBrowserSession = if (isMindPulseRun) {

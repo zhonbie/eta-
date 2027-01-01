@@ -159,7 +159,8 @@ internal fun SpaceDetailScreen(
     val html = remember(spaceId, meta?.currentVersion) { store.currentHtml(spaceId) }
 
     ScaffoldPage(title = meta?.title ?: "空间", onBack = onBack) {
-        if (meta == null || html == null) {
+        val currentMeta = meta
+        if (currentMeta == null || html == null) {
             item(key = "space_missing") {
                 Text(
                     text = "这个空间不存在或已被删除。",
@@ -175,7 +176,7 @@ internal fun SpaceDetailScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                key(spaceId, meta!!.currentVersion) {
+                key(spaceId, currentMeta.currentVersion) {
                     AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -235,10 +236,10 @@ internal fun SpaceDetailScreen(
                 Column(modifier = Modifier.padding(vertical = 6.dp)) {
                     store.versions(spaceId).asReversed().forEach { version ->
                         BasicComponent(
-                            title = "v$version" + if (version == meta!!.currentVersion) "（当前）" else "",
-                            summary = if (version == meta!!.currentVersion) "" else "点此回滚到这个版本",
+                            title = "v$version" + if (version == currentMeta.currentVersion) "（当前）" else "",
+                            summary = if (version == currentMeta.currentVersion) "" else "点此回滚到这个版本",
                             onClick = {
-                                if (version != meta!!.currentVersion) {
+                                if (version != currentMeta.currentVersion) {
                                     meta = store.rollback(spaceId, version)
                                 }
                             },

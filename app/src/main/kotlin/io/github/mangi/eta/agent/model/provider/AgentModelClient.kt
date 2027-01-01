@@ -146,8 +146,20 @@ internal object AgentModelClient {
     ): ModelResponse.Text {
         config.validate()
         val initialCapabilities = capabilitiesProvider()
+        // 工具目录缓存：capabilities 与相关偏好未变时直接返回上一份目录，
+        // 不每轮重建 JSONArray；任一变化都会使缓存失效，新增工具发现逻辑不变。
+        var cachedToolsKey: List<Any?>? = null
+        var cachedTools: List<AgentToolDefinition>? = null
         fun toolsFor(capabilities: AgentToolCapabilities): List<AgentToolDefinition> {
             if (rewriteReply) return emptyList()
+            val githubConnectorTools =
+                Prefs.isEnabled(Prefs.Keys.AGENT_GITHUB_CONNECTOR_ENABLED)
+            val disabledTools = Prefs.effectiveDisabledTools()
+            val permissionMode = Prefs.chatPermissionMode()
+            val cacheKey = listOf(capabilities, githubConnectorTools, disabledTools, permissionMode)
+            cachedTools?.let { cached ->
+                if (cachedToolsKey == cacheKey) return cached
+            }
             val tools = AgentToolCatalog.build(
                 terminalTools = config.terminalTools,
                 browserTools = config.browserTools,
@@ -161,20 +173,22 @@ internal object AgentModelClient {
                 capabilities = capabilities,
                 localWebSearch = !config.usesHostedWebSearch,
                 // GitHub 连接器：仅用户在「连接器与插件」启用后才宣告只读工具。
-                githubConnectorTools =
-                    Prefs.isEnabled(Prefs.Keys.AGENT_GITHUB_CONNECTOR_ENABLED),
+                githubConnectorTools = githubConnectorTools,
                 // 权限档位叠加在逐项工具开关之上：只查看时目录为空，
                 // 工作区内修改时剔除设备/系统动作类工具（见 Prefs.WORKSPACE_BLOCKED_TOOL_NAMES）。
-                disabledTools = Prefs.effectiveDisabledTools(),
+                disabledTools = disabledTools,
             )
             // 只查看时连同 MCP/子代理/定时任务等附加工具一并扣下，避免绕过目录过滤。
-            if (Prefs.chatPermissionMode() != ChatPermissionMode.READ_ONLY) {
+            if (permissionMode != ChatPermissionMode.READ_ONLY) {
                 for (index in 0 until additionalTools.length()) {
                     tools.put(additionalTools.opt(index))
                 }
             }
             val filtered = toolFilter?.invoke(tools) ?: tools
-            return AgentToolDefinition.fromJsonArray(filtered)
+            return AgentToolDefinition.fromJsonArray(filtered).also { built ->
+                cachedToolsKey = cacheKey
+                cachedTools = built
+            }
         }
         val tools = toolsFor(initialCapabilities)
         val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }

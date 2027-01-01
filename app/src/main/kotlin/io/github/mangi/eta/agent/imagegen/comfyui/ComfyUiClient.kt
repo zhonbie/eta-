@@ -13,6 +13,8 @@ import java.net.URLEncoder
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -179,7 +181,15 @@ internal object ComfyUiClient {
             if (System.nanoTime() - startedAt >= TimeUnit.MILLISECONDS.toNanos(MAX_WAIT_MS)) {
                 throw ImageGenException("COMFYUI_TIMEOUT", "等待 ComfyUI 生成超时（10 分钟），任务可能还在服务器队列里，请稍后到 ComfyUI 查看")
             }
-            Thread.sleep(POLL_INTERVAL_MS)
+            // 分片等待并在每片后复查取消：取消响应从最长 2 秒缩到约 200 毫秒。
+            // 调用方是阻塞式工具执行，故用 runBlocking + delay 而非改整条调用链为挂起。
+            var waitedMs = 0L
+            while (waitedMs < POLL_INTERVAL_MS) {
+                runController?.throwIfCancelled()
+                val sliceMs = minOf(200L, POLL_INTERVAL_MS - waitedMs)
+                runBlocking { delay(sliceMs) }
+                waitedMs += sliceMs
+            }
         }
     }
 

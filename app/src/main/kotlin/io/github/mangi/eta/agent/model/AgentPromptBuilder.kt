@@ -15,6 +15,22 @@ import org.json.JSONObject
 
 /** 组装每次 run 的系统约束、历史与当前用户输入。 */
 internal object AgentPromptBuilder {
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    // 技能描述规范化缓存：键为原始描述，值与逐次计算完全一致，避免每轮重复规范化。
+    private val skillDescriptionCache = LinkedHashMap<String, String>()
+
+    private fun normalizedSkillDescription(raw: String): String =
+        synchronized(skillDescriptionCache) {
+            skillDescriptionCache.getOrPut(raw) {
+                raw.replace(WHITESPACE_REGEX, " ")
+                    .trim()
+                    .let { if (it.length <= 120) it else it.take(120) + "..." }
+                    .ifBlank { "无描述" }
+            }.also {
+                if (skillDescriptionCache.size > 512) skillDescriptionCache.clear()
+            }
+        }
+
     private val GUI_TOOL_NAMES = setOf(
         "observe_screen",
         "launch_app",
@@ -488,11 +504,7 @@ internal object AgentPromptBuilder {
                 }.joinToString(",")
                 // 描述截到 120 字足够判断是否匹配；path 与 capabilities 在无附属资源时
                 // 不注入（skills_read 按 id 即可读取），技能多时每轮省下可观的索引体积。
-                val description = skill.description
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .let { if (it.length <= 120) it else it.take(120) + "..." }
-                    .ifBlank { "无描述" }
+                val description = normalizedSkillDescription(skill.description)
                 appendLine(
                     buildString {
                         append("- id=").append(skill.id)
