@@ -81,9 +81,8 @@ internal object SshConnectionManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // 每台主机多个终端页签：每个页签一条独立 SSH shell 会话（上限 6），
     // 页签之间互不影响，关一个不断其余；活动页签下标单独记录。
-    private val controllers = mutableMapOf<String, MutableList<SshTerminalController>>()
-    private val activeTabIndex = mutableMapOf<String, Int>()
-    private var nextTabId = 1
+    // 页签簿记抽到 SshControllerRegistry（候选4）；锁仍用 synchronized(registry)。
+    private val registry = SshControllerRegistry<SshTerminalController>(SSH_MAX_TABS_PER_HOST)
     // 手动添加的端口转发各自持有一条专用 SSH 会话，停止转发即断开该会话。
     private val forwardSessions = mutableMapOf<String, Pair<SshSession, SshForward>>()
     private val _forwards = MutableStateFlow<List<Pair<String, SshForward>>>(emptyList())
@@ -184,27 +183,20 @@ internal object SshConnectionManager {
     fun controllerFor(context: Context, hostId: String): SshTerminalController {
         initialize(context)
         val app = appContext ?: context.applicationContext
-        return synchronized(controllers) {
-            val tabs = controllers.getOrPut(hostId) { mutableListOf() }
-            if (tabs.isEmpty()) {
-                tabs += SshTerminalController(app, hostId, nextTabId++)
-            }
-            tabs[activeTabIndex[hostId]?.coerceIn(0, tabs.lastIndex) ?: 0]
+        return synchronized(registry) {
+            registry.activeOrCreate(hostId) { tabId -> SshTerminalController(app, hostId, tabId) }
         }
     }
 
     /** 某台主机的全部页签（快照）；配合 [tabsVersion] 刷新界面。 */
     fun tabsFor(hostId: String): List<SshTerminalController> =
-        synchronized(controllers) { controllers[hostId]?.toList().orEmpty() }
+        synchronized(registry) { registry.tabsFor(hostId) }
 
     fun activeTab(hostId: String): Int =
-        synchronized(controllers) {
-            val size = controllers[hostId]?.size ?: 0
-            if (size == 0) 0 else (activeTabIndex[hostId] ?: 0).coerceIn(0, size - 1)
-        }
+        synchronized(registry) { registry.activeIndex(hostId) }
 
     fun selectTab(hostId: String, index: Int) {
-        synchronized(controllers) { activeTabIndex[hostId] = index }
+        synchronized(registry) { registry.selectTab(hostId, index) }
         _tabsVersion.update { it + 1 }
     }
 
@@ -212,16 +204,8 @@ internal object SshConnectionManager {
     fun createTab(context: Context, hostId: String): SshTerminalController? {
         initialize(context)
         val app = appContext ?: context.applicationContext
-        val created = synchronized(controllers) {
-            val tabs = controllers.getOrPut(hostId) { mutableListOf() }
-            if (tabs.size >= SSH_MAX_TABS_PER_HOST) {
-                null
-            } else {
-                SshTerminalController(app, hostId, nextTabId++).also {
-                    tabs += it
-                    activeTabIndex[hostId] = tabs.lastIndex
-                }
-            }
+        val created = synchronized(registry) {
+            registry.createTab(hostId) { tabId -> SshTerminalController(app, hostId, tabId) }
         }
         if (created != null) {
             _tabsVersion.update { it + 1 }
@@ -232,18 +216,7 @@ internal object SshConnectionManager {
 
     /** 关闭页签（断开其会话）；只剩一个时关闭等于断开该页签但保留页签位。 */
     fun closeTab(hostId: String, index: Int) {
-        val removed = synchronized(controllers) {
-            val tabs = controllers[hostId] ?: return
-            if (index !in tabs.indices) return
-            val controller = tabs.removeAt(index)
-            val active = activeTabIndex[hostId] ?: 0
-            activeTabIndex[hostId] = when {
-                tabs.isEmpty() -> 0
-                index < active -> active - 1
-                else -> active.coerceAtMost(tabs.lastIndex)
-            }
-            controller
-        }
+        val removed = synchronized(registry) { registry.removeTab(hostId, index) } ?: return
         removed.close()
         _tabsVersion.update { it + 1 }
     }
@@ -259,8 +232,8 @@ internal object SshConnectionManager {
     }
 
     fun disconnect(hostId: String) {
-        synchronized(controllers) { controllers[hostId]?.toList() }
-            ?.forEach { it.disconnect() }
+        synchronized(registry) { registry.tabsFor(hostId) }
+            .forEach { it.disconnect() }
     }
 
     fun reconnect(hostId: String) {
@@ -273,10 +246,8 @@ internal object SshConnectionManager {
 
     /** 主机被删除后清理其会话与选择，避免指向不存在的主机。 */
     fun onHostDeleted(hostId: String) {
-        synchronized(controllers) {
-            activeTabIndex.remove(hostId)
-            controllers.remove(hostId)
-        }?.forEach { it.close() }
+        synchronized(registry) { registry.removeHost(hostId) }
+            .forEach { it.close() }
         synchronized(forwardSessions) {
             forwardSessions.keys.filter { it.startsWith("$hostId:") }.toList()
         }.forEach { key -> removeForward(key) }
@@ -294,7 +265,12 @@ internal object SshConnectionManager {
     }
 
     internal fun updateState(hostId: String, state: SshHostConnectionState) {
-        _states.update { it + (hostId to state) }
+        // 状态落点经状态机迁移表（候选4），其余字段原样保留。
+        _states.update { states ->
+            val current = states[hostId]?.status ?: SshConnectionStatus.DISCONNECTED
+            val next = sshConnectionTransition(current, sshConnectionEventFor(state.status))
+            states + (hostId to state.copy(status = next))
+        }
     }
 
     internal fun markUsed(hostId: String) {
