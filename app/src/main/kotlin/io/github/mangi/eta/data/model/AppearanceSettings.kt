@@ -121,7 +121,9 @@ val DEFAULT_SIMPLE_MODE_HIDDEN_MODULES: Set<SimpleModeModule> = setOf(
 enum class AppearanceLauncherIconStyle(val persistedValue: String) {
     CHARACTER("character"),
     NANAN("nanan"),
-    NANAN_DARK("nanan_dark");
+    NANAN_DARK("nanan_dark"),
+    // 「白泽」两字透明底（无背景），深浅桌面靠白字面+深描边可读。
+    BAIZE_TEXT("baize_text");
 
     companion object {
         fun fromPersistedValue(value: String?): AppearanceLauncherIconStyle =

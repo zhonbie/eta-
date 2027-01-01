@@ -93,7 +93,7 @@
             android:launchMode="singleTask"
             android:theme="@style/Theme.Eta"
             android:windowSoftInputMode="adjustResize">
-            <!-- 桌面入口由下面三个 activity-alias 提供（人物图/难安/难安深色可切换），
+            <!-- 桌面入口由下面四个 activity-alias 提供（人物图/难安/难安深色/白泽文字可切换），
                  MainActivity 本身不再挂 LAUNCHER；SEND 等显式/分享入口保持不变。 -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -142,6 +142,20 @@
             android:icon="@mipmap/ic_launcher_nanan_dark"
             android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_nanan_dark_round"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".ui.LauncherBaizeText"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_baize_text"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_baize_text_round"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

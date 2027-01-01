@@ -8,17 +8,18 @@ import io.github.mangi.eta.data.model.AppearanceLauncherIconStyle
 
 private const val TAG = "LauncherIconStyle"
 
-// 与 AndroidManifest 里三个 activity-alias 的 android:name 展开后一致
+// 与 AndroidManifest 里四个 activity-alias 的 android:name 展开后一致
 //（manifest 相对名 .ui.LauncherXxx 按 namespace io.github.mangi.eta 展开，
 // 与 applicationId com.nanan.eta 无关，包名不变）。
 private fun AppearanceLauncherIconStyle.aliasClassName(): String = when (this) {
     AppearanceLauncherIconStyle.CHARACTER -> "io.github.mangi.eta.ui.LauncherCharacter"
     AppearanceLauncherIconStyle.NANAN -> "io.github.mangi.eta.ui.LauncherNanan"
     AppearanceLauncherIconStyle.NANAN_DARK -> "io.github.mangi.eta.ui.LauncherNananDark"
+    AppearanceLauncherIconStyle.BAIZE_TEXT -> "io.github.mangi.eta.ui.LauncherBaizeText"
 }
 
 /**
- * 切换桌面图标样式：先启用目标 alias、再禁用其余两个，避免中间态没有桌面入口；
+ * 切换桌面图标样式：先启用目标 alias、再禁用其余的，避免中间态没有桌面入口；
  * DONT_KILL_APP 保证当前进程不被杀。切换后桌面图标可能短暂消失或位置变化，
  * 属启动器刷新行为，界面文案已提示用户。
  */

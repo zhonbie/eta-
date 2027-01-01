@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 白色字面 + 深色描边 + 淡金外缘，深浅桌面都可读；内缩避免被启动器遮罩裁掉笔画。 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_baize_text_image"
+    android:inset="12%" />
