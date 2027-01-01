@@ -674,6 +674,13 @@ private fun SettingsPageContent(
                 )
                 }
                 ArrowPreference(
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Computer, Color(0xFF16A15A)) },
+                    title = stringResource(R.string.ssh_settings_entry),
+                    summary = stringResource(R.string.ssh_settings_summary),
+                    onClick = { onNavigate(AppRoute.SshHosts) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.SshHosts),
+                )
+                ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Pen) },
                     title = "原词",
                     summary = "设置原词、天使提示词和聊天触发词",
@@ -1051,6 +1058,10 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.Spaces,
     is AppRoute.SpaceDetail,
     -> AppRoute.Spaces
+
+    AppRoute.SshHosts,
+    is AppRoute.SshTerminal,
+    -> AppRoute.SshHosts
 
     AppRoute.CustomExecutionPrompt -> AppRoute.CustomExecutionPrompt
     is AppRoute.CustomExecutionPromptEditor -> null

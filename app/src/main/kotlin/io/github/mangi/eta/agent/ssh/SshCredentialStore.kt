@@ -1,0 +1,253 @@
+package io.github.mangi.eta.agent.ssh
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import java.io.File
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** SSH 主机存储失败。信息固定脱敏，不携带主机、用户名或凭据内容。 */
+internal class SshStoreException(message: String) : Exception(message)
+
+/**
+ * SSH 主机与凭据的本机加密存储。
+ *
+ * 复用 ProviderCredentialStorage 的模式：Android Keystore 里的 AES-256 密钥 +
+ * AES-GCM 加密整份 JSON，落在 noBackupFilesDir（不进云备份），AtomicFile 原子写入。
+ * 主机元数据与凭据在同一份密文里，磁盘上不留明文主机清单；凭据绝不写日志。
+ */
+internal class SshHostStore(context: Context) {
+    private val directory = File(context.applicationContext.noBackupFilesDir, "ssh")
+    private val file = AtomicFile(File(directory, "hosts.bin"))
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Synchronized
+    fun list(): List<SshHost> = readRecords().map { it.toHost() }
+        .sortedWith(compareByDescending<SshHost> { it.updatedAt }.thenBy { it.name.lowercase() })
+
+    @Synchronized
+    fun get(id: String): Pair<SshHost, SshCredential>? =
+        readRecords().firstOrNull { it.id == id }?.let { it.toHost() to it.toCredential() }
+
+    /**
+     * 新增或更新主机。[id] 为 null 时新建并返回新 id。
+     * [credential] 为 null 表示保留已存凭据（编辑时密码/私钥留空）；新建时必须提供凭据。
+     * 编辑主机时保留已确认的主机指纹；地址或端口变化则清掉指纹，重新走 TOFU 确认，
+     * 避免把旧服务器的信任带到新目标上。
+     */
+    @Synchronized
+    fun upsert(
+        id: String?,
+        name: String,
+        host: String,
+        port: Int,
+        username: String,
+        authType: SshAuthType,
+        credential: SshCredential?,
+    ): String {
+        val records = readRecords().toMutableList()
+        val existing = id?.let { target -> records.firstOrNull { it.id == target } }
+        val now = System.currentTimeMillis()
+        val record = if (existing == null) {
+            val required = credential?.takeIf { !it.isEmpty }
+                ?: throw SshStoreException("credential_required")
+            SshHostRecord(
+                id = UUID.randomUUID().toString(),
+                name = name.trim(),
+                host = host.trim(),
+                port = port,
+                username = username.trim(),
+                authType = authType.name,
+                password = required.password,
+                privateKey = required.privateKey,
+                passphrase = required.passphrase,
+                updatedAt = now,
+            )
+        } else {
+            val targetChanged = existing.host != host.trim() || existing.port != port
+            existing.copy(
+                name = name.trim(),
+                host = host.trim(),
+                port = port,
+                username = username.trim(),
+                authType = authType.name,
+                password = credential?.password ?: existing.password,
+                privateKey = credential?.privateKey ?: existing.privateKey,
+                passphrase = credential?.passphrase ?: existing.passphrase,
+                knownHostKeyType = if (targetChanged) null else existing.knownHostKeyType,
+                knownHostFingerprint = if (targetChanged) null else existing.knownHostFingerprint,
+                updatedAt = now,
+            )
+        }
+        records.removeAll { it.id == record.id }
+        records += record
+        writeRecords(records)
+        return record.id
+    }
+
+    @Synchronized
+    fun delete(id: String) {
+        val records = readRecords().filterNot { it.id == id }
+        writeRecords(records)
+    }
+
+    /** TOFU 确认通过后保存主机指纹；之后连接指纹不一致将强警告。 */
+    @Synchronized
+    fun updateKnownHostKey(id: String, keyType: String?, fingerprint: String) {
+        val records = readRecords().map { record ->
+            if (record.id == id) {
+                record.copy(knownHostKeyType = keyType, knownHostFingerprint = fingerprint)
+            } else {
+                record
+            }
+        }
+        writeRecords(records)
+    }
+
+    /** 清除已保存指纹，下次连接重新走首次确认。 */
+    @Synchronized
+    fun clearKnownHostKey(id: String) {
+        val records = readRecords().map { record ->
+            if (record.id == id) {
+                record.copy(knownHostKeyType = null, knownHostFingerprint = null)
+            } else {
+                record
+            }
+        }
+        writeRecords(records)
+    }
+
+    private fun readRecords(): List<SshHostRecord> {
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return emptyList()
+        return storageOperation {
+            val payload = readBounded(MAX_BYTES)
+            check(payload.size in (IV_SIZE + 1)..MAX_BYTES)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, payload, 0, IV_SIZE))
+            cipher.updateAAD(AAD)
+            val plaintext = cipher.doFinal(payload, IV_SIZE, payload.size - IV_SIZE)
+            try {
+                json.decodeFromString<List<SshHostRecord>>(plaintext.toString(Charsets.UTF_8))
+            } finally {
+                plaintext.fill(0)
+            }
+        }
+    }
+
+    private fun writeRecords(records: List<SshHostRecord>) = storageOperation {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
+        cipher.updateAAD(AAD)
+        val plaintext = json.encodeToString(records).toByteArray(Charsets.UTF_8)
+        try {
+            val payload = cipher.iv + cipher.doFinal(plaintext)
+            check(payload.size <= MAX_BYTES)
+            check(directory.isDirectory || directory.mkdirs())
+            val stream = file.startWrite()
+            try {
+                stream.write(payload)
+                file.finishWrite(stream)
+            } catch (failure: Exception) {
+                file.failWrite(stream)
+                throw failure
+            }
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    private fun readBounded(maxBytes: Int): ByteArray = file.openRead().use { input ->
+        val buffer = ByteArray(maxBytes + 1)
+        var size = 0
+        while (size < buffer.size) {
+            val count = input.read(buffer, size, buffer.size - size)
+            if (count < 0) break
+            size += count
+        }
+        check(size <= maxBytes)
+        buffer.copyOf(size)
+    }
+
+    private fun key(create: Boolean): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        if (!create) throw SshStoreException("credential_key_unavailable")
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .setRandomizedEncryptionRequired(true)
+                    .build(),
+            )
+            generateKey()
+        }
+    }
+
+    private inline fun <T> storageOperation(block: () -> T): T = try {
+        block()
+    } catch (error: SshStoreException) {
+        throw error
+    } catch (_: Exception) {
+        // 底层异常信息可能带路径或内容细节，对外只给固定脱敏错误。
+        throw SshStoreException("credential_storage_failed")
+    }
+
+    private companion object {
+        const val KEY_ALIAS = "eta_ssh_hosts_v1"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val IV_SIZE = 12
+        const val MAX_BYTES = 1_048_576
+        val AAD = "ssh-hosts-v1".toByteArray(Charsets.UTF_8)
+    }
+}
+
+@Serializable
+private data class SshHostRecord(
+    val id: String,
+    val name: String,
+    val host: String,
+    val port: Int,
+    val username: String,
+    val authType: String,
+    val password: String? = null,
+    val privateKey: String? = null,
+    val passphrase: String? = null,
+    val knownHostKeyType: String? = null,
+    val knownHostFingerprint: String? = null,
+    val updatedAt: Long = 0L,
+) {
+    fun toHost(): SshHost = SshHost(
+        id = id,
+        name = name,
+        host = host,
+        port = port,
+        username = username,
+        authType = runCatching { SshAuthType.valueOf(authType) }.getOrDefault(SshAuthType.PASSWORD),
+        knownHostKeyType = knownHostKeyType,
+        knownHostFingerprint = knownHostFingerprint,
+        updatedAt = updatedAt,
+    )
+
+    fun toCredential(): SshCredential = SshCredential(
+        password = password,
+        privateKey = privateKey,
+        passphrase = passphrase,
+    )
+
+    // 防止误打日志时把凭据带出来。
+    override fun toString(): String = "SshHostRecord(id=$id, redacted)"
+}

@@ -82,6 +82,8 @@ import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
 import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
+import io.github.mangi.eta.ui.screens.ssh.SshHostsScreen
+import io.github.mangi.eta.ui.screens.ssh.SshTerminalScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTasksScreen
@@ -875,6 +877,12 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.SpaceDetail>(swipeDismiss, showTopBarBackButton) { route ->
             SpaceDetailScreen(spaceId = route.spaceId, onBack = onPop)
+        }
+        secondaryEntry<AppRoute.SshHosts>(swipeDismiss, showTopBarBackButton) {
+            SshHostsScreen(onBack = onPop, onOpenTerminal = { onPush(AppRoute.SshTerminal(it)) })
+        }
+        secondaryEntry<AppRoute.SshTerminal>(swipeDismiss, showTopBarBackButton) { route ->
+            SshTerminalScreen(hostId = route.hostId, onBack = onPop)
         }
         secondaryEntry<AppRoute.CustomExecutionPrompt>(swipeDismiss, showTopBarBackButton) {
             CustomExecutionPromptScreen(onBack = onPop, onEdit = { onPush(AppRoute.CustomExecutionPromptEditor(it)) })
@@ -2167,6 +2175,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.CustomExecutionPrompt,
     is AppRoute.CustomExecutionPromptEditor,
     AppRoute.Terminal,
+    is AppRoute.SshTerminal,
     AppRoute.Workspace,
     AppRoute.Settings,
     -> false
@@ -2182,6 +2191,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Subagents,
     AppRoute.Spaces,
     is AppRoute.SpaceDetail,
+    AppRoute.SshHosts,
     AppRoute.ConversationTitleSettings,
     AppRoute.TokenUsage,
     AppRoute.BalanceOverlaySettings,

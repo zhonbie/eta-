@@ -52,6 +52,12 @@ sealed interface AppRoute : NavKey {
     data class SpaceDetail(val spaceId: String) : AppRoute
 
     @Serializable
+    data object SshHosts : AppRoute
+
+    @Serializable
+    data class SshTerminal(val hostId: String) : AppRoute
+
+    @Serializable
     data object CustomExecutionPrompt : AppRoute
 
     @Serializable

@@ -69,6 +69,8 @@ class AppRouteSerializationTest {
             AppRoute.ModelProviderNew(NewProviderType.CodexResponses),
             AppRoute.ModelEditor("provider"),
             AppRoute.ModelEditor("provider", "model-1"),
+            AppRoute.SshHosts,
+            AppRoute.SshTerminal("host-1"),
         )
         val json = Json { ignoreUnknownKeys = true }
 

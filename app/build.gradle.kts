@@ -190,6 +190,8 @@ androidComponents {
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.jsoup)
+    // SSH 远程终端（mwiede/jsch，BSD）：纯 Java SSH2 客户端
+    implementation(libs.jsch)
     implementation(libs.commons.compress)
     implementation(libs.xz)
     compileOnly(libs.libxposed.api)

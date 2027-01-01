@@ -606,6 +606,8 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
     AppRoute.Spaces -> "空间"
     is AppRoute.SpaceDetail -> "空间"
+    AppRoute.SshHosts -> stringResource(R.string.ssh_hosts_title)
+    is AppRoute.SshTerminal -> stringResource(R.string.ssh_terminal_title)
     is AppRoute.CustomExecutionPrompt -> "自定义提示词"
     is AppRoute.CustomExecutionPromptEditor -> when (route.id) {
         "legacy" -> "自定义执行提示词"
