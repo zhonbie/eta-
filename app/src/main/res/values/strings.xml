@@ -1286,13 +1286,13 @@
   <string name="data_backup_title">Data backup</string>
   <string name="data_backup_actions">Backup</string>
   <string name="data_backup_warning_title">Keep the backup file safe</string>
-  <string name="data_backup_warning_summary">Includes chats, providers, and memories, along with API keys. Keep it safe.</string>
+  <string name="data_backup_warning_summary">Includes chats, providers, memories, and API keys. Remote hosts are included as plain-text metadata only (address, username, etc.) — no passwords, private keys, or trusted host fingerprints. Keep it safe.</string>
   <string name="data_backup_export">Export data</string>
   <string name="data_backup_export_summary">Save conversations, providers, and MEMORY.md to a JSON file</string>
   <string name="data_backup_import">Import data</string>
   <string name="data_backup_import_summary">Replace conversations, providers, and MEMORY.md from a backup file</string>
   <string name="data_backup_import_confirm_title">Import 白泽 data?</string>
-  <string name="data_backup_import_confirm_summary">Replaces current chats, providers, and memories. This cannot be undone.</string>
+  <string name="data_backup_import_confirm_summary">Replaces current chats, providers, and memories. This cannot be undone. Remote hosts are merged in (existing local hosts are kept); restored hosts need their credentials filled in and fingerprints re-confirmed before they can connect.</string>
   <string name="data_backup_working">Working…</string>
   <string name="data_backup_exported">Exported %1$d conversations and %2$d providers</string>
   <string name="data_backup_imported">Imported %1$d conversations and %2$d providers</string>

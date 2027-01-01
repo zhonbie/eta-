@@ -119,6 +119,8 @@
   <string name="backup_err_selected_model_provider_mismatch">The selected model in the backup does not match the selected provider</string>
   <string name="backup_err_invalid_conversation_state">Invalid conversation state in backup</string>
   <string name="backup_err_memory_too_large">MEMORY.md exceeds the 1 MiB limit</string>
+  <string name="backup_err_invalid_ssh_host">Backup contains duplicate or invalid remote host IDs, or a port out of range</string>
+  <string name="backup_err_import_ssh_selection_incomplete">Data was imported, but the selected remote host was not restored; please reselect it on the Remote Hosts page.</string>
 
   <!-- Data repositories and model catalogs -->
   <string name="repo_err_catalog_update_http">Catalog update failed: HTTP %1$d</string>

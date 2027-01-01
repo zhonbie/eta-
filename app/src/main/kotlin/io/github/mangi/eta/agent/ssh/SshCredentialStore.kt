@@ -146,6 +146,20 @@ internal class SshHostStore(context: Context) {
         return record.id
     }
 
+    /**
+     * 备份恢复时按原 id 合并导入主机元数据（不替换本机清单）：
+     * - id 不存在：以空凭据、无指纹落入，待用户补填凭据并重新确认指纹；
+     * - id 存在且目标（用户名@主机:端口）相同：更新元数据，保留本机凭据与已确认指纹
+     *   （导入为免凭据时清掉旧凭据，与 [upsert] 一致）；
+     * - id 存在但目标不同：跳过并计数，绝不把本机凭据/指纹套到另一台机器上。
+     */
+    @Synchronized
+    fun importHostMetadata(hosts: List<SshHost>): SshHostImportResult {
+        val (records, result) = mergeSshHostRecords(readRecords(), hosts, System.currentTimeMillis())
+        if (result.insertedCount > 0 || result.updatedCount > 0) writeRecords(records)
+        return result
+    }
+
     @Synchronized
     fun delete(id: String) {
         val records = readRecords().filterNot { it.id == id }
@@ -293,7 +307,7 @@ internal class SshHostStore(context: Context) {
 }
 
 @Serializable
-private data class SshHostRecord(
+internal data class SshHostRecord(
     val id: String,
     val name: String,
     val host: String,
@@ -321,32 +335,37 @@ private data class SshHostRecord(
     val knownHostBoundPort: Int? = null,
     val updatedAt: Long = 0L,
 ) {
-    fun toHost(): SshHost = SshHost(
-        id = id,
-        name = name,
-        host = host,
-        port = port,
-        username = username,
-        authType = runCatching { SshAuthType.valueOf(authType) }.getOrDefault(SshAuthType.PASSWORD),
-        connectionMode = runCatching { SshConnectionMode.valueOf(connectionMode) }
-            .getOrDefault(SshConnectionMode.TERMINAL_ONLY),
-        startupCommand = startupCommand,
-        workingDirectory = workingDirectory,
-        compressionEnabled = compressionEnabled,
-        autoConnect = autoConnect,
-        localForwardPort = localForwardPort,
-        remoteForwardHost = remoteForwardHost,
-        remoteForwardPort = remoteForwardPort,
-        knownHostKeyType = knownHostKeyType,
-        knownHostFingerprint = knownHostFingerprint,
-        // 旧存档的指纹是在当时目标上确认的、且改目标时已被清掉，
-        // 因此缺绑定字段时按记录当前 host:port 补齐是安全的。
-        knownHostBoundHost = knownHostBoundHost
-            ?: host.takeIf { !knownHostFingerprint.isNullOrBlank() },
-        knownHostBoundPort = knownHostBoundPort
-            ?: port.takeIf { !knownHostFingerprint.isNullOrBlank() },
-        updatedAt = updatedAt,
-    )
+    fun toHost(): SshHost {
+        val parsedAuthType = runCatching { SshAuthType.valueOf(authType) }
+            .getOrDefault(SshAuthType.PASSWORD)
+        return SshHost(
+            id = id,
+            name = name,
+            host = host,
+            port = port,
+            username = username,
+            authType = parsedAuthType,
+            connectionMode = runCatching { SshConnectionMode.valueOf(connectionMode) }
+                .getOrDefault(SshConnectionMode.TERMINAL_ONLY),
+            startupCommand = startupCommand,
+            workingDirectory = workingDirectory,
+            compressionEnabled = compressionEnabled,
+            autoConnect = autoConnect,
+            localForwardPort = localForwardPort,
+            remoteForwardHost = remoteForwardHost,
+            remoteForwardPort = remoteForwardPort,
+            knownHostKeyType = knownHostKeyType,
+            knownHostFingerprint = knownHostFingerprint,
+            // 旧存档的指纹是在当时目标上确认的、且改目标时已被清掉，
+            // 因此缺绑定字段时按记录当前 host:port 补齐是安全的。
+            knownHostBoundHost = knownHostBoundHost
+                ?: host.takeIf { !knownHostFingerprint.isNullOrBlank() },
+            knownHostBoundPort = knownHostBoundPort
+                ?: port.takeIf { !knownHostFingerprint.isNullOrBlank() },
+            updatedAt = updatedAt,
+            hasCredential = toCredential().isCompleteFor(parsedAuthType),
+        )
+    }
 
     fun toCredential(): SshCredential = SshCredential(
         password = password,
@@ -357,4 +376,87 @@ private data class SshHostRecord(
 
     // 防止误打日志时把凭据带出来。
     override fun toString(): String = "SshHostRecord(id=$id, redacted)"
+}
+
+/** 备份合并导入的结果计数；[hostIds] 为合并后本机全部主机 id（供对话归属归一化）。 */
+internal data class SshHostImportResult(
+    val insertedCount: Int,
+    val updatedCount: Int,
+    val skippedCount: Int,
+    val hostIds: Set<String>,
+)
+
+/**
+ * 主机元数据合并的纯逻辑（与加密落盘分离，便于单测）：
+ * 保留 id 合并、目标不同跳过，凭据与指纹只保留本机已有的，导入侧一律不带。
+ */
+internal fun mergeSshHostRecords(
+    existing: List<SshHostRecord>,
+    imported: List<SshHost>,
+    now: Long,
+): Pair<List<SshHostRecord>, SshHostImportResult> {
+    val records = existing.toMutableList()
+    var inserted = 0
+    var updated = 0
+    var skipped = 0
+    for (host in imported) {
+        val index = records.indexOfFirst { it.id == host.id }
+        if (index < 0) {
+            records += SshHostRecord(
+                id = host.id,
+                name = host.name.trim(),
+                host = host.host.trim(),
+                port = host.port,
+                username = host.username.trim(),
+                authType = host.authType.name,
+                connectionMode = host.connectionMode.name,
+                startupCommand = host.startupCommand.trim(),
+                workingDirectory = host.workingDirectory.trim(),
+                compressionEnabled = host.compressionEnabled,
+                autoConnect = host.autoConnect,
+                localForwardPort = host.localForwardPort,
+                remoteForwardHost = host.remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
+                remoteForwardPort = host.remoteForwardPort,
+                // 凭据与指纹绝不随备份恢复：新主机待补凭据、重新走 TOFU 确认。
+                updatedAt = host.updatedAt.takeIf { it > 0 } ?: now,
+            )
+            inserted++
+            continue
+        }
+        val current = records[index]
+        val sameTarget = current.username == host.username.trim() &&
+            sshHostTargetEquals(current.host, current.port, host.host, host.port)
+        if (!sameTarget) {
+            skipped++
+            continue
+        }
+        records[index] = current.copy(
+            name = host.name.trim(),
+            host = host.host.trim(),
+            port = host.port,
+            username = host.username.trim(),
+            authType = host.authType.name,
+            connectionMode = host.connectionMode.name,
+            startupCommand = host.startupCommand.trim(),
+            workingDirectory = host.workingDirectory.trim(),
+            compressionEnabled = host.compressionEnabled,
+            autoConnect = host.autoConnect,
+            localForwardPort = host.localForwardPort,
+            remoteForwardHost = host.remoteForwardHost.trim().ifEmpty { "127.0.0.1" },
+            remoteForwardPort = host.remoteForwardPort,
+            // 保留本机凭据与已确认指纹；改为免凭据时清掉旧秘密。
+            password = if (host.authType == SshAuthType.NONE) null else current.password,
+            privateKey = if (host.authType == SshAuthType.NONE) null else current.privateKey,
+            passphrase = if (host.authType == SshAuthType.NONE) null else current.passphrase,
+            certificate = if (host.authType == SshAuthType.NONE) null else current.certificate,
+            updatedAt = now,
+        )
+        updated++
+    }
+    return records to SshHostImportResult(
+        insertedCount = inserted,
+        updatedCount = updated,
+        skippedCount = skipped,
+        hostIds = records.mapTo(mutableSetOf()) { it.id },
+    )
 }

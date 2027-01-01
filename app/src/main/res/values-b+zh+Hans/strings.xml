@@ -1277,13 +1277,13 @@
   <string name="data_backup_title">数据备份</string>
   <string name="data_backup_actions">备份</string>
   <string name="data_backup_warning_title">请妥善保管备份文件</string>
-  <string name="data_backup_warning_summary">包含对话、模型提供商与记忆，且含 API Key，请妥善保管。</string>
+  <string name="data_backup_warning_summary">包含对话、模型提供商、记忆与 API Key；远程主机只含地址、用户名等明文信息，不含密码、私钥等凭据，也不含已确认的主机指纹。请妥善保管。</string>
   <string name="data_backup_export">导出数据</string>
   <string name="data_backup_export_summary">将对话、模型提供商和 MEMORY.md 保存为 JSON 文件</string>
   <string name="data_backup_import">导入数据</string>
   <string name="data_backup_import_summary">从备份文件替换对话、模型提供商和 MEMORY.md</string>
   <string name="data_backup_import_confirm_title">导入白泽数据？</string>
-  <string name="data_backup_import_confirm_summary">将替换现有的对话、模型提供商与记忆，此操作无法撤销。</string>
+  <string name="data_backup_import_confirm_summary">将替换现有的对话、模型提供商与记忆，此操作无法撤销。远程主机为合并导入（不删除本机已有主机）；恢复的主机需补填凭据并重新确认指纹后才能连接。</string>
   <string name="data_backup_working">处理中…</string>
   <string name="data_backup_exported">已导出 %1$d 个对话和 %2$d 个模型提供商</string>
   <string name="data_backup_imported">已导入 %1$d 个对话和 %2$d 个模型提供商</string>

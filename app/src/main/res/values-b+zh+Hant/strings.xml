@@ -1265,13 +1265,13 @@
   <string name="data_backup_title">資料備份</string>
   <string name="data_backup_actions">備份</string>
   <string name="data_backup_warning_title">請妥善保管備份檔案</string>
-  <string name="data_backup_warning_summary">包含對話、模型提供商與記憶，且含 API Key，請妥善保管。</string>
+  <string name="data_backup_warning_summary">包含對話、模型提供商、記憶與 API Key；遠端主機只含地址、使用者名稱等明文資訊，不含密碼、私鑰等憑據，也不含已確認的主機指紋。請妥善保管。</string>
   <string name="data_backup_export">匯出資料</string>
   <string name="data_backup_export_summary">將對話、模型供應商與 MEMORY.md 儲存為 JSON 檔案</string>
   <string name="data_backup_import">匯入資料</string>
   <string name="data_backup_import_summary">從備份檔案取代對話、模型供應商與 MEMORY.md</string>
   <string name="data_backup_import_confirm_title">匯入白泽資料？</string>
-  <string name="data_backup_import_confirm_summary">將取代現有的對話、模型提供商與記憶，此操作無法復原。</string>
+  <string name="data_backup_import_confirm_summary">將取代現有的對話、模型提供商與記憶，此操作無法復原。遠端主機為合併匯入（不刪除本機已有主機）；還原的主機需補填憑據並重新確認指紋後才能連線。</string>
   <string name="data_backup_working">處理中…</string>
   <string name="data_backup_exported">已匯出 %1$d 個對話與 %2$d 個模型供應商</string>
   <string name="data_backup_imported">已匯入 %1$d 個對話與 %2$d 個模型供應商</string>

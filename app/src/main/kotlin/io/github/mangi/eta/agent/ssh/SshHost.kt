@@ -68,7 +68,17 @@ internal data class SshHost(
     val knownHostBoundHost: String? = null,
     val knownHostBoundPort: Int? = null,
     val updatedAt: Long = 0L,
+    /**
+     * 本机是否已存有与 [authType] 匹配的凭据（存储层读出时按凭据完整性计算，
+     * 不落盘、不进备份）。备份恢复的新主机没有凭据，为 false，界面标「待补凭据」；
+     * 直接构造的主机（表单草稿、测试连接）默认 true。
+     */
+    val hasCredential: Boolean = true,
 ) {
+    /** 需要凭据但本机还没存（多为备份恢复后待补填）；免凭据主机恒为 false。 */
+    val credentialPending: Boolean
+        get() = authType != SshAuthType.NONE && !hasCredential
+
     /** 列表副标题用的连接目标，如 `root@example.com:22`。不含凭据。 */
     val target: String get() = "$username@$host:$port"
 
@@ -136,6 +146,14 @@ internal class SshCredential(
             passphrase.isNullOrEmpty() && certificate.isNullOrBlank()
 
     override fun toString(): String = "SshCredential(redacted)"
+}
+
+/** 凭据是否足以按 [authType] 发起认证；不足即「待补凭据」，连接前直接明确报错。 */
+internal fun SshCredential.isCompleteFor(authType: SshAuthType): Boolean = when (authType) {
+    SshAuthType.PASSWORD -> !password.isNullOrEmpty()
+    SshAuthType.PRIVATE_KEY -> !privateKey.isNullOrBlank()
+    SshAuthType.CERTIFICATE -> !privateKey.isNullOrBlank() && !certificate.isNullOrBlank()
+    SshAuthType.NONE -> true
 }
 
 /** 主机表单校验错误；界面按枚举映射本地化文案。 */

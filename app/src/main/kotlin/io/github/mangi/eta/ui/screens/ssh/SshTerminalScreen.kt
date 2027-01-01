@@ -363,5 +363,6 @@ internal fun SshConnectError.messageRes(): Int = when (this) {
     SshConnectError.CONNECTION_CLOSED -> R.string.ssh_error_closed
     SshConnectError.HOST_KEY_UNTRUSTED -> R.string.ssh_error_host_key_untrusted
     SshConnectError.MODE_SETUP_FAILED -> R.string.ssh_error_mode_setup_failed
+    SshConnectError.CREDENTIAL_PENDING -> R.string.ssh_error_credential_pending
     SshConnectError.GENERIC -> R.string.ssh_error_generic
 }

@@ -57,6 +57,8 @@ internal enum class SshConnectError {
     HOST_KEY_UNTRUSTED,
     /** 托管实例启动或已有实例隧道建立失败。 */
     MODE_SETUP_FAILED,
+    /** 本机还没存这台主机的凭据（多为备份恢复后待补填），连接前直接拒绝。 */
+    CREDENTIAL_PENDING,
     GENERIC,
 }
 
@@ -183,6 +185,7 @@ internal class SshSession(
         includeStartupCommand: Boolean = true,
     ) {
         check(session == null) { "session already started" }
+        requireCredential()
         withHostKeyConfirmation {
             try {
                 attemptConnect(
@@ -213,6 +216,7 @@ internal class SshSession(
      */
     fun testConnection(timeoutMs: Int = DEFAULT_TIMEOUT_MS): SshLatency {
         check(session == null) { "session already started" }
+        requireCredential()
         // 先单独测 TCP 建连耗时（连上立刻关），再测 SSH 握手+认证，
         // 两段都是实测，不拿总时长冒充分段数据。
         val tcpStarted = System.nanoTime()
@@ -263,6 +267,7 @@ internal class SshSession(
         includeStartupCommand: Boolean = true,
     ) {
         check(session == null) { "session already started" }
+        requireCredential()
         withHostKeyConfirmation {
             try {
                 openSessionAttempt(timeoutMs, host.compressionEnabled, prepareMode, includeStartupCommand)
@@ -606,6 +611,16 @@ internal class SshSession(
             val kind = classifySshConnectThrowable(error, hostKeyPromptRejected)
             cleanupAttempt()
             throw SshConnectException(kind)
+        }
+    }
+
+    /**
+     * 待补凭据主机（备份恢复后未补填）在任何网络动作与指纹确认前直接明确报错，
+     * 不拿空凭据去试认证、也不让用户先确认指纹才发现连不上。
+     */
+    private fun requireCredential() {
+        if (!credential.isCompleteFor(host.authType)) {
+            throw SshConnectException(SshConnectError.CREDENTIAL_PENDING)
         }
     }
 

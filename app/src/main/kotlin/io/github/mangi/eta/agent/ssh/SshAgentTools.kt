@@ -47,6 +47,7 @@ internal object SshAgentTools {
                     .put("auth_type", host.authType.name.lowercase())
                     .put("connection_mode", host.connectionMode.name.lowercase())
                     .put("selected", host.id == selected)
+                    .put("credential_pending", host.credentialPending)
                     .put("fingerprint_trusted", host.effectiveKnownFingerprint != null)
                     .put("working_directory", host.workingDirectory),
             )
@@ -85,6 +86,13 @@ internal object SshAgentTools {
                         "未指定 host_id 且当前没有选中的远程主机，先调用 ssh_hosts 并指定 host_id",
                     )
             }
+        }
+        // 待补凭据（备份恢复后未补填）直接明确报错，不拿空凭据试连接。
+        if (host.credentialPending) {
+            return error(
+                "SSH_CREDENTIAL_PENDING",
+                "主机「${host.name}」待补凭据：备份不含密码/私钥，请用户先在远程主机页编辑这台主机补填凭据，再重试",
+            )
         }
         // 工具不弹窗：指纹未信任（或已绑定到旧目标）直接拒绝，
         // 让用户先在界面连接一次完成 TOFU 确认。
@@ -141,6 +149,8 @@ internal object SshAgentTools {
                     SshConnectError.HOST_KEY_CHANGED_REJECTED,
                     SshConnectError.HOST_KEY_UNTRUSTED,
                     -> "主机指纹未被信任或已变更，已拒绝连接；请用户在远程主机页核对指纹"
+                    SshConnectError.CREDENTIAL_PENDING ->
+                        "该主机待补凭据，请用户先在远程主机页编辑补填密码/私钥"
                     SshConnectError.AUTH_FAILED -> "SSH 认证失败，检查该主机的凭据"
                     SshConnectError.MODE_SETUP_FAILED ->
                         "连接方式准备失败（托管实例启动或已有实例隧道），检查启动命令/转发端口"

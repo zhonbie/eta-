@@ -19,6 +19,8 @@
     <string name="ssh_error_forward_host_invalid">Forward target host is invalid</string>
     <string name="ssh_error_host_key_untrusted">Host fingerprint is not trusted yet; connect once in the UI and confirm it</string>
     <string name="ssh_error_mode_setup_failed">Mode setup failed (managed instance start or tunnel); check the startup command / forward ports</string>
+    <string name="ssh_pending_credential">Credentials needed</string>
+    <string name="ssh_error_credential_pending">No credentials saved for this host yet (backups never include them). Edit the host on the Remote Hosts page and fill in the password or private key, then connect.</string>
     <string name="ssh_basic_info">Basic info</string>
     <string name="ssh_login_method">Login method</string>
     <string name="ssh_auto_connect_host">Auto-connect this host</string>

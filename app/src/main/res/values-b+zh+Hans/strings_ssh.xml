@@ -19,6 +19,8 @@
     <string name="ssh_error_forward_host_invalid">转发目标地址格式不对</string>
     <string name="ssh_error_host_key_untrusted">主机指纹尚未被信任，先在界面连接一次并确认指纹</string>
     <string name="ssh_error_mode_setup_failed">连接方式准备失败（托管实例启动或隧道建立），检查启动命令/转发端口</string>
+    <string name="ssh_pending_credential">待补凭据</string>
+    <string name="ssh_error_credential_pending">这台主机还没有保存凭据（备份不含密码/私钥）。请先在远程主机页编辑这台主机，补上密码或私钥后再连接。</string>
     <string name="ssh_basic_info">基本信息</string>
     <string name="ssh_login_method">登录方式</string>
     <string name="ssh_auto_connect_host">自动连接这台主机</string>

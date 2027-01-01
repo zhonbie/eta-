@@ -119,6 +119,8 @@
   <string name="backup_err_selected_model_provider_mismatch">備份中的目前模型與供應商不相符</string>
   <string name="backup_err_invalid_conversation_state">備份中的對話狀態無效</string>
   <string name="backup_err_memory_too_large">MEMORY.md 超過 1 MiB 限制</string>
+  <string name="backup_err_invalid_ssh_host">備份中的遠端主機存在重複或無效 ID，或連接埠超出範圍</string>
+  <string name="backup_err_import_ssh_selection_incomplete">資料已匯入，但遠端主機選取狀態未還原，請在遠端主機頁重新選擇。</string>
 
   <!-- Data repositories and model catalogs -->
   <string name="repo_err_catalog_update_http">目錄更新失敗：HTTP %1$d</string>

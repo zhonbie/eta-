@@ -35,6 +35,11 @@ import io.github.mangi.eta.data.repository.CharacterMemoryRepository
 import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.data.repository.ProviderCredentialRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.agent.ssh.SshAuthType
+import io.github.mangi.eta.agent.ssh.SshConnectionMode
+import io.github.mangi.eta.agent.ssh.SshHost
+import io.github.mangi.eta.agent.ssh.SshHostStore
+import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
 
 /** Eta 用户数据备份；旧备份没有角色字段时保留设备上的角色库。 */
 @Serializable
@@ -53,6 +58,13 @@ internal data class EtaBackupDocument(
     val memoryMd: String = "",
     val roleplay: CharacterBackupData? = null,
     val projects: List<ProjectEntity> = emptyList(),
+    /**
+     * 远程主机公开元数据（地址/用户名明文，不含任何凭据与已确认指纹）。
+     * schema 保持 4：旧版靠 ignoreUnknownKeys 跳过这两个未知字段，
+     * 旧备份没有这两个字段时靠默认值读入（主机不合并、选中回本机）。
+     */
+    val sshHosts: List<EtaBackupSshHost> = emptyList(),
+    val selectedSshHostId: String? = null,
 ) {
     companion object {
         const val FORMAT = "eta-backup"
@@ -60,6 +72,74 @@ internal data class EtaBackupDocument(
         const val SCHEMA_VERSION = 4
     }
 }
+
+/**
+ * 备份里的远程主机：只映射 [SshHost] 的公开字段。
+ * 凭据（密码/私钥/口令/证书）与已确认指纹（knownHost*）绝不进备份；
+ * 恢复后新主机待补凭据、重新确认指纹。认证/连接方式存枚举名，
+ * 未知值读入时回退默认，避免新版备份让旧版整份导入失败。
+ */
+@Serializable
+internal data class EtaBackupSshHost(
+    val id: String,
+    val name: String = "",
+    val host: String = "",
+    val port: Int = 22,
+    val username: String = "",
+    val authType: String = SshAuthType.PASSWORD.name,
+    val connectionMode: String = SshConnectionMode.TERMINAL_ONLY.name,
+    val startupCommand: String = "",
+    val workingDirectory: String = "",
+    val compressionEnabled: Boolean = false,
+    val autoConnect: Boolean = false,
+    val localForwardPort: Int = 0,
+    val remoteForwardHost: String = "127.0.0.1",
+    val remoteForwardPort: Int = 0,
+    val updatedAt: Long = 0L,
+) {
+    fun toSshHost(): SshHost {
+        val parsedAuthType = runCatching { SshAuthType.valueOf(authType) }
+            .getOrDefault(SshAuthType.PASSWORD)
+        return SshHost(
+            id = id,
+            name = name,
+            host = host,
+            port = port,
+            username = username,
+            authType = parsedAuthType,
+            connectionMode = runCatching { SshConnectionMode.valueOf(connectionMode) }
+                .getOrDefault(SshConnectionMode.TERMINAL_ONLY),
+            startupCommand = startupCommand,
+            workingDirectory = workingDirectory,
+            compressionEnabled = compressionEnabled,
+            autoConnect = autoConnect,
+            localForwardPort = localForwardPort,
+            remoteForwardHost = remoteForwardHost,
+            remoteForwardPort = remoteForwardPort,
+            // 指纹不随备份恢复，恢复后重新走 TOFU 确认。
+            updatedAt = updatedAt,
+            hasCredential = parsedAuthType == SshAuthType.NONE,
+        )
+    }
+}
+
+internal fun SshHost.toBackupSshHost(): EtaBackupSshHost = EtaBackupSshHost(
+    id = id,
+    name = name,
+    host = host,
+    port = port,
+    username = username,
+    authType = authType.name,
+    connectionMode = connectionMode.name,
+    startupCommand = startupCommand,
+    workingDirectory = workingDirectory,
+    compressionEnabled = compressionEnabled,
+    autoConnect = autoConnect,
+    localForwardPort = localForwardPort,
+    remoteForwardHost = remoteForwardHost,
+    remoteForwardPort = remoteForwardPort,
+    updatedAt = updatedAt,
+)
 
 @Serializable
 internal data class EtaBackupProvider(
@@ -75,6 +155,7 @@ internal data class EtaBackupSummary(
     val memoryBytes: Int,
     val characterCount: Int = 0,
     val projectCount: Int = 0,
+    val sshHostCount: Int = 0,
 )
 
 internal class EtaBackupException(message: String, cause: Throwable? = null) :
@@ -91,6 +172,11 @@ internal object EtaBackupRepository {
             val database = EtaDatabase.get(appContext)
             val settings = SettingsDataStore.settings()
             val catalogRevision = SettingsDataStore.officialModelCatalogRevision()
+            // 远程主机只导出公开元数据；选中主机随备份走，恢复时不自动连接。
+            SshConnectionManager.initialize(appContext)
+            val sshHosts = SshHostStore(appContext).list().map { it.toBackupSshHost() }
+            val selectedSshHostId = SshConnectionManager.selectedHostId.value
+                ?.takeIf { id -> sshHosts.any { it.id == id } }
             EtaBackupJsonStreams.export(appContext, output, onPhase = { phase = it }) { writer ->
                 database.withTransaction {
                     val dao = database.conversationDao()
@@ -109,6 +195,8 @@ internal object EtaBackupRepository {
                     writer.value("conversationState", ConversationStateEntity.serializer().nullable, dao.state())
                     writer.value("memoryMd", String.serializer(), memory)
                     writer.value("projects", ListSerializer(ProjectEntity.serializer()), projects)
+                    writer.value("sshHosts", ListSerializer(EtaBackupSshHost.serializer()), sshHosts)
+                    writer.value("selectedSshHostId", String.serializer().nullable, selectedSshHostId)
                     val boundAvatars = linkedMapOf<String, String?>()
                     var conversationCount = 0
                     var messageCount = 0
@@ -140,7 +228,8 @@ internal object EtaBackupRepository {
                     val roleplay = CharacterBackupTransfer.snapshot(appContext, boundAvatars)
                     writer.value("roleplay", CharacterBackupData.serializer().nullable, roleplay)
                     EtaBackupSummary(providers.size, providers.sumOf { it.models.size }, conversationCount,
-                        messageCount, memory.toByteArray(Charsets.UTF_8).size, roleplay.characters.size, projects.size)
+                        messageCount, memory.toByteArray(Charsets.UTF_8).size, roleplay.characters.size, projects.size,
+                        sshHosts.size)
                 }
             }
         } catch (failure: Throwable) {
@@ -175,6 +264,23 @@ internal object EtaBackupRepository {
                 val credentialIds = document.providers.mapTo(linkedSetOf()) { it.provider.id }
                 // 显式检查原任务取消，使 Room 提交到凭据清理之间不留下被取消打断的空隙。
                 withContext(NonCancellable) {
+                    // 远程主机合并导入（非替换）：在替换对话数据前完成，合并失败则整份
+                    // 导入中止、本机数据未动；合并本身是增量的，重复导入幂等。
+                    phase = "restore_ssh_hosts"
+                    val sshStore = SshHostStore(appContext)
+                    val validHostIds: Set<String> = if (document.sshHosts.isNotEmpty()) {
+                        val result = sshStore.importHostMetadata(
+                            document.sshHosts.map { it.toSshHost() },
+                        )
+                        SshConnectionManager.initialize(appContext)
+                        SshConnectionManager.notifyHostsChanged()
+                        result.hostIds
+                    } else {
+                        // 旧备份没有主机字段：本机主机原样保留，对话归属按本机清单归一化；
+                        // 清单读不出时归属一律回本机，不阻断其余数据导入。
+                        runCatching { sshStore.list().mapTo(mutableSetOf()) { it.id } }
+                            .getOrDefault(emptySet())
+                    }
                     var memoryWriteStarted = false
                     try {
                         database.withTransaction {
@@ -200,10 +306,18 @@ internal object EtaBackupRepository {
                             phase = "restore_conversations"
                             staged.conversations { row ->
                                 cancellation.ensureActive()
-                                val normalized = if (row.projectId != null && row.projectId !in validProjectIds) {
-                                    row.copy(projectId = null)
-                                } else {
-                                    row
+                                // 项目/主机归属悬空（备份里有、本机恢复后没有）一律归一化为
+                                // 独立对话/本机对话，不留指向不存在对象的 id。
+                                var normalized = row
+                                if (normalized.projectId != null &&
+                                    normalized.projectId !in validProjectIds
+                                ) {
+                                    normalized = normalized.copy(projectId = null)
+                                }
+                                if (normalized.hostId != null &&
+                                    normalized.hostId !in validHostIds
+                                ) {
+                                    normalized = normalized.copy(hostId = null)
                                 }
                                 dao.insertConversations(listOf(CharacterBackupTransfer.remapConversation(normalized, avatarPaths)))
                             }
@@ -264,6 +378,26 @@ internal object EtaBackupRepository {
                             AppStrings.get(
                                 R.string.backup_err_import_oauth_cleanup_incomplete,
                                 "数据已导入，但订阅登录清理未完成。订阅连接保持停用，请重新选择登录方式并登录。",
+                            ),
+                            failure,
+                        )
+                    }
+                    try {
+                        phase = "restore_ssh_host_selection"
+                        SshConnectionManager.initialize(appContext)
+                        SshConnectionManager.notifyHostsChanged()
+                        val selectedHostId = document.selectedSshHostId
+                        if (selectedHostId != null && selectedHostId in validHostIds) {
+                            // 只恢复选中，不自动连接：恢复的主机可能待补凭据/待确认指纹。
+                            SshConnectionManager.selectHost(selectedHostId, connect = false)
+                        } else {
+                            SshConnectionManager.selectLocal()
+                        }
+                    } catch (failure: Exception) {
+                        throw IllegalStateException(
+                            AppStrings.get(
+                                R.string.backup_err_import_ssh_selection_incomplete,
+                                "数据已导入，但远程主机选中状态未恢复，请在远程主机页重新选择。",
                             ),
                             failure,
                         )

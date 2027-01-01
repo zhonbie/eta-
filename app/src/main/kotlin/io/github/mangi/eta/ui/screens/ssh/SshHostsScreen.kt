@@ -156,6 +156,11 @@ internal fun SshHostsScreen(
                         BasicComponent(
                             title = currentHost.name,
                             summary = sshStatusText(state) + " · SSH " + currentHost.target +
+                                (if (currentHost.credentialPending) {
+                                    " · " + stringResource(R.string.ssh_pending_credential)
+                                } else {
+                                    ""
+                                }) +
                                 (state.latencyMs?.let {
                                     " · " + stringResource(R.string.ssh_latency_label) + " ${it}ms"
                                 } ?: ""),
@@ -284,7 +289,12 @@ internal fun SshHostsScreen(
                             },
                             summary = sshStatusText(state) + " · " + host.target + " · " +
                                 stringResource(host.authType.labelRes()) + " · " +
-                                stringResource(host.connectionMode.labelRes()),
+                                stringResource(host.connectionMode.labelRes()) +
+                                (if (host.credentialPending) {
+                                    " · " + stringResource(R.string.ssh_pending_credential)
+                                } else {
+                                    ""
+                                }),
                             onClick = {
                                 SshConnectionManager.selectHost(host.id, connect = false)
                                 onOpenTerminal(host.id)
@@ -653,7 +663,8 @@ private fun SshHostForm(
     var testError by remember { mutableStateOf<SshConnectError?>(null) }
     var testLatency by remember { mutableStateOf<SshLatency?>(null) }
     var testedFingerprint by remember { mutableStateOf<SshTestedFingerprint?>(null) }
-    val hasStoredCredential = initial != null
+    // 待补凭据主机（备份恢复）没有已存凭据：编辑时必须补填，不能留空保存蒙混。
+    val hasStoredCredential = initial?.hasCredential == true
 
     fun applyPastedTarget(raw: String): Boolean {
         val parsed = parseSshTargetInput(raw) ?: return false

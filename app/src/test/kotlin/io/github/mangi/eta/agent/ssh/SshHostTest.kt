@@ -352,4 +352,90 @@ class SshHostTest {
             javax.crypto.Cipher.getInstance("ChaCha20-Poly1305", "BC") != null,
         )
     }
+
+    @Test
+    fun mergeSshHostRecordsInsertsPendingAndPreservesLocalSecrets() {
+        val existing = listOf(
+            SshHostRecord(
+                id = "host-same",
+                name = "旧名",
+                host = "example.com",
+                port = 22,
+                username = "root",
+                authType = SshAuthType.PASSWORD.name,
+                password = "fixture-local-secret",
+                knownHostKeyType = "ssh-ed25519",
+                knownHostFingerprint = "SHA256:fixture",
+                knownHostBoundHost = "example.com",
+                knownHostBoundPort = 22,
+                updatedAt = 1L,
+            ),
+            SshHostRecord(
+                id = "host-moved",
+                name = "本机主机",
+                host = "local.example.com",
+                port = 22,
+                username = "root",
+                authType = SshAuthType.PASSWORD.name,
+                password = "fixture-local-secret-2",
+                updatedAt = 1L,
+            ),
+        )
+        val imported = listOf(
+            // id 不存在：空凭据、无指纹落入，待补。
+            SshHost(
+                id = "host-new", name = "新机", host = "new.example.com", port = 2222,
+                username = "ops", authType = SshAuthType.PRIVATE_KEY, updatedAt = 5L,
+            ),
+            // id 存在且目标相同：更新元数据，保留本机凭据与指纹。
+            SshHost(
+                id = "host-same", name = "新名", host = "EXAMPLE.com.", port = 22,
+                username = "root", authType = SshAuthType.PASSWORD,
+                workingDirectory = "/srv",
+            ),
+            // id 存在但目标不同：跳过，本机记录原样不动。
+            SshHost(
+                id = "host-moved", name = "别处主机", host = "other.example.com", port = 22,
+                username = "root", authType = SshAuthType.PASSWORD,
+            ),
+        )
+        val (records, result) = mergeSshHostRecords(existing, imported, now = 99L)
+        assertEquals(1, result.insertedCount)
+        assertEquals(1, result.updatedCount)
+        assertEquals(1, result.skippedCount)
+        assertEquals(setOf("host-same", "host-moved", "host-new"), result.hostIds)
+
+        val inserted = records.single { it.id == "host-new" }
+        assertNull(inserted.password)
+        assertNull(inserted.privateKey)
+        assertNull(inserted.knownHostFingerprint)
+        assertTrue(inserted.toHost().credentialPending)
+
+        val updated = records.single { it.id == "host-same" }
+        assertEquals("新名", updated.name)
+        assertEquals("/srv", updated.workingDirectory)
+        assertEquals("fixture-local-secret", updated.password)
+        assertEquals("SHA256:fixture", updated.knownHostFingerprint)
+        assertFalse(updated.toHost().credentialPending)
+        assertEquals(99L, updated.updatedAt)
+
+        val skipped = records.single { it.id == "host-moved" }
+        assertEquals("本机主机", skipped.name)
+        assertEquals("local.example.com", skipped.host)
+        assertEquals("fixture-local-secret-2", skipped.password)
+    }
+
+    @Test
+    fun credentialCompletenessMatchesAuthType() {
+        assertTrue(SshCredential(password = "x").isCompleteFor(SshAuthType.PASSWORD))
+        assertFalse(SshCredential().isCompleteFor(SshAuthType.PASSWORD))
+        assertTrue(SshCredential(privateKey = "key").isCompleteFor(SshAuthType.PRIVATE_KEY))
+        assertFalse(SshCredential(password = "x").isCompleteFor(SshAuthType.PRIVATE_KEY))
+        assertFalse(SshCredential(privateKey = "key").isCompleteFor(SshAuthType.CERTIFICATE))
+        assertTrue(
+            SshCredential(privateKey = "key", certificate = "cert")
+                .isCompleteFor(SshAuthType.CERTIFICATE),
+        )
+        assertTrue(SshCredential().isCompleteFor(SshAuthType.NONE))
+    }
 }

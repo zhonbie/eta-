@@ -19,6 +19,8 @@
     <string name="ssh_error_forward_host_invalid">轉發目標地址格式不對</string>
     <string name="ssh_error_host_key_untrusted">主機指紋尚未被信任，先在介面連接一次並確認指紋</string>
     <string name="ssh_error_mode_setup_failed">連接方式準備失敗（託管實例啟動或隧道建立），檢查啟動命令/轉發埠</string>
+    <string name="ssh_pending_credential">待補憑據</string>
+    <string name="ssh_error_credential_pending">這台主機還沒有儲存憑據（備份不含密碼/私鑰）。請先在遠端主機頁編輯這台主機，補上密碼或私鑰後再連線。</string>
     <string name="ssh_basic_info">基本資訊</string>
     <string name="ssh_login_method">登入方式</string>
     <string name="ssh_auto_connect_host">自動連接這台主機</string>

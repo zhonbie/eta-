@@ -102,6 +102,7 @@ internal object EtaBackupValidation {
                 memoryBytes = header.memoryMd.toByteArray(Charsets.UTF_8).size,
                 characterCount = header.roleplay?.characters?.size ?: 0,
                 projectCount = header.projects.size,
+                sshHostCount = header.sshHosts.size,
             )
         } catch (failure: IllegalArgumentException) {
             if (failure is EtaBackupException) throw failure
@@ -146,6 +147,17 @@ internal object EtaBackupValidation {
                 AppStrings.get(
                     R.string.backup_err_invalid_records_or_characters,
                     "备份中的记录或角色数据无效",
+                ),
+            )
+        }
+        val sshHostIds = document.sshHosts.map { it.id }
+        if (sshHostIds.size != sshHostIds.toSet().size || sshHostIds.any(String::isBlank) ||
+            document.sshHosts.any { it.port !in 1..65535 }
+        ) {
+            throw EtaBackupException(
+                AppStrings.get(
+                    R.string.backup_err_invalid_ssh_host,
+                    "备份中的远程主机存在重复或无效 ID，或端口超出范围",
                 ),
             )
         }

@@ -43,6 +43,10 @@ import io.github.mangi.eta.data.repository.CharacterMemoryRepository
 import io.github.mangi.eta.data.repository.CharacterRepository
 import io.github.mangi.eta.data.repository.ModelRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.agent.ssh.SshAuthType
+import io.github.mangi.eta.agent.ssh.SshConnectionMode
+import io.github.mangi.eta.agent.ssh.SshHost
+import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -476,5 +480,124 @@ class EtaBackupRepositoryTest {
         assertEquals(listOf(project), database.projectDao().projects())
         assertEquals(project.id, database.conversationDao().conversationProjectId("conv-in-project"))
         assertEquals(null, database.conversationDao().conversationProjectId("conv-standalone"))
+    }
+
+    @Test
+    fun sshHostBackupDtoExcludesCredentialsAndFingerprint() {
+        val host = SshHost(
+            id = "host-backup",
+            name = "云机",
+            host = "example.com",
+            port = 2222,
+            username = "root",
+            authType = SshAuthType.PRIVATE_KEY,
+            connectionMode = SshConnectionMode.STARTUP_COMMAND,
+            startupCommand = "./run.sh",
+            workingDirectory = "/srv",
+            knownHostKeyType = "ssh-ed25519",
+            knownHostFingerprint = "SHA256:fixture-fingerprint",
+            knownHostBoundHost = "example.com",
+            knownHostBoundPort = 2222,
+            updatedAt = 42L,
+        )
+        val raw = Json.encodeToString(host.toBackupSshHost())
+        // 凭据与指纹绝不进备份：字段名和指纹值都不能出现。
+        assertFalse(raw.contains("knownHost"))
+        assertFalse(raw.contains("fixture-fingerprint"))
+        assertFalse(raw.contains("password"))
+        assertFalse(raw.contains("privateKey"))
+        val restored = Json.decodeFromString<EtaBackupSshHost>(raw).toSshHost()
+        assertEquals(host.id, restored.id)
+        assertEquals(host.target, restored.target)
+        assertEquals(SshAuthType.PRIVATE_KEY, restored.authType)
+        assertEquals(SshConnectionMode.STARTUP_COMMAND, restored.connectionMode)
+        assertEquals("./run.sh", restored.startupCommand)
+        assertEquals("/srv", restored.workingDirectory)
+        assertEquals(null, restored.knownHostFingerprint)
+        // 恢复的主机待补凭据；免凭据主机不算待补。
+        assertTrue(restored.credentialPending)
+        assertFalse(
+            EtaBackupSshHost(id = "h", authType = SshAuthType.NONE.name)
+                .toSshHost().credentialPending,
+        )
+        // 未知枚举值回退默认，不让整份备份导入失败。
+        assertEquals(
+            SshAuthType.PASSWORD,
+            EtaBackupSshHost(id = "h", authType = "FUTURE").toSshHost().authType,
+        )
+    }
+
+    @Test
+    fun inspectCountsSshHosts() = runBlocking {
+        val document = EtaBackupDocument(
+            exportedAt = 0,
+            sshHosts = listOf(
+                EtaBackupSshHost(id = "host-a", host = "a.example.com", username = "root"),
+                EtaBackupSshHost(id = "host-b", host = "b.example.com", port = 2200, username = "ops"),
+            ),
+            selectedSshHostId = "host-b",
+        )
+        val summary = EtaBackupRepository.inspect(
+            context,
+            ByteArrayInputStream(Json.encodeToString(document).toByteArray()),
+        )
+        assertEquals(2, summary.sshHostCount)
+    }
+
+    @Test(expected = EtaBackupException::class)
+    fun inspectRejectsDuplicateSshHostIds(): Unit = runBlocking {
+        val document = EtaBackupDocument(
+            exportedAt = 0,
+            sshHosts = listOf(
+                EtaBackupSshHost(id = "host-a", host = "a.example.com", username = "root"),
+                EtaBackupSshHost(id = "host-a", host = "b.example.com", username = "root"),
+            ),
+        )
+        EtaBackupRepository.inspect(
+            context,
+            ByteArrayInputStream(Json.encodeToString(document).toByteArray()),
+        )
+    }
+
+    @Test(expected = EtaBackupException::class)
+    fun inspectRejectsSshHostPortOutOfRange(): Unit = runBlocking {
+        val document = EtaBackupDocument(
+            exportedAt = 0,
+            sshHosts = listOf(
+                EtaBackupSshHost(id = "host-a", host = "a.example.com", port = 0, username = "root"),
+            ),
+        )
+        EtaBackupRepository.inspect(
+            context,
+            ByteArrayInputStream(Json.encodeToString(document).toByteArray()),
+        )
+    }
+
+    @Test
+    fun importNormalizesDanglingConversationHostIdToLocal() = runBlocking {
+        // 备份里的对话归属一台本机不存在、备份里也没有的主机：恢复后归一化为本机，
+        // 选中主机同样不存在时回本机，不留悬空 id。
+        val document = EtaBackupDocument(
+            exportedAt = 0,
+            conversations = listOf(
+                ConversationEntity(
+                    id = "conv-remote",
+                    title = "远程对话",
+                    thinkingEnabled = false,
+                    createdAt = 1L,
+                    updatedAt = 2L,
+                    hostId = "missing-host",
+                ),
+            ),
+            selectedSshHostId = "missing-host",
+        )
+        EtaBackupRepository.import(
+            context,
+            ByteArrayInputStream(Json.encodeToString(document).toByteArray()),
+        )
+        val restored = EtaDatabase.get(context).conversationDao()
+            .conversationEntities().single { it.id == "conv-remote" }
+        assertEquals(null, restored.hostId)
+        assertEquals(null, SshConnectionManager.selectedHostId.value)
     }
 }
