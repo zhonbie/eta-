@@ -28,10 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +40,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostStore
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
-import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.rememberSymbolVector
@@ -57,7 +53,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -89,7 +84,6 @@ internal fun PaneHostSwitcher(
     val hostsVersion by SshConnectionManager.hostsVersion.collectAsState()
     var hosts by remember { mutableStateOf<List<SshHost>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(Rect.Zero) }
 
     LaunchedEffect(hostsVersion, showMenu) {
         hosts = withContext(Dispatchers.IO) {
@@ -120,7 +114,6 @@ internal fun PaneHostSwitcher(
                 .glassSurface(cornerRadius = 16.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
                 .clickable(role = Role.Button) { showMenu = true }
-                .onGloballyPositioned { rowBounds = it.boundsInWindow() }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
