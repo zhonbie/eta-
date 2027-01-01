@@ -44,8 +44,14 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.subagent.SubagentMode
+import io.github.mangi.eta.agent.subagent.SubagentRun
+import io.github.mangi.eta.agent.subagent.SubagentRunStatus
+import io.github.mangi.eta.agent.subagent.SubagentStepKind
+import io.github.mangi.eta.agent.subagent.SubagentStepRun
+import io.github.mangi.eta.agent.subagent.SubagentStepStatus
+import io.github.mangi.eta.agent.subagent.SubagentStopReason
 import io.github.mangi.eta.agent.subagent.SubagentSessionStore
-import io.github.mangi.eta.agent.subagent.SubagentStepSnapshot
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.StatusError
@@ -55,7 +61,6 @@ import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
-import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -80,52 +85,33 @@ internal fun SubagentActivityRow(
     modifier: Modifier = Modifier,
 ) {
     var showInspector by rememberSaveable(message.id) { mutableStateOf(false) }
-    val running = message.status == ToolActivityStatusUi.Running
-    val queued = running && snapshot.status == SubagentActivitySnapshot.STATUS_QUEUED
-    val cancelled = !running && (
-        snapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED ||
-            (
-                message.status == ToolActivityStatusUi.Unknown &&
-                    snapshot.status != SubagentActivitySnapshot.STATUS_COMPLETED &&
-                    snapshot.status != SubagentActivitySnapshot.STATUS_FAILED
-                )
-        )
-    val failed = !running && !cancelled && (
-        message.status == ToolActivityStatusUi.Failed ||
-            snapshot.status == SubagentActivitySnapshot.STATUS_FAILED
-        )
+    // 候选5：状态判定收进 SubagentRun/SubagentCardUi 投影，行只渲染密封结果。
+    val card = remember(message, snapshot) { SubagentRun(snapshot).toCardUi(message) }
+    val running = card.running
+    val queued = card.queued
+    val cancelled = card.cancelled
+    val failed = card.failed
 
     val badgeLabel = stringResource(R.string.subagent_task_badge)
-    val taskTitle = snapshot.description.ifBlank { message.argumentsSummary.ifBlank { "子智能体" } }
-    val subtitle = when {
-        queued -> snapshot.currentAction.takeIf { it.isNotBlank() }
-            ?: stringResource(R.string.subagent_status_queued)
-        running -> if (snapshot.rounds > 0) {
-                stringResource(R.string.subagent_thinking_round, snapshot.rounds)
-            } else {
-                snapshot.currentAction.takeIf { it.isNotBlank() }
-            }
-            ?: if (snapshot.toolStepCount > 0) {
-                stringResource(R.string.subagent_steps_executed, snapshot.toolStepCount)
-            } else {
-                stringResource(R.string.subagent_status_running)
-            }
-        cancelled -> if (snapshot.toolStepCount > 0) {
-            stringResource(R.string.subagent_stopped_with_tools, snapshot.toolStepCount)
-        } else {
-            stringResource(R.string.subagent_status_stopped)
-        }
-        failed -> snapshot.error?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
-            ?: message.outcomeLine()
-            ?: stringResource(R.string.subagent_status_incomplete)
-        snapshot.stopReason == SubagentActivitySnapshot.STOP_MAX_STEPS -> stringResource(R.string.subagent_limit_reached)
-        else -> when {
-            snapshot.toolStepCount > 0 -> stringResource(
-                R.string.subagent_completed_with_tools,
-                snapshot.toolStepCount,
-            )
-            else -> message.outcomeLine() ?: stringResource(R.string.subagent_status_completed)
-        }
+    val taskTitle = card.title
+    val subtitle = when (val sub = card.subtitle) {
+        is SubagentCardUi.Subtitle.CurrentAction -> sub.text
+        SubagentCardUi.Subtitle.Queued -> stringResource(R.string.subagent_status_queued)
+        is SubagentCardUi.Subtitle.ThinkingRound ->
+            stringResource(R.string.subagent_thinking_round, sub.rounds)
+        is SubagentCardUi.Subtitle.StepsExecuted ->
+            stringResource(R.string.subagent_steps_executed, sub.toolSteps)
+        SubagentCardUi.Subtitle.Running -> stringResource(R.string.subagent_status_running)
+        is SubagentCardUi.Subtitle.StoppedWithTools ->
+            stringResource(R.string.subagent_stopped_with_tools, sub.toolSteps)
+        SubagentCardUi.Subtitle.Stopped -> stringResource(R.string.subagent_status_stopped)
+        is SubagentCardUi.Subtitle.ErrorFirstLine -> sub.text
+        is SubagentCardUi.Subtitle.Outcome -> sub.text
+        SubagentCardUi.Subtitle.Incomplete -> stringResource(R.string.subagent_status_incomplete)
+        SubagentCardUi.Subtitle.LimitReached -> stringResource(R.string.subagent_limit_reached)
+        is SubagentCardUi.Subtitle.CompletedWithTools ->
+            stringResource(R.string.subagent_completed_with_tools, sub.toolSteps)
+        SubagentCardUi.Subtitle.Completed -> stringResource(R.string.subagent_status_completed)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -213,9 +199,9 @@ internal fun SubagentInspector(
     messageId: String,
     snapshot: SubagentActivitySnapshot,
     contentPadding: PaddingValues,
-    running: Boolean = snapshot.isActive,
-    cancelled: Boolean = snapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED,
-    failed: Boolean = snapshot.status == SubagentActivitySnapshot.STATUS_FAILED,
+    running: Boolean = SubagentRun(snapshot).isActive,
+    cancelled: Boolean = SubagentRun(snapshot).status is SubagentRunStatus.Cancelled,
+    failed: Boolean = SubagentRun(snapshot).status is SubagentRunStatus.Failed,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -259,7 +245,7 @@ internal fun SubagentInspector(
         snapshot = activeSnapshot,
         badgeLabel = localizedSubagentBadge(activeSnapshot),
         running = running,
-        queued = running && activeSnapshot.status == SubagentActivitySnapshot.STATUS_QUEUED,
+        queued = running && SubagentRun(activeSnapshot).status is SubagentRunStatus.Queued,
         cancelled = cancelled,
         failed = failed,
         onStopSubagent = if (canStopSingle) {
@@ -284,20 +270,14 @@ internal fun SubagentInspector(
 }
 
 @Composable
-private fun localizedSubagentBadge(snapshot: SubagentActivitySnapshot): String {
-    val raw = snapshot.subagentType.trim()
-    return when {
-        (snapshot.forked && snapshot.readonly) || raw == "fork·ro" ->
-            stringResource(R.string.subagent_mode_fork_readonly)
-        snapshot.forked || raw == SubagentActivitySnapshot.MODE_FORK ->
-            stringResource(R.string.subagent_mode_fork)
-        snapshot.readonly || raw == SubagentActivitySnapshot.MODE_READONLY ->
-            stringResource(R.string.subagent_mode_readonly)
-        raw.isBlank() || raw == SubagentActivitySnapshot.DEFAULT_MODE_LABEL ->
-            stringResource(R.string.subagent_mode_general)
-        else -> raw
+private fun localizedSubagentBadge(snapshot: SubagentActivitySnapshot): String =
+    when (val mode = SubagentRun(snapshot).mode) {
+        SubagentMode.ForkReadonly -> stringResource(R.string.subagent_mode_fork_readonly)
+        SubagentMode.Fork -> stringResource(R.string.subagent_mode_fork)
+        SubagentMode.Readonly -> stringResource(R.string.subagent_mode_readonly)
+        SubagentMode.General -> stringResource(R.string.subagent_mode_general)
+        is SubagentMode.Custom -> mode.label
     }
-}
 
 @Composable
 private fun SubagentTypeBadge(
@@ -413,7 +393,7 @@ private fun SubagentInspectorContent(
         if (snapshot.maxSteps > 0) {
             val rounds = stringResource(R.string.subagent_rounds, snapshot.rounds, snapshot.maxSteps)
             Text(
-                text = if (snapshot.stopReason == SubagentActivitySnapshot.STOP_MAX_STEPS) {
+                text = if (SubagentRun(snapshot).stopReason is SubagentStopReason.MaxSteps) {
                     "$rounds · " + stringResource(R.string.subagent_limit_reached)
                 } else {
                     rounds
@@ -474,13 +454,14 @@ private fun SubagentInspectorContent(
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
-                snapshot.steps.forEachIndexed { index, step ->
+                val stepRuns = SubagentRun(snapshot).steps
+                stepRuns.forEachIndexed { index, step ->
                     key(step.id) {
-                        val isLastStep = index == snapshot.steps.lastIndex && !running
+                        val isLastStep = index == stepRuns.lastIndex && !running
                         WorkTimelineNode(
                             tone = when (step.status) {
-                                SubagentStepSnapshot.STATUS_RUNNING -> WorkNodeTone.Running
-                                SubagentStepSnapshot.STATUS_FAILED -> WorkNodeTone.Failed
+                                SubagentStepStatus.Running -> WorkNodeTone.Running
+                                SubagentStepStatus.Failed -> WorkNodeTone.Failed
                                 else -> WorkNodeTone.Done
                             },
                             isLast = isLastStep,
@@ -490,7 +471,7 @@ private fun SubagentInspectorContent(
                         }
                     }
                 }
-                if (running && snapshot.steps.none { it.status == SubagentStepSnapshot.STATUS_RUNNING }) {
+                if (running && SubagentRun(snapshot).steps.none { it.status is SubagentStepStatus.Running }) {
                     WorkTimelineNode(
                         tone = WorkNodeTone.Running,
                         isLast = true,
@@ -615,14 +596,14 @@ private fun SubagentInspectorContent(
 
 @Composable
 private fun SubagentStepRow(
-    step: SubagentStepSnapshot,
+    step: SubagentStepRun,
 ) {
     val hasDetail = step.detail.isNotBlank()
     var expanded by rememberSaveable(step.id) {
-        mutableStateOf(step.kind == SubagentStepSnapshot.KIND_THINKING && step.status == SubagentStepSnapshot.STATUS_RUNNING)
+        mutableStateOf(step.kind is SubagentStepKind.Thinking && step.status is SubagentStepStatus.Running)
     }
-    val running = step.status == SubagentStepSnapshot.STATUS_RUNNING
-    val failed = step.status == SubagentStepSnapshot.STATUS_FAILED
+    val running = step.status is SubagentStepStatus.Running
+    val failed = step.status is SubagentStepStatus.Failed
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -636,7 +617,7 @@ private fun SubagentStepRow(
         ) {
             WorkStepBadge(
                 label = stringResource(
-                    if (step.kind == SubagentStepSnapshot.KIND_THINKING) {
+                    if (step.kind is SubagentStepKind.Thinking) {
                         R.string.work_badge_thinking
                     } else {
                         R.string.work_badge_tool
@@ -676,7 +657,7 @@ private fun SubagentStepRow(
             SelectionContainer {
                 Text(
                     text = step.detail,
-                    style = if (step.kind == SubagentStepSnapshot.KIND_TOOL) {
+                    style = if (step.kind is SubagentStepKind.Tool) {
                         MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace)
                     } else {
                         MiuixTheme.textStyles.footnote2

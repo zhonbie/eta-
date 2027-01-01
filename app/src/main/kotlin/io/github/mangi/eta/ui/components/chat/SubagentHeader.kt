@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.subagent.SubagentRun
+import io.github.mangi.eta.agent.subagent.SubagentRunStatus
+import io.github.mangi.eta.agent.subagent.SubagentStopReason
 import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.StatusError
@@ -193,17 +196,18 @@ internal fun SubagentHeader(conversationId: String?, state: AgentChatUiState) {
 @Composable
 private fun SubagentTreeItem(row: SubagentLineageRow, onClick: () -> Unit) {
     val snapshot = row.snapshot
+    val run = SubagentRun(snapshot)
     val status = when {
-        snapshot.status == SubagentActivitySnapshot.STATUS_QUEUED -> R.string.subagent_status_queued
-        snapshot.isActive -> R.string.subagent_status_running
-        snapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED -> R.string.subagent_status_stopped
-        snapshot.status == SubagentActivitySnapshot.STATUS_FAILED -> R.string.subagent_status_incomplete
-        snapshot.stopReason == SubagentActivitySnapshot.STOP_MAX_STEPS -> R.string.subagent_limit_reached
+        run.status is SubagentRunStatus.Queued -> R.string.subagent_status_queued
+        run.isActive -> R.string.subagent_status_running
+        run.status is SubagentRunStatus.Cancelled -> R.string.subagent_status_stopped
+        run.status is SubagentRunStatus.Failed -> R.string.subagent_status_incomplete
+        run.stopReason is SubagentStopReason.MaxSteps -> R.string.subagent_limit_reached
         else -> R.string.subagent_status_completed
     }
     val color = when {
-        snapshot.isActive -> MiuixTheme.colorScheme.primary
-        snapshot.status == SubagentActivitySnapshot.STATUS_FAILED -> StatusError
+        run.isActive -> MiuixTheme.colorScheme.primary
+        run.status is SubagentRunStatus.Failed -> StatusError
         status == R.string.subagent_status_completed -> StatusSuccess
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
