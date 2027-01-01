@@ -13,7 +13,7 @@ class AgentMemoryContextBuilderTest {
         assertEquals(8_000, AgentMemoryContextBuilder.coreBudgetChars(128_000))
         assertEquals(16_000, AgentMemoryContextBuilder.coreBudgetChars(256_000))
         assertEquals(32_000, AgentMemoryContextBuilder.coreBudgetChars(1_000_000))
-        assertEquals(4_000, AgentMemoryContextBuilder.coreBudgetChars(16_000))
+        assertEquals(2_000, AgentMemoryContextBuilder.coreBudgetChars(16_000))
     }
 
     @Test

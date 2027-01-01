@@ -78,9 +78,11 @@ internal object AgentMemoryContextBuilder {
     /** 窗口未知时用于按比例分配记忆、世界书等注入预算的保守基准，不参与压缩判定。 */
     const val DEFAULT_CONTEXT_WINDOW = 128_000
     private const val CONTEXT_WINDOW_DIVISOR = 16
-    private const val MIN_CORE_CHARS = 4_000
+    // 下限与标题索引上限下调：闲聊每轮注入的记忆段直接变小，
+    // 细节仍可经 memory_get 按需检索，不靠整段常驻。
+    private const val MIN_CORE_CHARS = 2_000
     private const val MAX_CORE_CHARS = 32_000
-    private const val MAX_HEADING_INDEX_CHARS = 4_000
+    private const val MAX_HEADING_INDEX_CHARS = 1_500
     private const val EMPTY_SHA256 =
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

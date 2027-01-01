@@ -285,7 +285,15 @@ internal class AgentLocalTools(
                 }
             }
             when (effectiveName) {
-                "get_current_context" -> textResult(DeviceContextTool.current(context))
+                "get_current_context" -> textResult(
+                    runCatching { AgentModelClient.loadConfig() }.getOrNull().let { config ->
+                        DeviceContextTool.current(
+                            context = context,
+                            modelDisplayName = config?.modelDisplayName.orEmpty(),
+                            modelId = config?.model.orEmpty(),
+                        )
+                    },
+                )
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()

@@ -11,7 +11,7 @@ internal object AgentContextAppToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "get_current_context",
-                    description = "获取手机当前时间、时区和最近系统位置；涉及现在、今天、明天或所在位置时调用。",
+                    description = "当前时间、时区、最近位置与当前模型名（model 字段，公开可披露）；涉及现在/今天/位置，或被问所用模型时调用。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put("properties", JSONObject())

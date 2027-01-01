@@ -86,6 +86,12 @@ internal data class OpenAiChatProtocolCompat(
     val cacheControlFormat: OpenAiChatCacheControlFormat? = null,
     val supportsTemperature: OpenAiTemperatureSupport = OpenAiTemperatureSupport.ALWAYS,
     val supportsStreamUsageOptions: Boolean = true,
+    /**
+     * Chat Completions 是否可带 prompt_cache_key（会话级缓存亲和键）。
+     * 与 Responses 同口径：非订阅连接默认开启；Mistral 严格校验未知字段，关闭。
+     * 用户可在额外请求体里显式写 prompt_cache_key 覆盖（运行时不覆盖已有值）。
+     */
+    val supportsPromptCacheKey: Boolean = false,
     val toolCallIdFormat: OpenAiChatToolCallIdFormat = OpenAiChatToolCallIdFormat.STANDARD,
     val maxTokensField: OpenAiChatMaxTokensField = OpenAiChatMaxTokensField.MAX_TOKENS,
 )
@@ -510,6 +516,9 @@ internal object ProtocolCompat {
             supportsTemperature = temperatureSupport,
             supportsStreamUsageOptions = resolvedSource != ProviderSourceTypes.OPENROUTER &&
                 resolvedSource != ProviderSourceTypes.MISTRAL,
+            supportsPromptCacheKey =
+                ProviderConnectionProfile.forAuthMode(config.authMode) == null &&
+                    resolvedSource != ProviderSourceTypes.MISTRAL,
             toolCallIdFormat = if (resolvedSource == ProviderSourceTypes.MISTRAL) {
                 OpenAiChatToolCallIdFormat.ALNUM_9
             } else {

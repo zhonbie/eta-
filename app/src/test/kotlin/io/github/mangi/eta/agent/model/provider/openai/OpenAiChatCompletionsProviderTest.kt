@@ -875,6 +875,39 @@ class OpenAiChatCompletionsProviderTest {
         assertEquals(normalizedId, toolMessage.getString("tool_call_id"))
     }
 
+
+    @Test
+    fun promptCacheKeyUsesSessionIdUnlessCompatOffOrUserOverrides() {
+        fun request(baseUrl: String, extraBodyJson: String = "") =
+            OpenAiChatCompletionsProvider.buildRequestJson(
+                config = AgentModelClient.ModelConfig(
+                    providerSourceType = "custom",
+                    baseUrl = baseUrl,
+                    apiKey = "test-key",
+                    model = "test-model",
+                    systemPrompt = "系统约束",
+                    extraBodyJson = extraBodyJson,
+                ),
+                messages = listOf(AgentMessage.userText("你好")),
+                sessionId = "session-123",
+            )
+        // 兼容开关开启（非订阅、非 Mistral）：写入会话亲和键。
+        assertEquals(
+            "session-123",
+            request("https://relay.example/v1").getString("prompt_cache_key"),
+        )
+        // 用户在额外请求体显式设置时不覆盖。
+        assertEquals(
+            "mine",
+            request(
+                "https://relay.example/v1",
+                "{\"prompt_cache_key\":\"mine\"}",
+            ).getString("prompt_cache_key"),
+        )
+        // Mistral 严格校验未知字段：不写。
+        assertTrue(!request("https://api.mistral.ai/v1").has("prompt_cache_key"))
+    }
+
     @Test
     fun structuredContentThinkingChunksStreamAndReplayNativelyWithoutReasoningContent() {
         val body = buildString {

@@ -11,7 +11,7 @@ internal object AgentMemoryToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "memory_get",
-                    description = "读取跨会话持久记忆 MEMORY.md。当 <memory_headings> 中有与当前话题相关的章节，或需要了解用户详细背景、经历、偏好、回答记住了什么或冲突刷新时调用；优先用 query 按需检索，避免整文件通读。",
+                    description = "读取持久记忆 MEMORY.md；话题相关或需详细背景时调用，优先 query 检索，避免通读。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -22,14 +22,14 @@ internal object AgentMemoryToolCatalog {
                                     JSONObject()
                                         .put("type", "string")
                                         .put("maxLength", 500)
-                                        .put("description", "可选的全文检索词（不区分大小写）。"),
+                                        .put("description", "可选检索词。"),
                                 )
                                 .put(
                                     "start_line",
                                     JSONObject()
                                         .put("type", "integer")
                                         .put("minimum", 1)
-                                        .put("description", "未传 query 时的分页起始行（从 1 开始，默认 1）。"),
+                                        .put("description", "分页起始行，默认 1。"),
                                 )
                                 .put(
                                     "max_chars",
@@ -37,7 +37,7 @@ internal object AgentMemoryToolCatalog {
                                         .put("type", "integer")
                                         .put("minimum", AgentMemoryStore.MIN_READ_CHARS)
                                         .put("maximum", AgentMemoryStore.MAX_READ_CHARS)
-                                        .put("description", "最多返回字符数，默认 12000，上限 32000。"),
+                                        .put("description", "最多返回字符数，默认 12000。"),
                                 ),
                         ),
                 ),

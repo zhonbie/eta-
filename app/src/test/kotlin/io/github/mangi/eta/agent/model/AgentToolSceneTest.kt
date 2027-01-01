@@ -68,6 +68,9 @@ class AgentToolSceneTest {
 
         val core = names(AgentToolScene.filterCatalog(catalog, emptySet()))
         assertEquals(setOf("skills_list", "memory_get", "load_tools"), core)
+        // get_current_context 在核心集：闲聊也能读时间/位置/模型名。
+        assertTrue("get_current_context" in AgentToolScene.CORE_TOOL_NAMES)
+        assertEquals(null, AgentToolScene.groupOf("get_current_context"))
 
         val withWeb = names(AgentToolScene.filterCatalog(catalog, setOf("web", "ssh")))
         assertTrue("web_search" in withWeb)
@@ -81,6 +84,19 @@ class AgentToolSceneTest {
 
         // 空目录（只查看档）不注入 load_tools。
         assertEquals(0, AgentToolScene.filterCatalog(JSONArray(), emptySet()).length())
+    }
+
+    @Test
+    fun stickyChatSceneOnlyUpgradesWithinSession() {
+        // 闲聊保持闲聊；任务信号升级全量后，同会话后续闲聊仍全量（前缀稳定）。
+        assertTrue(AgentToolScene.stickyChatScene("sticky-a", true))
+        assertTrue(AgentToolScene.stickyChatScene("sticky-a", true))
+        assertFalse(AgentToolScene.stickyChatScene("sticky-a", false))
+        assertFalse(AgentToolScene.stickyChatScene("sticky-a", true))
+        // 新会话重新判定；空 sessionId 不粘。
+        assertTrue(AgentToolScene.stickyChatScene("sticky-b", true))
+        assertTrue(AgentToolScene.stickyChatScene("", true))
+        assertFalse(AgentToolScene.stickyChatScene("", false))
     }
 
     @Test

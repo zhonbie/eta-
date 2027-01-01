@@ -150,7 +150,7 @@ internal object AgentModelClient {
         config.validate()
         // 工具目录场景裁剪：闲聊/知识问答只带核心工具（load_tools 按需扩容），
         // 任务类消息保持全量。判断保守，任一任务信号即全量，不破坏工具调用。
-        val chatScene = !rewriteReply && !compactOnly && roleplayContext == null &&
+        val computedChatScene = !rewriteReply && !compactOnly && roleplayContext == null &&
             AgentToolScene.isChatScene(
                 prompt = prompt,
                 hasImages = images.isNotEmpty(),
@@ -163,6 +163,12 @@ internal object AgentModelClient {
                 commanderOrTeaching = config.commanderMode || config.teachingMode,
                 hasRemoteContext = "远程执行位置" in extraSystemContext,
             )
+        // 场景判定会话粘性：目录只增不减，避免闲聊/任务交替时前缀反复翻转击穿缓存。
+        val chatScene = if (rewriteReply || compactOnly || roleplayContext != null) {
+            false
+        } else {
+            AgentToolScene.stickyChatScene(sessionId, computedChatScene)
+        }
         val loadedToolGroups = mutableSetOf<String>()
         val initialCapabilities = capabilitiesProvider()
         // 工具目录缓存：capabilities 与相关偏好未变时直接返回上一份目录，
@@ -225,7 +231,15 @@ internal object AgentModelClient {
         }
         val tools = toolsFor(initialCapabilities)
         val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
-        val triggeredPrompt = if (rewriteReply || compactOnly) "" else Prefs.mergedCustomExecutionPrompt(prompt)
+        // 原词按会话钉住：首次触发后本会话恒定注入同一文本，前缀不再抖动。
+        val triggeredPrompt = if (rewriteReply || compactOnly) {
+            ""
+        } else {
+            io.github.mangi.eta.agent.model.CustomPromptSessionPin.resolve(
+                sessionId,
+                Prefs.mergedCustomExecutionPrompt(prompt),
+            )
+        }
         val initialSystemMessages = AgentPromptBuilder.buildSystemMessages(
             config = config,
             skillContext = skillContext,
@@ -237,6 +251,7 @@ internal object AgentModelClient {
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
             customExecutionPrompt = triggeredPrompt,
+            chatScene = chatScene,
         )
         val decodedHistory = buildList {
             history.forEach { item ->
@@ -304,6 +319,7 @@ internal object AgentModelClient {
                     deviceProfile = deviceProfile,
                     visibleToolNames = visibleNames,
                     customExecutionPrompt = triggeredPrompt,
+                    chatScene = chatScene,
                 )
                 for (index in systemMessages.indices) {
                     if (index < systemCount) messages[index] = systemMessages[index]

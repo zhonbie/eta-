@@ -13,7 +13,7 @@ internal object AgentSkillToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "skills_list",
-                    description = "列出已安装的 Skills 及其 id、名称、描述与能力，用于回答可用 Skills 或按关键词查找。",
+                    description = "列出已安装 Skills（id、名称、描述、能力），可按关键词查找。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -23,13 +23,13 @@ internal object AgentSkillToolCatalog {
                                     "query",
                                     JSONObject()
                                         .put("type", "string")
-                                        .put("description", "可选关键词，按 id、名称或描述过滤。"),
+                                        .put("description", "可选关键词过滤。"),
                                 )
                                 .put(
                                     "limit",
                                     JSONObject()
                                         .put("type", "integer")
-                                        .put("description", "最多返回数量（1–200，默认 50）。"),
+                                        .put("description", "最多返回数量，默认 50。"),
                                 ),
                         ),
                 ),
@@ -37,7 +37,7 @@ internal object AgentSkillToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "skills_read",
-                    description = "按 id、名称或路径读取已安装 Skill 的完整 SKILL.md 正文；任务匹配某个 Skill 且正文未注入时调用。",
+                    description = "按 id、名称或路径读取 Skill 的 SKILL.md 正文。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -47,13 +47,13 @@ internal object AgentSkillToolCatalog {
                                     "skillId",
                                     JSONObject()
                                         .put("type", "string")
-                                        .put("description", "Skill 的 id、名称或 SKILL.md 路径；不确定时先调用 skills_list。"),
+                                        .put("description", "Skill 的 id、名称或路径；不确定先 skills_list。"),
                                 )
                                 .put(
                                     "maxChars",
                                     JSONObject()
                                         .put("type", "integer")
-                                        .put("description", "最多返回正文字符数（512–64000，默认 16000）。"),
+                                        .put("description", "最多返回字符数，默认 16000。"),
                                 ),
                         )
                         .put("required", JSONArray().put("skillId")),
@@ -62,7 +62,7 @@ internal object AgentSkillToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "skills_read_resource",
-                    description = "读取已启用 Skill 目录内的有界 UTF-8 文本资源（如 references/guide.md），不执行脚本也不越界读取。",
+                    description = "读取 Skill 目录内的文本资源（如 references/guide.md），不执行脚本。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(

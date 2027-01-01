@@ -7,6 +7,7 @@ import java.time.ZoneId
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceContextToolTest {
@@ -24,10 +25,18 @@ class DeviceContextToolTest {
                     accuracyMeters = 18.6f,
                     ageMillis = 42_900L,
                 ),
+                modelDisplayName = "显示名称",
+                modelId = "provider/model-a",
             )
         )
 
-        assertEquals(4, result.length())
+        assertEquals(5, result.length())
+        // 模型名公开可披露：显示名与 ID 原样返回，供模型被问及时读名报出。
+        result.getJSONObject("model").run {
+            assertEquals("显示名称", getString("display_name"))
+            assertEquals("provider/model-a", getString("id"))
+            assertTrue(getBoolean("disclosable"))
+        }
         assertEquals("2026-07-10T12:05:06+08:00", result.getString("datetime"))
         assertEquals("Asia/Shanghai", result.getString("timezone"))
         assertEquals("星期五", result.getString("weekday"))

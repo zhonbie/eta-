@@ -29,10 +29,8 @@ internal object AgentMindToolCatalog {
     private fun readSchema(): JSONObject =
         AgentToolSchema.function(
             name = READ,
-            description = "读取主动智能与记忆文档及探索笔记。volume 支持 focus（FOCUS.md：正在跟进、近期动态、待办想法）、" +
-                "rapport（RAPPORT.md：打扰时机、回复风格、偏好记录）、memory（MEMORY.md：长期记忆）、" +
-                "briefs（探索笔记目录或按 slug 读取单篇全文）与 all（三份概览）。" +
-                "面对开放话题、模糊近况或延续近期事项时可先读取 focus 或 briefs 了解上下文。",
+            description = "读取跟进/偏好/记忆文档与探索笔记。volume：focus 跟进事项、rapport 偏好、" +
+                "memory 长期记忆、briefs 探索笔记（带 slug 读单篇）、all 概览。延续近期事项时先读 focus。",
             parameters = JSONObject()
                 .put("type", "object")
                 .put(
@@ -43,21 +41,21 @@ internal object AgentMindToolCatalog {
                             JSONObject()
                                 .put("type", "string")
                                 .put("enum", JSONArray(listOf("focus", "rapport", "memory", "briefs", "all")))
-                                .put("description", "目标卷宗，默认 focus；传 briefs 且不带 slug 时返回简报列表，带 slug 时读取对应简报全文。"),
+                                .put("description", "目标卷宗，默认 focus。"),
                         )
                         .put(
                             "slug",
                             JSONObject()
                                 .put("type", "string")
                                 .put("maxLength", 64)
-                                .put("description", "要读取的研究简报标识（不含 .md 后缀，如 'tokyo-flight-check'）。"),
+                                .put("description", "简报标识（不含 .md）。"),
                         )
                         .put(
                             "query",
                             JSONObject()
                                 .put("type", "string")
                                 .put("maxLength", 300)
-                                .put("description", "可选的关键词过滤（不区分大小写）。"),
+                                .put("description", "可选关键词过滤。"),
                         )
                         .put(
                             "max_chars",
@@ -65,7 +63,7 @@ internal object AgentMindToolCatalog {
                                 .put("type", "integer")
                                 .put("minimum", 1_000)
                                 .put("maximum", 32_000)
-                                .put("description", "最大返回字符数，默认 12000。"),
+                                .put("description", "最多返回字符数，默认 12000。"),
                         ),
                 ),
         )

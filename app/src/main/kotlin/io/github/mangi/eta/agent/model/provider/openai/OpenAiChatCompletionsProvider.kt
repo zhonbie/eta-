@@ -81,6 +81,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
             tools = request.effectiveTools,
             purpose = request.purpose,
             toolResultImages = request.toolResultImages,
+            sessionId = request.sessionId,
         ).apply {
             if (request.purpose == ProviderRequestPurpose.COMPACTION) {
                 if (optJSONArray("tools")?.length()?.let { it > 0 } == true) {
@@ -135,6 +136,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
         tools: List<AgentToolDefinition> = emptyList(),
         purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
         toolResultImages: Map<String, List<AgentModelClient.ModelImage>> = emptyMap(),
+        sessionId: String = "",
     ): JSONObject {
         val compat = ProtocolCompat.openAiChat(config)
         val targetOrigin = ProtocolCompat.replayOrigin(EndpointKind.CHAT_COMPLETIONS, config)
@@ -174,6 +176,7 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 applyDefaultMaxTokens(request, config, compat, normalized, tools)
                 ProviderReasoning.applyOpenAiCompatibleRequest(request, config)
                 sanitizeTemperature(request, compat)
+                applyPromptCacheKey(request, compat, sessionId)
             }
         }
         return JSONObject()
@@ -191,7 +194,26 @@ internal object OpenAiChatCompletionsProvider : AgentProviderClient {
                 applyDefaultMaxTokens(request, config, compat, normalized, tools)
                 ProviderReasoning.applyOpenAiCompatibleRequest(request, config)
                 sanitizeTemperature(request, compat)
+                applyPromptCacheKey(request, compat, sessionId)
             }
+    }
+
+    /**
+     * 会话级提示缓存亲和键：兼容开关开启、存在稳定会话 ID 且用户未在额外
+     * 请求体显式设置时，写入 prompt_cache_key=sessionId（截断到 64 字符），
+     * 让中转/官方按会话路由到同一缓存节点。已有值（含显式 null）不覆盖。
+     */
+    private fun applyPromptCacheKey(
+        request: JSONObject,
+        compat: OpenAiChatProtocolCompat,
+        sessionId: String,
+    ) {
+        if (!compat.supportsPromptCacheKey || sessionId.isBlank()) return
+        if (request.has("prompt_cache_key")) return
+        request.put(
+            "prompt_cache_key",
+            ResponsesRequestBuilder.clampPromptCacheKey(sessionId),
+        )
     }
 
     private fun applyDefaultMaxTokens(

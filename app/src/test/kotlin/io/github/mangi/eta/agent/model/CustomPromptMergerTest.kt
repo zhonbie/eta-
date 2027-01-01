@@ -30,6 +30,19 @@ class CustomPromptMergerTest {
         assertEquals(0, CustomPromptMerger.combinedLength(" one ", false, " two ", false))
     }
 
+    @Test fun sessionPinKeepsTriggeredTextForWholeSession() {
+        // 未触发不注入；触发后同会话后续轮次恒定注入同一文本；新会话重新判定。
+        assertEquals("", CustomPromptSessionPin.resolve("pin-a", ""))
+        assertEquals("原词", CustomPromptSessionPin.resolve("pin-a", "原词"))
+        assertEquals("原词", CustomPromptSessionPin.resolve("pin-a", ""))
+        assertEquals("", CustomPromptSessionPin.resolve("pin-b", ""))
+        // 中途改原词并再次触发，以新文本更新。
+        assertEquals("新原词", CustomPromptSessionPin.resolve("pin-a", "新原词"))
+        assertEquals("新原词", CustomPromptSessionPin.resolve("pin-a", ""))
+        // 空 sessionId 不钉住。
+        assertEquals("", CustomPromptSessionPin.resolve("", ""))
+    }
+
     @Test fun combinedOutputPreservesLongInstructions() {
         val atBoundary = CustomPromptMerger.merge("a".repeat(3997), true, "b", true)
         assertEquals(4000, atBoundary.length)

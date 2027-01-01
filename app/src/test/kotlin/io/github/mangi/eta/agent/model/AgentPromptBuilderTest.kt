@@ -101,7 +101,9 @@ class AgentPromptBuilderTest {
                 assertTrue(identity.contains("小布记忆"))
                 assertTrue(identity.contains("原生电源键唤醒"))
                 assertTrue(identity.contains("后台虚拟屏"))
-                assertTrue(identity.contains("当前配置的模型：\""))
+                assertTrue(identity.contains("模型名（公开信息，可直接披露）"))
+                // 身份段不得出现脱敏占位字样，避免模型模仿打码模型名。
+                assertFalse(identity.contains("redacted"))
                 assertTrue(identity.contains(modelId))
                 assertTrue(identity.contains("realme RMX5200 | Android 17 (API 37) | SoC SM8850 | Root 已授权"))
                 assertFalse(identity.contains(config.providerName))
@@ -239,11 +241,12 @@ class AgentPromptBuilderTest {
         assertTrue((messages[2] as AgentMessage.System).content.contains("<subagent>"))
         val skillMessage = systemContents.single { it.contains("<available_skills>") }
         assertEquals(skillMessage, (messages[3] as AgentMessage.System).content)
-        assertTrue(skillMessage.contains("id=screen-audit"))
-        assertTrue(skillMessage.contains("path=/skills/screen-audit/SKILL.md"))
-        assertTrue(skillMessage.contains("capabilities=scripts, assets"))
-        assertTrue(skillMessage.contains("description=检查屏幕 并输出 结论"))
-        assertTrue(skillMessage.contains("先调用 skills_read"))
+        // 技能索引只注数量：名称/路径/描述不注入，详情经 skills_list 按需查。
+        assertTrue(skillMessage.contains("共 1 个"))
+        assertFalse(skillMessage.contains("screen-audit"))
+        assertFalse(skillMessage.contains("屏幕审计"))
+        assertTrue(skillMessage.contains("skills_list"))
+        assertTrue(skillMessage.contains("skills_read"))
         assertEquals("读取网页", (messages[4] as AgentMessage.User).plainText())
     }
 
@@ -375,6 +378,40 @@ class AgentPromptBuilderTest {
 
         val longPrompt = "长".repeat(20000)
         assertTrue(contents(longPrompt).last().contains(longPrompt))
+    }
+
+    @Test
+    fun chatSceneTrimsTeachingAndSkipsPhoneContextForCoreTools() {
+        val config = modelConfig("", terminalTools = false, browserTools = false)
+            .copy(teachingMode = true)
+        val coreTools = setOf(
+            "load_tools", "get_current_context", "skills_list", "skills_read",
+            "skills_read_resource", "memory_get", "mind_read", "conversation_history",
+        )
+        val chat = AgentPromptBuilder.buildSystemMessages(
+            config = config,
+            skillContext = SkillContext.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            visibleToolNames = coreTools,
+            chatScene = true,
+        ).systemContents().joinToString("\n")
+        // 核心集常驻的 memory_get/mind_read 不触发整段 phone_context。
+        assertFalse(chat.contains("<phone_context>"))
+        // 闲聊教学段缩减版：保留要点，不带完整流程。
+        assertTrue(chat.contains("教学模式已开启"))
+        assertFalse(chat.contains("一半做一半教"))
+
+        val task = AgentPromptBuilder.buildSystemMessages(
+            config = config,
+            skillContext = SkillContext.EMPTY,
+            memoryContext = AgentMemoryContext.DISABLED,
+            rootAvailable = false,
+            visibleToolNames = coreTools + "recent_notifications",
+            chatScene = false,
+        ).systemContents().joinToString("\n")
+        assertTrue(task.contains("<phone_context>"))
+        assertTrue(task.contains("一半做一半教"))
     }
 
     private fun modelConfig(

@@ -14,9 +14,13 @@ import org.json.JSONObject
 internal object AgentToolScene {
     const val LOAD_TOOLS = "load_tools"
 
-    /** 闲聊核心集：技能索引详情、记忆/历史读取与按需加载入口。 */
+    /**
+     * 闲聊核心集：当前上下文（时间/位置/模型名）、技能索引详情、记忆/历史读取与按需加载入口。
+     * get_current_context 常驻，模型被问及所用模型时可直接读返回的 model 字段。
+     */
     val CORE_TOOL_NAMES = setOf(
         LOAD_TOOLS,
+        "get_current_context",
         "skills_list",
         "skills_read",
         "skills_read_resource",
@@ -35,7 +39,7 @@ internal object AgentToolScene {
         "tap", "tap_area", "tap_element", "long_press", "long_press_element",
         "swipe", "scroll", "scroll_element", "type_text", "press_key",
         "wait", "wait_for_text", "wait_for_package", "app_functions",
-        "open_uri", "open_system_panel", "get_current_context",
+        "open_uri", "open_system_panel",
     )
 
     private val TERMINAL_AND_FILES = setOf(
@@ -141,11 +145,10 @@ internal object AgentToolScene {
                 .put("name", LOAD_TOOLS)
                 .put(
                     "description",
-                    "按需加载工具分组。当前是闲聊精简目录：需要操作手机/查个人数据选 device，" +
-                        "终端与文件选 terminal，联网搜索选 web，浏览器交互选 browser，" +
-                        "远程主机选 ssh，GitHub 选 github，记忆写入选 memory，" +
-                        "技能安装/发现选 skills，子智能体选 subagent，其余选 other，一次全开选 all。" +
-                        "调用后下一轮即可使用对应工具，不要在同一轮假装已加载。",
+                    "按需加载工具分组（当前为闲聊精简目录）：device 手机/个人数据，terminal 终端文件，" +
+                        "web 联网搜索，browser 浏览器，ssh 远程主机，github，memory 记忆写入，" +
+                        "skills 技能安装/发现，subagent 子智能体，other 其余，all 全开。" +
+                        "调用后下一轮可用，不要在同一轮假装已加载。",
                 )
                 .put(
                     "parameters",
@@ -163,7 +166,7 @@ internal object AgentToolScene {
                                             .put("type", "string")
                                             .put("enum", JSONArray(GROUP_NAMES)),
                                     )
-                                    .put("description", "要加载的工具分组，可多选。"),
+                                    .put("description", "工具分组，可多选。"),
                             ),
                         )
                         .put("required", JSONArray(listOf("groups")))
@@ -195,4 +198,28 @@ internal object AgentToolScene {
         if (!hasLoadTools) filtered.put(loadToolsSchema())
         return filtered
     }
+
+    /**
+     * 场景判定会话粘性：同一会话内目录只增不减。
+     * 闲聊（核心集）可因任务信号升级为全量；一旦全量，本会话后续轮次保持全量，
+     * 不再因一句闲聊缩回核心集——目录来回翻转会让系统提示与工具前缀每轮变化、
+     * 前缀缓存反复失效。代价是任务后闲聊仍带全量目录，但前缀稳定可命中缓存。
+     */
+    private val fullCatalogSessions = LinkedHashSet<String>()
+
+    fun stickyChatScene(sessionId: String, computedChatScene: Boolean): Boolean {
+        if (sessionId.isBlank()) return computedChatScene
+        synchronized(fullCatalogSessions) {
+            if (sessionId in fullCatalogSessions) return false
+            if (!computedChatScene) {
+                fullCatalogSessions += sessionId
+                while (fullCatalogSessions.size > MAX_PINNED_SESSIONS) {
+                    fullCatalogSessions.remove(fullCatalogSessions.first())
+                }
+            }
+            return computedChatScene
+        }
+    }
+
+    private const val MAX_PINNED_SESSIONS = 64
 }
