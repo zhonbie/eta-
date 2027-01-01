@@ -192,6 +192,11 @@ dependencies {
     implementation(libs.jsoup)
     // SSH 远程终端（mwiede/jsch，BSD）：纯 Java SSH2 客户端
     implementation(libs.jsch)
+    // BouncyCastle：Android 没有 Java 15 的 EdDSA，JSch 在 Android 上走 Java 8 类，
+    // ssh-ed25519、curve25519-sha256、chacha20-poly1305 都靠随包 BC 实现；
+    // 没有它现代服务器（只开 ed25519 主机钥匙/新算法）会协商失败。
+    // 注册方式与系统同名 BC provider 的冲突处理见 SshSession.registerSshBouncyCastleProvider。
+    implementation(libs.bouncy.castle)
     implementation(libs.commons.compress)
     implementation(libs.xz)
     compileOnly(libs.libxposed.api)

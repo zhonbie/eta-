@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_field_host_paste_hint">You can paste ssh://user@host:port, user@host:port, or ssh -p port user@host; it will be split into the fields automatically</string>
+    <string name="ssh_host_key_first_target_message">First connection to "%1$s" (%2$s:%3$d). Verify the fingerprint matches your server, then trust it. Waiting to confirm does not consume the connection timeout.\n\n%4$s\n%5$s</string>
+    <string name="ssh_host_key_changed_target_message">Warning: "%1$s" (%2$s:%3$d) presented a different host key than the one you trusted. This can mean the server was reinstalled, or someone is intercepting the connection. Do not continue unless you are sure.\n\nNew: %4$s %5$s\nTrusted: %6$s</string>
+    <string name="ssh_error_unreachable">Network unreachable. Check your connection and that the address is correct.</string>
+    <string name="ssh_error_closed">The server closed the connection early. SSH may not be ready, or a firewall may be blocking it; try again later.</string>
+</resources>

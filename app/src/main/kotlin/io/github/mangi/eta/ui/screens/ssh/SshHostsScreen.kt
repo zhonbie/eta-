@@ -29,6 +29,9 @@ import io.github.mangi.eta.agent.ssh.SshCredential
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostInputError
 import io.github.mangi.eta.agent.ssh.SshHostStore
+import io.github.mangi.eta.agent.ssh.SshTestedFingerprint
+import io.github.mangi.eta.agent.ssh.parseSshTargetInput
+import io.github.mangi.eta.agent.ssh.sshHostTargetEquals
 import io.github.mangi.eta.agent.ssh.validateSshHostInput
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
@@ -395,8 +398,8 @@ private data class SshHostDraft(
     val workingDirectory: String,
     val compressionEnabled: Boolean,
     val clearFingerprint: Boolean,
-    /** 测试连接时用户已确认的指纹，保存后一并落盘，避免保存后还要再确认一次。 */
-    val testedFingerprint: Pair<String?, String>?,
+    /** 测试连接时用户已确认的指纹（绑定测试目标），保存后一并落盘，避免再确认一次。 */
+    val testedFingerprint: SshTestedFingerprint?,
 )
 
 private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Result<String> =
@@ -417,9 +420,16 @@ private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Res
         if (draft.clearFingerprint) {
             store.clearKnownHostKey(savedId)
         } else {
-            draft.testedFingerprint?.let { (keyType, fingerprint) ->
-                store.updateKnownHostKey(savedId, keyType, fingerprint)
-            }
+            // 只在保存目标与测试目标一致时落盘测试指纹；测试后改过地址/端口
+            // 则丢弃，保存后首次连接新目标重新确认（存储层还会再核对一次）。
+            draft.testedFingerprint
+                ?.takeIf { it.matches(draft.host, draft.port) }
+                ?.let { tested ->
+                    store.updateKnownHostKey(
+                        savedId, tested.keyType, tested.fingerprint,
+                        tested.host, tested.port,
+                    )
+                }
         }
         savedId
     }
@@ -452,8 +462,40 @@ private fun SshHostForm(
     var testing by remember { mutableStateOf(false) }
     var testSucceeded by remember { mutableStateOf(false) }
     var testError by remember { mutableStateOf<SshConnectError?>(null) }
-    var testedFingerprint by remember { mutableStateOf<Pair<String?, String>?>(null) }
+    var testedFingerprint by remember { mutableStateOf<SshTestedFingerprint?>(null) }
     val hasStoredCredential = initial != null
+
+    /**
+     * 把主机栏的粘贴内容（ssh://user@host:port、user@host:port、
+     * ssh -p 25966 user@host 等）拆分填充到名称/用户名/端口。
+     * 返回是否成功拆分；拆不开保留原文，校验会拒绝整串误填。
+     * 名称只在为空时填充，不覆盖用户已起的名字；粘贴没带的用户名/端口保留原值。
+     */
+    fun applyPastedTarget(raw: String): Boolean {
+        val parsed = parseSshTargetInput(raw) ?: return false
+        // 纯主机名不算粘贴拆分，避免打字途中被改写。
+        if (parsed.username == null && parsed.port == null &&
+            parsed.host == raw.trim()
+        ) {
+            return false
+        }
+        host = parsed.host
+        parsed.username?.let { username = it }
+        parsed.port?.let { portText = it.toString() }
+        if (name.isBlank()) name = parsed.suggestedName
+        // 目标变了：此前测试确认的指纹与测试结果全部作废。
+        testedFingerprint = null
+        testSucceeded = false
+        testError = null
+        return true
+    }
+
+    /** 目标字段被改动后，测试指纹/结果作废（指纹只绑定测试时的 host:port）。 */
+    fun invalidateTestResult() {
+        testedFingerprint = null
+        testSucceeded = false
+        testError = null
+    }
 
     fun buildCredential(): SshCredential? = when (authType) {
         SshAuthType.PASSWORD ->
@@ -468,6 +510,9 @@ private fun SshHostForm(
     }
 
     fun validate(): Boolean {
+        // 保存/测试前再拆一次：逐字打出的 user@host:port 也能正确填充，
+        // 拆不开的整串由校验拒绝，不会把命令/URL 当主机名保存。
+        applyPastedTarget(host)
         val validation = validateSshHostInput(
             name = name,
             host = host,
@@ -494,7 +539,20 @@ private fun SshHostForm(
         SettingsTextField(
             label = stringResource(R.string.ssh_field_host),
             value = host,
-            onChange = { host = it },
+            onChange = { input ->
+                val looksPasted = input.length - host.length > 1 ||
+                    "://" in input || input.any { it.isWhitespace() }
+                if (looksPasted && applyPastedTarget(input)) {
+                    // 已拆分填充各栏，主机栏只留干净的主机名/IP。
+                } else {
+                    if (input.trim() != host.trim()) invalidateTestResult()
+                    host = input
+                }
+            },
+        )
+        Text(
+            text = stringResource(R.string.ssh_field_host_paste_hint),
+            fontSize = 12.sp,
         )
         SettingsTextField(
             label = stringResource(R.string.ssh_field_username),
@@ -504,7 +562,11 @@ private fun SshHostForm(
         SettingsTextField(
             label = stringResource(R.string.ssh_field_port),
             value = portText,
-            onChange = { portText = it.filter(Char::isDigit).take(5) },
+            onChange = { input ->
+                val filtered = input.filter(Char::isDigit).take(5)
+                if (filtered != portText) invalidateTestResult()
+                portText = filtered
+            },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChoiceChip(
@@ -617,13 +679,26 @@ private fun SshHostForm(
             onCheckedChange = { compressionEnabled = it },
         )
         // 主机指纹状态：已信任的显示出来，未确认的说明首次连接核对。
-        val knownFingerprint = initial?.knownHostFingerprint?.takeIf { it.isNotBlank() }
+        // 地址/端口已改动时旧指纹作废，显示为未确认，不误导用户以为还受信任。
+        val targetUnchangedForFingerprint = initial != null &&
+            sshHostTargetEquals(
+                initial.host, initial.port,
+                host.trim(), portText.trim().toIntOrNull() ?: -1,
+            )
+        val knownFingerprint = initial?.knownHostFingerprint
+            ?.takeIf { it.isNotBlank() && targetUnchangedForFingerprint }
+        val testedForCurrentTarget = testedFingerprint?.takeIf { tested ->
+            tested.matches(host.trim(), portText.trim().toIntOrNull() ?: -1)
+        }
         Text(
             text = stringResource(R.string.ssh_fingerprint_status_title) + "：" +
-                if (knownFingerprint != null) {
-                    (initial?.knownHostKeyType.orEmpty() + " " + knownFingerprint).trim()
-                } else {
-                    stringResource(R.string.ssh_fingerprint_not_confirmed)
+                when {
+                    testedForCurrentTarget != null ->
+                        (testedForCurrentTarget.keyType.orEmpty() + " " +
+                            testedForCurrentTarget.fingerprint).trim()
+                    knownFingerprint != null ->
+                        (initial?.knownHostKeyType.orEmpty() + " " + knownFingerprint).trim()
+                    else -> stringResource(R.string.ssh_fingerprint_not_confirmed)
                 },
             fontSize = 12.sp,
         )
@@ -713,12 +788,28 @@ private fun SshHostForm(
                         } else {
                             null
                         },
+                        knownHostBoundHost = if (targetUnchanged) {
+                            initial?.knownHostBoundHost ?: initial?.host
+                        } else {
+                            null
+                        },
+                        knownHostBoundPort = if (targetUnchanged) {
+                            initial?.knownHostBoundPort ?: initial?.port
+                        } else {
+                            null
+                        },
                     )
                     SshConnectionManager.testConnection(
                         host = draftHost,
                         credential = credential,
                         onFingerprintAccepted = { keyType, fingerprint ->
-                            testedFingerprint = keyType to fingerprint
+                            // 指纹与测试目标一起记住；之后改地址/端口即作废。
+                            testedFingerprint = SshTestedFingerprint(
+                                host = draftHost.host,
+                                port = draftHost.port,
+                                keyType = keyType,
+                                fingerprint = fingerprint,
+                            )
                         },
                     ) { failure: SshConnectError? ->
                         testing = false
@@ -751,7 +842,9 @@ private fun SshHostForm(
                             workingDirectory = workingDirectory,
                             compressionEnabled = compressionEnabled,
                             clearFingerprint = clearFingerprint,
-                            testedFingerprint = testedFingerprint,
+                            testedFingerprint = testedFingerprint?.takeIf { tested ->
+                                tested.matches(host.trim(), portText.trim().toInt())
+                            },
                         ),
                     )
                 },

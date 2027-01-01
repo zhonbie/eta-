@@ -1,6 +1,11 @@
 package io.github.mangi.eta.agent.ssh
 
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.security.Security
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -77,7 +82,45 @@ class SshHostTest {
                 SshHostKeyPrompt("ssh-ed25519", "SHA256:new", "SHA256:old"),
             ),
         )
-        assertEquals(SshConnectError.GENERIC, classifySshConnectError(null, null))
+        assertEquals(SshConnectError.GENERIC, classifySshConnectError(null as String?, null))
+        // 协商失败文案含 host key 字样也不能误报成指纹问题。
+        assertEquals(
+            SshConnectError.ALGORITHM_NEGOTIATION,
+            classifySshConnectError("Algorithm negotiation fail: no matching host key type found", null),
+        )
+        assertEquals(
+            SshConnectError.DNS_FAILED,
+            classifySshConnectError("session.connect: java.net.UnknownHostException: x", null),
+        )
+        assertEquals(
+            SshConnectError.CONNECTION_REFUSED,
+            classifySshConnectError("session.connect: java.net.ConnectException: Connection refused", null),
+        )
+        assertEquals(
+            SshConnectError.TIMEOUT,
+            classifySshConnectError("session.connect: java.net.SocketTimeoutException: connect timed out", null),
+        )
+        assertEquals(
+            SshConnectError.NETWORK_UNREACHABLE,
+            classifySshConnectError("No route to host", null),
+        )
+        assertEquals(
+            SshConnectError.CONNECTION_CLOSED,
+            classifySshConnectError("connection is closed by foreign host", null),
+        )
+        // cause 链类型优先于外层文案。
+        assertEquals(
+            SshConnectError.DNS_FAILED,
+            classifySshConnectThrowable(RuntimeException("wrap", UnknownHostException("x")), null),
+        )
+        assertEquals(
+            SshConnectError.CONNECTION_REFUSED,
+            classifySshConnectThrowable(RuntimeException("wrap", ConnectException("refused")), null),
+        )
+        assertEquals(
+            SshConnectError.TIMEOUT,
+            classifySshConnectThrowable(RuntimeException("wrap", SocketTimeoutException("t")), null),
+        )
     }
 
     @Test
@@ -127,5 +170,182 @@ class SshHostTest {
         val attach = sshStartupInput(host(SshConnectionMode.EXISTING_SESSION, command = "my session!"))
         assertTrue(attach!!.contains("tmux new-session -A -s 'mysession'"))
         assertEquals("baize", sshTmuxSessionName("  !!!  "))
+    }
+
+    @Test
+    fun pasteParsingSplitsCommonForms() {
+        parseSshTargetInput("ssh://root@example.com:25966").let { parsed ->
+            assertEquals("example.com", parsed?.host)
+            assertEquals("root", parsed?.username)
+            assertEquals(25966, parsed?.port)
+            assertEquals("example.com", parsed?.suggestedName)
+        }
+        parseSshTargetInput("ssh://example.com/").let { parsed ->
+            assertEquals("example.com", parsed?.host)
+            assertNull(parsed?.username)
+            assertNull(parsed?.port)
+        }
+        parseSshTargetInput("root@example.com").let { parsed ->
+            assertEquals("example.com", parsed?.host)
+            assertEquals("root", parsed?.username)
+            assertNull(parsed?.port)
+        }
+        parseSshTargetInput("root@example.com:2222").let { parsed ->
+            assertEquals(2222, parsed?.port)
+        }
+        parseSshTargetInput("example.com:2222").let { parsed ->
+            assertEquals("example.com", parsed?.host)
+            assertNull(parsed?.username)
+            assertEquals(2222, parsed?.port)
+        }
+        parseSshTargetInput("ssh -p 25966 root@example.com").let { parsed ->
+            assertEquals("example.com", parsed?.host)
+            assertEquals("root", parsed?.username)
+            assertEquals(25966, parsed?.port)
+        }
+        parseSshTargetInput("ssh -l admin -p25966 example.com").let { parsed ->
+            assertEquals("admin", parsed?.username)
+            assertEquals(25966, parsed?.port)
+        }
+        parseSshTargetInput("ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=ask root@10.0.0.1").let { parsed ->
+            assertEquals("10.0.0.1", parsed?.host)
+            assertEquals("root", parsed?.username)
+        }
+        parseSshTargetInput("root@[2001:db8::1]:2222").let { parsed ->
+            assertEquals("2001:db8::1", parsed?.host)
+            assertEquals(2222, parsed?.port)
+        }
+        parseSshTargetInput("2001:db8::1").let { parsed ->
+            assertEquals("2001:db8::1", parsed?.host)
+            assertNull(parsed?.port)
+        }
+        // 纯主机名只回 host，不覆盖已填用户名/端口。
+        parseSshTargetInput("example.com").let { parsed ->
+            assertEquals("example.com", parsed?.host)
+            assertNull(parsed?.username)
+            assertNull(parsed?.port)
+        }
+    }
+
+    @Test
+    fun pasteParsingRejectsWholeStringMisFills() {
+        // 带密码的 URI、带路径、远程命令、未知选项、坏端口都拒绝，绝不整串当主机名。
+        assertNull(parseSshTargetInput("ssh://root:secret@example.com:22"))
+        assertNull(parseSshTargetInput("ssh://root@example.com/some/path"))
+        assertNull(parseSshTargetInput("https://example.com"))
+        assertNull(parseSshTargetInput("ssh root@example.com ls -la"))
+        assertNull(parseSshTargetInput("ssh --unknown-option root@example.com"))
+        assertNull(parseSshTargetInput("root@example.com:99999"))
+        assertNull(parseSshTargetInput("root@example.com:abc"))
+        assertNull(parseSshTargetInput("root@@example.com"))
+        assertNull(parseSshTargetInput("not a host"))
+        assertNull(parseSshTargetInput(""))
+        // 校验层同样拒绝未拆分的整串与单冒号 host:port。
+        assertFalse(isValidSshHostName("root@example.com"))
+        assertFalse(isValidSshHostName("example.com:22"))
+        assertFalse(isValidSshHostName("ssh://example.com"))
+        assertTrue(isValidSshHostName("example.com"))
+        assertTrue(isValidSshHostName("2001:db8::1"))
+        assertFalse(isValidSshHostName("999.1.1.1"))
+    }
+
+    @Test
+    fun fingerprintBindingInvalidatesOnTargetChange() {
+        val tested = SshTestedFingerprint("Example.COM.", 2222, "ssh-ed25519", "SHA256:x")
+        assertTrue(tested.matches("example.com", 2222))
+        assertFalse(tested.matches("example.com", 22))
+        assertFalse(tested.matches("other.example.com", 2222))
+
+        fun hostWithBound(boundHost: String?, boundPort: Int?) = SshHost(
+            id = "1",
+            name = "server",
+            host = "example.com",
+            port = 2222,
+            username = "root",
+            authType = SshAuthType.PASSWORD,
+            knownHostKeyType = "ssh-ed25519",
+            knownHostFingerprint = "SHA256:x",
+            knownHostBoundHost = boundHost,
+            knownHostBoundPort = boundPort,
+        )
+        assertEquals("SHA256:x", hostWithBound("example.com", 2222).effectiveKnownFingerprint)
+        // 改端口/地址后旧指纹与旧类型都作废，必须重新确认、重新协商类型。
+        assertNull(hostWithBound("example.com", 22).effectiveKnownFingerprint)
+        assertNull(hostWithBound("other.example.com", 2222).effectiveKnownHostKeyType)
+    }
+
+    @Test
+    fun autoReconnectPolicyCapsImmediateExitLoop() {
+        val policy = SshAutoReconnectPolicy()
+        var now = 0L
+        // 连上立刻退出循环：成功不清零，最多自动重连 3 次后停下。
+        repeat(3) {
+            policy.onConnected(now)
+            now += 1_000L
+            assertTrue(policy.onSessionClosed(now))
+            now += 3_000L
+        }
+        policy.onConnected(now)
+        now += 1_000L
+        assertFalse(policy.onSessionClosed(now))
+        assertEquals(3, policy.attempts)
+        // 手动重连清零后可再自动重连。
+        policy.reset()
+        policy.onConnected(now)
+        assertTrue(policy.onSessionClosed(now + 1_000L))
+    }
+
+    @Test
+    fun autoReconnectPolicyStableConnectionAndFailures() {
+        val policy = SshAutoReconnectPolicy()
+        // 稳定满 60 秒后断线：新窗口，计数从头。
+        policy.onConnected(0L)
+        assertTrue(policy.onSessionClosed(1_000L))
+        policy.onConnected(4_000L)
+        assertTrue(policy.onSessionClosed(4_000L + 61_000L))
+        assertEquals(1, policy.attempts)
+        // 自动重连尝试连续连接失败同样受总上限。
+        assertTrue(policy.onAutoConnectFailure(70_000L))
+        assertFalse(policy.onAutoConnectFailure(73_000L))
+    }
+
+    @Test
+    fun startupCommandNotRepeatedOnAutoReconnect() {
+        val host = SshHost(
+            id = "1",
+            name = "server",
+            host = "example.com",
+            port = 22,
+            username = "root",
+            authType = SshAuthType.PASSWORD,
+            connectionMode = SshConnectionMode.STARTUP_COMMAND,
+            startupCommand = "./run.sh",
+            workingDirectory = "/srv",
+        )
+        assertEquals("cd -- '/srv'\n./run.sh\n", sshStartupInput(host))
+        // 自动重连只 cd，不重复执行启动命令。
+        assertEquals(
+            "cd -- '/srv'\n",
+            sshStartupInput(host, includeStartupCommand = false),
+        )
+    }
+
+    @Test
+    fun bouncyCastleProviderRegistersBundledImplementation() {
+        registerSshBouncyCastleProvider()
+        // 幂等：重复注册不抛错、不重复添加。
+        registerSshBouncyCastleProvider()
+        val provider = Security.getProvider("BC")
+        assertEquals(
+            "org.bouncycastle.jce.provider.BouncyCastleProvider",
+            provider?.javaClass?.name,
+        )
+        // ed25519 与 chacha20-poly1305 所需的 JCA 算法应可从随包 BC 取得。
+        assertTrue(
+            java.security.KeyPairGenerator.getInstance("Ed25519", "BC") != null,
+        )
+        assertTrue(
+            javax.crypto.Cipher.getInstance("ChaCha20-Poly1305", "BC") != null,
+        )
     }
 }

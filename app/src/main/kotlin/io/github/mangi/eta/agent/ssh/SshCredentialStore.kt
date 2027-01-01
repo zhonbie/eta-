@@ -81,7 +81,8 @@ internal class SshHostStore(context: Context) {
                 updatedAt = now,
             )
         } else {
-            val targetChanged = existing.host != host.trim() || existing.port != port
+            // 目标比较对主机名大小写/尾点不敏感：只改大小写不作废已信任指纹。
+            val targetChanged = !sshHostTargetEquals(existing.host, existing.port, host, port)
             existing.copy(
                 name = name.trim(),
                 host = host.trim(),
@@ -97,6 +98,8 @@ internal class SshHostStore(context: Context) {
                 passphrase = credential?.passphrase ?: existing.passphrase,
                 knownHostKeyType = if (targetChanged) null else existing.knownHostKeyType,
                 knownHostFingerprint = if (targetChanged) null else existing.knownHostFingerprint,
+                knownHostBoundHost = if (targetChanged) null else existing.knownHostBoundHost,
+                knownHostBoundPort = if (targetChanged) null else existing.knownHostBoundPort,
                 updatedAt = now,
             )
         }
@@ -112,17 +115,37 @@ internal class SshHostStore(context: Context) {
         writeRecords(records)
     }
 
-    /** TOFU 确认通过后保存主机指纹；之后连接指纹不一致将强警告。 */
+    /**
+     * TOFU 确认通过后保存主机指纹，并绑定确认时的目标 [boundHost]:[boundPort]。
+     * 记录当前目标与绑定不一致（确认后地址被改过）时拒绝写入并返回 false，
+     * 绝不把对旧目标的信任套到新目标上；下次连接新目标会重新确认。
+     */
     @Synchronized
-    fun updateKnownHostKey(id: String, keyType: String?, fingerprint: String) {
+    fun updateKnownHostKey(
+        id: String,
+        keyType: String?,
+        fingerprint: String,
+        boundHost: String,
+        boundPort: Int,
+    ): Boolean {
+        var applied = false
         val records = readRecords().map { record ->
-            if (record.id == id) {
-                record.copy(knownHostKeyType = keyType, knownHostFingerprint = fingerprint)
+            if (record.id == id &&
+                sshHostTargetEquals(record.host, record.port, boundHost, boundPort)
+            ) {
+                applied = true
+                record.copy(
+                    knownHostKeyType = keyType,
+                    knownHostFingerprint = fingerprint,
+                    knownHostBoundHost = boundHost.trim(),
+                    knownHostBoundPort = boundPort,
+                )
             } else {
                 record
             }
         }
-        writeRecords(records)
+        if (applied) writeRecords(records)
+        return applied
     }
 
     /** 清除已保存指纹，下次连接重新走首次确认。 */
@@ -130,7 +153,12 @@ internal class SshHostStore(context: Context) {
     fun clearKnownHostKey(id: String) {
         val records = readRecords().map { record ->
             if (record.id == id) {
-                record.copy(knownHostKeyType = null, knownHostFingerprint = null)
+                record.copy(
+                    knownHostKeyType = null,
+                    knownHostFingerprint = null,
+                    knownHostBoundHost = null,
+                    knownHostBoundPort = null,
+                )
             } else {
                 record
             }
@@ -245,6 +273,9 @@ private data class SshHostRecord(
     val passphrase: String? = null,
     val knownHostKeyType: String? = null,
     val knownHostFingerprint: String? = null,
+    // 指纹绑定目标：旧存档没有这两个键，读出时按记录当时目标补齐（见 toHost）。
+    val knownHostBoundHost: String? = null,
+    val knownHostBoundPort: Int? = null,
     val updatedAt: Long = 0L,
 ) {
     fun toHost(): SshHost = SshHost(
@@ -261,6 +292,12 @@ private data class SshHostRecord(
         compressionEnabled = compressionEnabled,
         knownHostKeyType = knownHostKeyType,
         knownHostFingerprint = knownHostFingerprint,
+        // 旧存档的指纹是在当时目标上确认的、且改目标时已被清掉，
+        // 因此缺绑定字段时按记录当前 host:port 补齐是安全的。
+        knownHostBoundHost = knownHostBoundHost
+            ?: host.takeIf { !knownHostFingerprint.isNullOrBlank() },
+        knownHostBoundPort = knownHostBoundPort
+            ?: port.takeIf { !knownHostFingerprint.isNullOrBlank() },
         updatedAt = updatedAt,
     )
 

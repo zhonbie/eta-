@@ -20,6 +20,7 @@ okhttp = "5.5.1"
 nimbusJoseJwt = "10.11"
 jsoup = "1.24.1"
 jsch = "2.28.10"
+bouncyCastle = "1.87"
 desugarJdkLibs = "2.1.5"
 kotlinx-serialization = "1.13.0"
 kotlinx-coroutines = "1.11.0"
@@ -65,6 +66,7 @@ okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref 
 nimbus-jose-jwt = { group = "com.nimbusds", name = "nimbus-jose-jwt", version.ref = "nimbusJoseJwt" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
+bouncy-castle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncyCastle" }
 desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugarJdkLibs" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinx-serialization" }

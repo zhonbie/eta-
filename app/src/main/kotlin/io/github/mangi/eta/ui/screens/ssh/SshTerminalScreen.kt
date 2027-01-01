@@ -305,5 +305,7 @@ internal fun SshConnectError.messageRes(): Int = when (this) {
     SshConnectError.CONNECTION_REFUSED -> R.string.ssh_error_refused
     SshConnectError.ALGORITHM_NEGOTIATION -> R.string.ssh_error_algorithm
     SshConnectError.PRIVATE_KEY_INVALID -> R.string.ssh_error_private_key_parse
+    SshConnectError.NETWORK_UNREACHABLE -> R.string.ssh_error_unreachable
+    SshConnectError.CONNECTION_CLOSED -> R.string.ssh_error_closed
     SshConnectError.GENERIC -> R.string.ssh_error_generic
 }

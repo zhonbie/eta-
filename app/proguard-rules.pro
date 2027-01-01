@@ -73,3 +73,13 @@
 -keep class io.github.mangi.eta.agent.context.DmpSqliteQueryMain {
     public static void main(java.lang.String[]);
 }
+
+# ── SSH（JSch + BouncyCastle）──────────────────────────────────────────────
+# JSch 按配置里的类名字符串反射加载算法实现（jce/bc 包），BouncyCastle 的
+# provider 与轻量 API 也大量反射/服务加载；R8 看不见这些引用会裁掉，
+# release 包将协商失败或找不到算法。整体保留两包，代价是 APK 变大，
+# 正确性优先；不要改成只保留入口类。
+-keep class com.jcraft.jsch.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.bouncycastle.**

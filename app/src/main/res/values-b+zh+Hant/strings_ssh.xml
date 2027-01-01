@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ssh_field_host_paste_hint">可直接貼上 ssh://user@host:port、user@host:port 或 ssh -p 連接埠 user@host，會自動拆分填入</string>
+    <string name="ssh_host_key_first_target_message">首次連接「%1$s」（%2$s:%3$d）。請核對指紋與伺服器一致後再信任，等待確認期間不會消耗連接逾時。\n\n%4$s\n%5$s</string>
+    <string name="ssh_host_key_changed_target_message">警告：「%1$s」（%2$s:%3$d）出示的主機金鑰與你之前信任的不一致。可能是伺服器重裝了，也可能是連接被劫持。不確定就不要繼續。\n\n新指紋：%4$s %5$s\n已信任：%6$s</string>
+    <string name="ssh_error_unreachable">網路不可達，檢查網路連接以及地址是否正確。</string>
+    <string name="ssh_error_closed">伺服器提前斷開了連接，可能是 SSH 服務未就緒或被防火牆攔截，請稍後重試。</string>
+</resources>

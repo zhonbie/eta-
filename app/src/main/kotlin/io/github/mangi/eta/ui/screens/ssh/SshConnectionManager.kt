@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.ssh.SshAutoReconnectPolicy
 import io.github.mangi.eta.agent.ssh.SshConnectError
 import io.github.mangi.eta.agent.ssh.SshConnectException
 import io.github.mangi.eta.agent.ssh.SshCredential
@@ -286,9 +287,15 @@ internal fun SshHostKeyPromptDialog() {
             if (current.changed) R.string.ssh_host_key_changed_title
             else R.string.ssh_host_key_first_title,
         ),
+        // 弹窗同时显示主机名、地址与指纹：用户核对的是「哪台机器的哪把钥匙」，
+        // 不是一串孤立的指纹。等待确认期间没有打开的连接（探针已断开），
+        // 不消耗连接超时，慢慢核对也不会被服务器掐断。
         summary = stringResource(
-            if (current.changed) R.string.ssh_host_key_changed_message
-            else R.string.ssh_host_key_first_message,
+            if (current.changed) R.string.ssh_host_key_changed_target_message
+            else R.string.ssh_host_key_first_target_message,
+            current.hostName.ifBlank { current.host },
+            current.host,
+            current.port,
             current.keyType.orEmpty(),
             current.fingerprint,
             current.previousFingerprint.orEmpty(),
@@ -344,8 +351,15 @@ internal class SshTerminalController(
     @Volatile
     private var closedByUser = false
 
+    /**
+     * 自动重连总上限：窗口内最多 3 次，连接成功不清零（防连上立刻退出的
+     * 无限循环），稳定连接满 60 秒后断线才给新窗口。手动连接/断开清零。
+     */
+    private val reconnectPolicy = SshAutoReconnectPolicy()
+
+    /** 连接代次：手动断开/重连时递增，旧会话的迟到回调据此作废。 */
     @Volatile
-    private var autoReconnectAttempts = 0
+    private var connectGeneration = 0
 
     private var lastCols = DEFAULT_COLS
     private var lastRows = DEFAULT_ROWS
@@ -382,21 +396,24 @@ internal class SshTerminalController(
     fun ensureConnected() {
         if (connecting || session?.isConnected == true) return
         closedByUser = false
-        connect()
+        reconnectPolicy.reset()
+        connect(autoReconnect = false)
     }
 
     fun reconnect() {
         if (connecting) return
-        autoReconnectAttempts = 0
+        reconnectPolicy.reset()
+        connectGeneration += 1
         session?.close()
         session = null
         closedByUser = false
-        connect()
+        connect(autoReconnect = false)
     }
 
     fun disconnect() {
         closedByUser = true
-        autoReconnectAttempts = 0
+        reconnectPolicy.reset()
+        connectGeneration += 1
         session?.close()
         session = null
         setStatus(SshConnectionStatus.DISCONNECTED, null)
@@ -405,6 +422,8 @@ internal class SshTerminalController(
     /** 主机被删除时彻底关闭；之后控制器不再复用。 */
     fun close() {
         closedByUser = true
+        reconnectPolicy.reset()
+        connectGeneration += 1
         session?.close()
         session = null
     }
@@ -440,7 +459,7 @@ internal class SshTerminalController(
         )
     }
 
-    private fun connect() {
+    private fun connect(autoReconnect: Boolean) {
         if (connecting) return
         connecting = true
         hostNotFound = false
@@ -469,18 +488,29 @@ internal class SshTerminalController(
                         SshConnectionManager.awaitHostKeyDecision(prompt)
                     },
                     onHostKeyAccepted = { keyType, fingerprint ->
-                        runCatching { store.updateKnownHostKey(hostId, keyType, fingerprint) }
+                        // 指纹绑定本次连接的目标落盘；期间地址被改过则存储层拒绝写入。
+                        runCatching {
+                            store.updateKnownHostKey(
+                                hostId, keyType, fingerprint, host.host, host.port,
+                            )
+                        }
                         SshConnectionManager.notifyHostsChanged()
                     },
                 )
                 session = newSession
+                val generation = connectGeneration
                 newSession.connect(
                     cols = cols,
                     rows = rows,
                     onOutput = { chunk -> onOutput(chunk) },
-                    onClosed = { onSessionClosed() },
+                    onClosed = { onSessionClosed(newSession, generation) },
+                    // 自动重连不重复执行启动命令（防副作用命令被反复跑）；
+                    // cd 与 tmux 接入仍执行。手动连接才跑启动命令。
+                    includeStartupCommand = !autoReconnect,
                 )
-                autoReconnectAttempts = 0
+                // 连接成功不清零重连计数：连上立刻退出时计数继续累积，
+                // 窗口内总上限 3 次后停下；稳定满 60 秒由策略在断线时清零。
+                reconnectPolicy.onConnected(System.currentTimeMillis())
                 SshConnectionManager.markUsed(hostId)
                 withContext(Dispatchers.Main) {
                     if (!closedByUser && newSession.isConnected) {
@@ -495,8 +525,17 @@ internal class SshTerminalController(
                 newSession.resize(lastCols, lastRows)
             } catch (failure: SshConnectException) {
                 session = null
-                withContext(Dispatchers.Main) {
-                    setStatus(SshConnectionStatus.FAILED, failure.kind)
+                // 自动重连尝试本身失败（网络类）同样受窗口总上限约束；
+                // 认证/指纹/私钥类失败重试无意义，直接停下报错。
+                if (autoReconnect && !closedByUser &&
+                    failure.kind in RETRYABLE_ERRORS &&
+                    reconnectPolicy.onAutoConnectFailure(System.currentTimeMillis())
+                ) {
+                    scheduleAutoReconnect()
+                } else {
+                    withContext(Dispatchers.Main) {
+                        setStatus(SshConnectionStatus.FAILED, failure.kind)
+                    }
                 }
             } catch (_: Exception) {
                 session = null
@@ -549,27 +588,36 @@ internal class SshTerminalController(
         scope.launch(Dispatchers.Main) { frame = next }
     }
 
-    private fun onSessionClosed() {
+    private fun onSessionClosed(closedSession: SshSession, generation: Int) {
         flushFrame()
         scope.launch(Dispatchers.Main) {
             if (closedByUser) return@launch
+            // 旧会话（已被手动断开/重连取代）的迟到回调不能触发重连。
+            if (generation != connectGeneration || session !== closedSession) return@launch
             if (status != SshConnectionStatus.CONNECTED &&
                 status != SshConnectionStatus.CONNECTING
             ) {
                 return@launch
             }
             session = null
-            // 已连接状态下意外断线：有限次自动重连（间隔递增），失败后停在断开状态
-            // 由用户手动重连；认证/指纹类失败不会走到这里（连接阶段已报错）。
-            if (status == SshConnectionStatus.CONNECTED &&
-                autoReconnectAttempts < MAX_AUTO_RECONNECT_ATTEMPTS
-            ) {
-                autoReconnectAttempts += 1
-                setStatus(SshConnectionStatus.CONNECTING, null)
-                delay(AUTO_RECONNECT_DELAY_MS * autoReconnectAttempts)
-                if (!closedByUser && session == null) connect()
+            // 意外断线（含连上立刻退出）：窗口内最多自动重连 3 次，
+            // 计数不因连接成功清零；到上限后停在断开状态，由用户手动重连。
+            if (reconnectPolicy.onSessionClosed(System.currentTimeMillis())) {
+                scheduleAutoReconnect()
             } else {
                 setStatus(SshConnectionStatus.DISCONNECTED, null)
+            }
+        }
+    }
+
+    /** 按已用次数递增间隔安排下一次自动重连；等待期间手动断开/重连则作废。 */
+    private fun scheduleAutoReconnect() {
+        val generation = connectGeneration
+        scope.launch(Dispatchers.Main) {
+            setStatus(SshConnectionStatus.CONNECTING, null)
+            delay(AUTO_RECONNECT_DELAY_MS * reconnectPolicy.attempts.coerceAtLeast(1))
+            if (!closedByUser && generation == connectGeneration && session == null) {
+                connect(autoReconnect = true)
             }
         }
     }
@@ -580,7 +628,15 @@ internal class SshTerminalController(
         const val SCROLLBACK_LINES = 1000
         const val FLUSH_INTERVAL_MS = 50L
         const val SYNCHRONIZED_OUTPUT_TIMEOUT_MS = 200L
-        const val MAX_AUTO_RECONNECT_ATTEMPTS = 3
         const val AUTO_RECONNECT_DELAY_MS = 3_000L
+        // 自动重连只重试网络类失败；认证/指纹/私钥/协商失败重试不会变好。
+        val RETRYABLE_ERRORS = setOf(
+            SshConnectError.TIMEOUT,
+            SshConnectError.DNS_FAILED,
+            SshConnectError.CONNECTION_REFUSED,
+            SshConnectError.NETWORK_UNREACHABLE,
+            SshConnectError.CONNECTION_CLOSED,
+            SshConnectError.GENERIC,
+        )
     }
 }
