@@ -919,6 +919,27 @@ fun AgentAppRoot(
                 onBack = onPop,
                 onManageHosts = { onPush(AppRoute.SshHosts) },
                 onOpenDevices = { onPush(AppRoute.Devices()) },
+                onOpenConversation = { message ->
+                    when {
+                        message == null -> {
+                            val latest = agentState.conversationPaneState
+                                .conversations.firstOrNull()
+                            if (latest != null) {
+                                selectConversation(latest.id)
+                            } else {
+                                createConversation()
+                            }
+                        }
+                        message.isBlank() -> createConversation()
+                        else -> {
+                            createConversation()
+                            agentState.sendCurrentMessage(message)
+                        }
+                    }
+                },
+                onOpenSshTerminal = { hostId ->
+                    onPush(AppRoute.SshTerminal(hostId))
+                },
             )
         }
         secondaryEntry<AppRoute.About>(swipeDismiss, showTopBarBackButton) {
