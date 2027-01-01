@@ -752,9 +752,7 @@ internal fun HiveScreen(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (selectedMember?.kind == HiveAgentKind.DSH &&
-                                selectedMember.seatId == HIVE_LOCAL_SEAT_ID
-                            ) {
+                            if (selectedMember?.kind == HiveAgentKind.DSH) {
                                 Image(
                                     painter = painterResource(R.drawable.nanan_logo),
                                     contentDescription = "白泽",
@@ -2129,7 +2127,7 @@ private fun HiveMemberBadge(kind: HiveAgentKind, size: Int, seatId: String? = nu
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (kind == HiveAgentKind.DSH && seatId == HIVE_LOCAL_SEAT_ID) {
+        if (kind == HiveAgentKind.DSH) {
             Image(
                 painter = painterResource(R.drawable.nanan_logo),
                 contentDescription = "白泽",
@@ -2422,8 +2420,7 @@ private fun HiveHero(
                     HiveNode(
                         icon = spec.icon,
                         kind = spec.kind,
-                        isLocalBaize = spec.seatId == HIVE_LOCAL_SEAT_ID &&
-                            spec.kind == HiveAgentKind.DSH,
+                        isLocalBaize = spec.kind == HiveAgentKind.DSH,
                         isDark = isDark,
                         selected = selected,
                         dimmed = selectedSeatId != null && !selected,
@@ -2833,11 +2830,11 @@ private fun HiveGroupCard(
     }
 }
 
-/** 席位/成员字标：Codex 用 >_，白泽用白，云机 DSH 用 D，其余取首字。 */
+/** 席位/成员字标：Codex 用 >_，白泽用白，其余取首字。 */
 private fun hiveSeatGlyph(seatName: String): String = when {
     seatName.startsWith("Codex") -> ">_"
     seatName.startsWith("白泽") -> "白"
-    seatName.startsWith("DSH") -> "D"
+    seatName.startsWith("DSH") -> "白"
     seatName.isBlank() -> "·"
     else -> seatName.take(1)
 }

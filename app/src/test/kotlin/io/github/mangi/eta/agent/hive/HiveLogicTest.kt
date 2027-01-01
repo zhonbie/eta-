@@ -72,8 +72,8 @@ class HiveLogicTest {
             HiveMember(id = "3", seatId = "b", kind = HiveAgentKind.DSH, nickname = "DSH"),
         )
         assertEquals("Codex 3", hiveAutoNickname(HiveAgentKind.CODEX, members))
-        assertEquals("DSH", hiveAutoNickname(HiveAgentKind.DSH, members.filter { it.seatId == "a" }, "a"))
-        // 本机 DSH 席位就是白泽，云机保留 DSH。
+        assertEquals("白泽", hiveAutoNickname(HiveAgentKind.DSH, members.filter { it.seatId == "a" }, "a"))
+        // 蜂巢只有白泽和 Codex，本机云机 DSH 种类都显示白泽。
         assertEquals("白泽", hiveAutoNickname(HiveAgentKind.DSH, emptyList(), HIVE_LOCAL_SEAT_ID))
         assertEquals(2, hiveMemberCount(members, "a", HiveAgentKind.CODEX))
         assertEquals(0, hiveMemberCount(members, "a", HiveAgentKind.DSH))

@@ -287,10 +287,10 @@ internal fun hiveTaskStatus(subtasks: List<HiveSubtask>): HiveTaskStatus {
 internal fun hiveTruncateOutput(text: String, limit: Int = 8_000): String =
     if (text.length <= limit) text else text.take(limit) + "\n…（已截断）"
 
-/** 成员种类显示名：本机 DSH 席位就是白泽本身，云机 DSH 保留真实 DSH。 */
+/** 成员种类显示名：蜂巢只有白泽和 Codex，DSH 种类一律显示白泽（本机云机都是）。 */
 internal fun hiveAgentKindLabel(kind: HiveAgentKind, seatId: String? = null): String = when (kind) {
     HiveAgentKind.CODEX -> "Codex"
-    HiveAgentKind.DSH -> if (seatId == HIVE_LOCAL_SEAT_ID) "白泽" else "DSH"
+    HiveAgentKind.DSH -> "白泽"
 }
 
 /** 自动昵称：种类名，已占用时加序号（Codex、Codex 2、Codex 3…）。 */
@@ -324,11 +324,10 @@ internal fun hiveSeedDefaultMembers(
     state: HivePersistedState,
     nowMillis: Long,
 ): HivePersistedState {
-    // 老版本本机默认成员叫 DSH，自动昵称迁移为白泽（用户自取昵称不动）。
+    // 老版本成员叫 DSH，自动昵称一律迁移为白泽（用户自取昵称不动）。
     val migrated = state.copy(
         members = state.members.map { member ->
-            if (member.seatId == HIVE_LOCAL_SEAT_ID &&
-                member.kind == HiveAgentKind.DSH &&
+            if (member.kind == HiveAgentKind.DSH &&
                 Regex("^DSH( \\d+)?$").matches(member.nickname)
             ) {
                 member.copy(nickname = "白泽" + member.nickname.removePrefix("DSH"))
