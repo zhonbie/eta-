@@ -52,7 +52,7 @@ fun ScaffoldPage(
     compactTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
-    // 本页透明，根层背景（背景图或默认深紫蓝渐变）透出；页面 backdrop
+    // 本页透明，根层背景（背景图或默认浅蓝紫渐变）透出；页面 backdrop
     // 不垫实色，fallback 也透明，否则采样未挂载时实色会盖住背景。
     val fallbackColor = Color.Transparent
     val pageBackdrop = rememberGlassBackdrop(fallbackColor)
@@ -158,7 +158,7 @@ fun PageScaffold(
         sidePadding: Dp,
     ) -> Unit,
 ) {
-    // 本页透明，根层背景（背景图或默认深紫蓝渐变）透出；页面 backdrop
+    // 本页透明，根层背景（背景图或默认浅蓝紫渐变）透出；页面 backdrop
     // 不垫实色，fallback 也透明，否则采样未挂载时实色会盖住背景。
     val fallbackColor = Color.Transparent
     val pageBackdrop = rememberGlassBackdrop(fallbackColor)

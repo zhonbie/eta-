@@ -11,9 +11,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 /**
- * 无背景图时的默认全局背景：深紫蓝渐变（紫 → 靛 → 深蓝，带两团柔光），
+ * 无背景图时的默认全局背景：浅蓝紫渐变（浅蓝 → 浅紫 → 近白蓝紫，带两团柔光），
  * 让玻璃卡片的模糊采样有内容可采、轮廓看得见，不再是纯色底上糊一层。
- * 深色模式用深紫蓝原色；浅色模式用同色系浅一档，保证深色文字可读。
+ * 浅色模式用浅蓝紫原色（深色文字可读）；深色模式用同色系中蓝紫一档，
+ * 不再是深紫蓝，保证浅色文字与玻璃卡片在底色上仍可读。
  * 用户设了背景图时根层只铺背景图，本层不绘制、不覆盖。
  */
 @Composable
@@ -23,21 +24,21 @@ internal fun DefaultGradientBackground(
 ) {
     val colors = if (isDark) {
         listOf(
-            Color(0xFF6D4A9E),
-            Color(0xFF4A3578),
-            Color(0xFF2A2A63),
-            Color(0xFF16265C),
+            Color(0xFF7E8FD0),
+            Color(0xFF6B7AC4),
+            Color(0xFF5768B4),
+            Color(0xFF46569E),
         )
     } else {
         listOf(
-            Color(0xFFC9B8EC),
-            Color(0xFFA9B4EA),
-            Color(0xFF8FA3E4),
-            Color(0xFF7E93DC),
+            Color(0xFFDCE7FB),
+            Color(0xFFE3E4F8),
+            Color(0xFFEAE6F7),
+            Color(0xFFF1EFF9),
         )
     }
-    val glowTop = if (isDark) Color(0xFFB07CC6) else Color(0xFFE3CFF5)
-    val glowBottom = if (isDark) Color(0xFF2E5AAC) else Color(0xFFBFD4F2)
+    val glowTop = if (isDark) Color(0xFFA9B8EC) else Color(0xFFF0E4FA)
+    val glowBottom = if (isDark) Color(0xFF8FA8E4) else Color(0xFFCFE0F8)
     Box(
         modifier = modifier.background(
             Brush.verticalGradient(colors = colors),
@@ -70,4 +71,4 @@ internal fun DefaultGradientBackground(
 
 /** 默认渐变的代表色：玻璃 backdrop 未挂载采样时的 fallback，避免闪回主题实色。 */
 internal fun defaultBackgroundFallbackColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFF2A2A63) else Color(0xFFA9B4EA)
+    if (isDark) Color(0xFF5768B4) else Color(0xFFE3E4F8)
