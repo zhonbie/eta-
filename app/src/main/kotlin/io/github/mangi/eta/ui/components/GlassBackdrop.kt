@@ -5,7 +5,6 @@ import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -14,8 +13,6 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
-import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
-import io.github.mangi.eta.ui.app.LocalGlassSceneBackdrop
 import top.yukonga.miuix.kmp.basic.TextFieldColors
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -23,22 +20,16 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTextFieldDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/**
+ * 录制层 backdrop。防复发：根层始终有全局背景（背景图或默认深紫蓝渐变），
+ * 任何 backdrop 都不许垫实色底，否则录制层会整屏盖住背景（对话变白 bug
+ * 的根因层）——填充一律透明，旧的 containerColor 死参数已删除（候选6）。
+ */
 @Composable
-internal fun rememberGlassBackdrop(
-    containerColor: Color = MiuixTheme.colorScheme.surface,
-): LayerBackdrop? {
+internal fun rememberGlassBackdrop(): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
-    // 防复发：根层始终有全局背景（背景图或默认深紫蓝渐变），任何
-    // backdrop 都不许垫实色底，否则录制层会整屏盖住背景（对话变白
-    // bug 的根因层）。containerColor 参数保留兼容，实际一律透明。
-    val effectiveContainerColor = Color.Transparent
-    // containerColor 变化（例如有背景图时由实色切到透明）必须换新 backdrop，
-    // 否则旧 backdrop 里录制的实色底会残留，发送消息等重组时整屏变白/变实色。
-    return key(effectiveContainerColor) {
-        rememberLayerBackdrop(backgroundColor = effectiveContainerColor)
-    }
+    return rememberLayerBackdrop(backgroundColor = Color.Transparent)
 }
 
 internal fun Modifier.captureGlassBackdrop(backdrop: LayerBackdrop?): Modifier =
@@ -112,9 +103,9 @@ internal class DemandSceneBackdrop(
     }
 }
 
+/** 兼容入口：采样语义已统一到 [GlassHost]，新代码用 [glassOverlayBackdrop]。 */
 @Composable
-internal fun currentGlassOverlayBackdrop(): Backdrop? =
-    LocalGlassSceneBackdrop.current ?: LocalGlassPageBackdrop.current
+internal fun currentGlassOverlayBackdrop(): Backdrop? = glassOverlayBackdrop()
 
 /**
  * 玻璃弹窗 / 底部抽屉内输入框与嵌套容器的通透底色：直接复用 `GlassTextFieldDefaults`

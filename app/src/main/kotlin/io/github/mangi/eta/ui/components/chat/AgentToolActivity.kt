@@ -47,7 +47,6 @@ import io.github.mangi.eta.ui.components.browser.BrowserReceiptStrip
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
-import io.github.mangi.eta.agent.subagent.SubagentRunStatus
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
@@ -75,7 +74,7 @@ import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusRunning
 import io.github.mangi.eta.ui.components.StatusSuccess
 import io.github.mangi.eta.ui.components.color
-import io.github.mangi.eta.ui.components.glassSurface
+import io.github.mangi.eta.ui.components.glassCard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -97,7 +96,7 @@ internal fun ToolActivityInline(
     Box(
         modifier = modifier
             .padding(horizontal = 20.dp, vertical = 2.dp)
-            .glassSurface(cornerRadius = 24.dp)
+            .glassCard(cornerRadius = 24.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         WorkTimelineNode(tone = message.status.nodeTone()) {
@@ -126,11 +125,11 @@ internal fun ToolActivityRow(
                 subagentType = message.argumentsSummary.substringBefore(" · ").ifBlank { "subagent" },
                 description = message.argumentsSummary.substringAfter(" · ", message.argumentsSummary),
                 status = when (message.status) {
-                    ToolActivityStatusUi.Running -> SubagentRunStatus.Running
-                    ToolActivityStatusUi.Failed -> SubagentRunStatus.Failed
-                    ToolActivityStatusUi.Unknown -> SubagentRunStatus.Cancelled
-                    ToolActivityStatusUi.Success -> SubagentRunStatus.Completed
-                }.wireValue,
+                    ToolActivityStatusUi.Running -> SubagentActivitySnapshot.STATUS_RUNNING
+                    ToolActivityStatusUi.Failed -> SubagentActivitySnapshot.STATUS_FAILED
+                    ToolActivityStatusUi.Unknown -> SubagentActivitySnapshot.STATUS_CANCELLED
+                    ToolActivityStatusUi.Success -> SubagentActivitySnapshot.STATUS_COMPLETED
+                },
                 output = message.resultSummary.orEmpty(),
             )
         }

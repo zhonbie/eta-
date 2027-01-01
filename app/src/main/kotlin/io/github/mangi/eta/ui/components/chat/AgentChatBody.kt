@@ -567,7 +567,7 @@ private fun AgentChatScaffold(
 ) {
     // 背景已由根层全局铺设（AgentAppTheme：背景图或默认深紫蓝渐变），
     // 此处不再重复绘制；聊天 backdrop 不垫实色，输入栏玻璃采样之下背景透出。
-    val chatBackdrop = rememberGlassBackdrop(Color.Transparent)
+    val chatBackdrop = rememberGlassBackdrop()
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         fixedBottomPadding = 10.dp,
@@ -1148,7 +1148,7 @@ internal fun AgentConversationMessages(
     val messagesBackdrop = if (assistantOverlay) {
         null
     } else {
-        rememberGlassBackdrop(Color.Transparent)
+        rememberGlassBackdrop()
     }
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         BoxWithConstraints(

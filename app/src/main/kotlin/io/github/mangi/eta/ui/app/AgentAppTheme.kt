@@ -154,8 +154,8 @@ fun AgentAppTheme(
                         useDefaultGradient -> defaultBackgroundFallbackColor(isDark)
                         else -> surfaceColor
                     }
-                    val backgroundBackdrop = rememberGlassBackdrop(backdropColor)
-                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(backdropColor) else null
+                    val backgroundBackdrop = rememberGlassBackdrop()
+                    val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop() else null
                     val sceneBackdrop = remember(delegateBackdrop, backdropColor) {
                         delegateBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = backdropColor) }
                     }

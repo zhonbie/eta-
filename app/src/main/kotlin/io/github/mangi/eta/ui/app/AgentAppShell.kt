@@ -179,7 +179,7 @@ internal fun AgentAppShell(
         // 顶栏渐进模糊采样到的是透明底 + 内容，背景图在其下直接透出。
         // 根层始终有背景（背景图或默认深紫蓝渐变），页面底色透明让它透出，
         // backdrop 也不垫实色，顶栏模糊采样到的是渐变/背景图 + 内容。
-        val pageBackdrop = rememberGlassBackdrop(Color.Transparent)
+        val pageBackdrop = rememberGlassBackdrop()
         val horizontalCutoutSides = LocalHorizontalCutoutSides.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),

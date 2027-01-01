@@ -46,8 +46,8 @@ import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
-import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
-import io.github.mangi.eta.ui.components.glassSurface
+import io.github.mangi.eta.ui.components.glassCard
+import io.github.mangi.eta.ui.components.glassOverlayBackdrop
 import io.github.mangi.eta.ui.layout.rememberWindowWidthDp
 import io.github.mangi.eta.ui.model.AgentChatUiState
 import io.github.mangi.eta.ui.model.SubagentLineageRow
@@ -133,7 +133,7 @@ internal fun SubagentHeader(conversationId: String?, state: AgentChatUiState) {
         modifier = Modifier
             .padding(end = 6.dp)
             .widthIn(max = if (compact) 78.dp else 122.dp)
-            .glassSurface()
+            .glassCard()
             .clip(CircleShape)
             .clickable(role = Role.Button) {
                 selectedId = null
@@ -160,7 +160,7 @@ internal fun SubagentHeader(conversationId: String?, state: AgentChatUiState) {
     val selected = rows.firstOrNull { it.id == selectedId }
     GlassBottomSheet(
         show = open,
-        backdrop = currentGlassOverlayBackdrop(),
+        backdrop = glassOverlayBackdrop(),
         progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
         title = selected?.snapshot?.description?.ifBlank { selected.snapshot.subagentId } ?: title,
         onDismissRequest = { open = false },

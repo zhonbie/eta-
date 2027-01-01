@@ -56,7 +56,8 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
-import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
+import io.github.mangi.eta.ui.components.glassOverlay
+import io.github.mangi.eta.ui.components.glassOverlayBackdrop
 import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
 import io.github.mangi.eta.ui.markdown.MarkdownTone
 import io.github.mangi.eta.ui.markdown.StaticMarkdown
@@ -178,7 +179,7 @@ internal fun SubagentActivityRow(
 
     GlassBottomSheet(
         show = showInspector,
-        backdrop = currentGlassOverlayBackdrop(),
+        backdrop = glassOverlayBackdrop(),
         progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
         title = taskTitle,
         onDismissRequest = { showInspector = false },
@@ -546,10 +547,8 @@ private fun SubagentInspectorContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .squircleSurface(
-                            color = MiuixTheme.colorScheme.surfaceContainer,
-                            cornerRadius = 12.dp,
-                        )
+                        // 候选6：浮层内容器走 glassOverlay，采样抽屉之下的场景画面。
+                        .glassOverlay(cornerRadius = 12.dp)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     SelectionContainer {
