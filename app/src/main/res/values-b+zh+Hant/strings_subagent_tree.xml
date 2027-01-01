@@ -8,4 +8,8 @@
   <string name="subagent_limit_reached">已達步數上限</string>
   <string name="subagent_includes_children">含下層用量</string>
   <string name="subagent_tree_tokens">%1$s tokens</string>
+  <string name="subagent_card_processing">正在處理 · 第 %1$d 步 · subagent · %2$s</string>
+  <string name="subagent_card_processed">已處理 · 第 %1$d 步 · subagent · %2$s</string>
+  <string name="subagent_task_badge">子任務</string>
+  <string name="subagent_thinking_round">第 %1$d 輪思考…</string>
 </resources>

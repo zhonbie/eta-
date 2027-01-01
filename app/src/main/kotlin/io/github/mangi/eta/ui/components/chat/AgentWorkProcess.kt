@@ -70,6 +70,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Maintenance
 import top.yukonga.miuix.kmp.icon.symbol.MemoryFunction
 import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.SharedMembers
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -78,6 +79,9 @@ import io.github.mangi.eta.ui.components.rememberDrawPhasePulse
 import io.github.mangi.eta.ui.components.rememberSteppedPhase
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
+import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
@@ -114,10 +118,24 @@ internal fun AgentWorkProcess(
     val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
     val bodyVisible = manualExpanded ?: (active && !assistantOverlay && !compactHistory)
 
+    // 含子智能体时整段收进一张玻璃卡（照子代理处理卡样式）；普通思考/工具保持无壳。
+    val hasSubagent = messages.any { message ->
+        message is ToolActivityMessageUi &&
+            message.toolName == AgentSubagentToolCatalog.TOOL_NAME
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp),
+            .padding(horizontal = if (assistantOverlay) 16.dp else 20.dp, vertical = 2.dp)
+            .then(
+                if (hasSubagent) {
+                    Modifier
+                        .glassSurface(cornerRadius = 24.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         AgentWorkHeader(
             messages = messages,
@@ -198,7 +216,30 @@ private fun AgentWorkHeader(
             if (failedLabel != null) append(" · ").append(failedLabel)
         }
     }
+    val subagentCalls = messages.filterIsInstance<ToolActivityMessageUi>()
+        .filter { it.toolName == AgentSubagentToolCatalog.TOOL_NAME }
+    val subagentHeadline = if (subagentCalls.isEmpty()) {
+        null
+    } else {
+        val focus = subagentCalls.lastOrNull {
+            it.status == ToolActivityStatusUi.Running
+        } ?: subagentCalls.last()
+        val focusTitle = remember(focus.command, focus.argumentsSummary) {
+            SubagentActivitySnapshot.decode(focus.command)?.description
+                ?.takeIf { it.isNotBlank() }
+                ?: focus.argumentsSummary.substringAfter(" · ").ifBlank {
+                    focus.argumentsSummary
+                }
+        }
+        stringResource(
+            if (working) R.string.subagent_card_processing
+            else R.string.subagent_card_processed,
+            subagentCalls.size,
+            focusTitle,
+        )
+    }
     val text = when {
+        subagentHeadline != null -> subagentHeadline
         runningTool != null -> {
             val runningPayload = remember(runningTool.command) {
                 FileActivityPayload.decode(runningTool.command)
@@ -242,6 +283,7 @@ private fun AgentWorkHeader(
     ) {
         Box(modifier = Modifier.width(WorkGutterWidth), contentAlignment = Alignment.Center) {
             val headerIcon = when {
+                subagentHeadline != null -> MiuixIcons.Symbol.SharedMembers
                 runningTool != null -> iconForTool(runningTool.toolName)
                 activeRetry != null -> MiuixIcons.Symbol.Refresh
                 working -> MiuixIcons.Symbol.MemoryFunction
@@ -251,15 +293,17 @@ private fun AgentWorkHeader(
                 painter = rememberSymbolPainter(headerIcon),
                 contentDescription = null,
                 modifier = Modifier.size(14.5.dp),
-                tint = if (working) colors.primary else iconInk,
+                tint = if (subagentHeadline != null || working) colors.primary else iconInk,
             )
         }
         Spacer(modifier = Modifier.width(WorkGutterGap))
         ShimmerText(
             text = text,
             active = working,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-            color = mutedInk,
+            style = MiuixTheme.textStyles.body2.copy(
+                fontSize = if (subagentHeadline != null) 15.sp else 13.5.sp,
+            ),
+            color = if (subagentHeadline != null) colors.primary else mutedInk,
             modifier = Modifier.weight(1f, fill = false),
         )
         ExpandChevron(

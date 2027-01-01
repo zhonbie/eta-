@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeClient
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
@@ -97,12 +98,16 @@ internal fun SubagentActivityRow(
             snapshot.status == SubagentActivitySnapshot.STATUS_FAILED
         )
 
-    val badgeLabel = localizedSubagentBadge(snapshot)
+    val badgeLabel = stringResource(R.string.subagent_task_badge)
     val taskTitle = snapshot.description.ifBlank { message.argumentsSummary.ifBlank { "子智能体" } }
     val subtitle = when {
         queued -> snapshot.currentAction.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.subagent_status_queued)
-        running -> snapshot.currentAction.takeIf { it.isNotBlank() }
+        running -> if (snapshot.rounds > 0) {
+                stringResource(R.string.subagent_thinking_round, snapshot.rounds)
+            } else {
+                snapshot.currentAction.takeIf { it.isNotBlank() }
+            }
             ?: if (snapshot.toolStepCount > 0) {
                 stringResource(R.string.subagent_steps_executed, snapshot.toolStepCount)
             } else {
@@ -145,7 +150,7 @@ internal fun SubagentActivityRow(
                     ShimmerText(
                         text = taskTitle,
                         active = running && !queued,
-                        style = MiuixTheme.textStyles.body2,
+                        style = MiuixTheme.textStyles.body2.copy(fontSize = 15.5.sp),
                         color = if (running) {
                             MiuixTheme.colorScheme.onSurface
                         } else {
@@ -157,7 +162,7 @@ internal fun SubagentActivityRow(
                 if (subtitle.isNotBlank()) {
                     Text(
                         text = subtitle,
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 13.sp),
                         color = if (failed && !running) {
                             StatusError
                         } else {
@@ -169,7 +174,7 @@ internal fun SubagentActivityRow(
                     )
                 }
             }
-            if (elapsedSeconds != null && elapsedSeconds >= 3) {
+            if (elapsedSeconds != null && elapsedSeconds >= 1) {
                 Text(
                     text = stringResource(R.string.tool_elapsed_seconds, elapsedSeconds),
                     style = MiuixTheme.textStyles.footnote2,
@@ -315,14 +320,14 @@ private fun SubagentTypeBadge(
     }
     Box(
         modifier = modifier
-            .squircleSurface(color = containerColor, cornerRadius = 6.dp)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .squircleSurface(color = containerColor, cornerRadius = 8.dp)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = type,
             style = MiuixTheme.textStyles.footnote2.copy(
-                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
             ),
             color = contentColor,

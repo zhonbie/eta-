@@ -9,4 +9,8 @@
   <string name="subagent_limit_reached">Step limit reached</string>
   <string name="subagent_includes_children">Includes child agents</string>
   <string name="subagent_tree_tokens">%1$s tokens</string>
+  <string name="subagent_card_processing">Processing · step %1$d · subagent · %2$s</string>
+  <string name="subagent_card_processed">Processed · step %1$d · subagent · %2$s</string>
+  <string name="subagent_task_badge">Subtask</string>
+  <string name="subagent_thinking_round">Thinking round %1$d…</string>
 </resources>

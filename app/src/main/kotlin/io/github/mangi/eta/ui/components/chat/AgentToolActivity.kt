@@ -63,6 +63,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
 import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.SharedMembers
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -404,12 +405,35 @@ internal fun ToolGroupRow(
         ) {
             val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
             val subtleSummaryColor = summaryColor.copy(alpha = summaryColor.alpha * 0.85f)
+            if (isSubagentGroup) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MiuixTheme.colorScheme.surfaceContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.SharedMembers),
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                        tint = MiuixTheme.colorScheme.primary,
+                    )
+                }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 ShimmerText(
                     text = title,
                     active = running,
-                    style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-                    color = if (running) MiuixTheme.colorScheme.onSurface else summaryColor,
+                    style = MiuixTheme.textStyles.body2.copy(
+                        fontSize = if (isSubagentGroup) 16.sp else 13.5.sp,
+                    ),
+                    color = if (running || isSubagentGroup) {
+                        MiuixTheme.colorScheme.onSurface
+                    } else {
+                        summaryColor
+                    },
                 )
                 if (subtitle != null) {
                     Text(
@@ -441,7 +465,7 @@ internal fun ToolGroupRow(
                         Box(
                             modifier = Modifier
                                 .padding(top = 13.dp, end = 8.dp)
-                                .size(5.dp)
+                                .size(if (isSubagentGroup) 7.dp else 5.dp)
                                 .clip(CircleShape)
                                 .background(call.status.dotColor()),
                         )
