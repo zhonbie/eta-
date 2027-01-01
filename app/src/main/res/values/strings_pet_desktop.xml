@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pet_desktop_channel">Desktop pet</string>
+    <string name="pet_desktop_notification_title">Desktop pet is enabled</string>
+    <string name="pet_desktop_notification_text">Tap to adjust your pet or turn it off.</string>
+    <string name="pet_desktop_screenshot_permission">Enable Baize accessibility to take a screenshot.</string>
+    <string name="pet_desktop_screenshot_failed">Screenshot unavailable. Protected screens cannot be captured.</string>
+    <string name="pet_desktop_stop">Turn off</string>
+    <string name="pet_desktop_open_notification">Continue from your pet</string>
+    <string name="pet_desktop_open_notification_hint">Tap to open the conversation.</string>
+    <string name="pet_desktop_open_failed">Open Baize to continue.</string>
+    <string name="pet_desktop_ask_engine">Ask · %1$s</string>
+    <string name="pet_desktop_close">Close</string>
+    <string name="pet_desktop_ask_hint">What would you like help with?</string>
+    <string name="pet_desktop_voice">Voice</string>
+    <string name="pet_desktop_new">New chat</string>
+    <string name="pet_desktop_send">Send</string>
+    <string name="pet_desktop_open">Open chat</string>
+    <string name="pet_desktop_ask">Ask</string>
+    <string name="pet_desktop_screenshot">Screenshot</string>
+    <string name="pet_desktop_settings">Pet settings</string>
+    <string name="pet_desktop_hide">Hide today</string>
+</resources>

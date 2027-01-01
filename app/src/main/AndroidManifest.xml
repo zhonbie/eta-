@@ -232,6 +232,15 @@
             android:exported="false" />
 
         <service
+            android:name=".ui.pet.desktop.PetDesktopService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled interactive animated desktop pet and conversation reminders" />
+        </service>
+
+        <service
             android:name=".agent.runtime.AgentExecutionService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

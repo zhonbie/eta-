@@ -83,7 +83,7 @@ internal object CodexSessions {
         }
     }
 
-    fun send(context: Context, draftId: String, thread: CodexThread?, cwd: String, prompt: String) {
+    fun send(context: Context, draftId: String, thread: CodexThread?, cwd: String, prompt: String, images: List<String> = emptyList()) {
         if (latestRun.value?.running == true) return
         val app = context.applicationContext
         val runController = AgentRunController()
@@ -143,6 +143,10 @@ internal object CodexSessions {
                         activeThread = native.id
                         model = open.string("model").ifBlank { native.model }
                         val input = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+                        images.take(4).forEach { image ->
+                            require(image.startsWith("data:image/") && image.length <= 16_000_000) { "图片格式或大小不支持" }
+                            input.put(JSONObject().put("type", "image").put("url", image))
+                        }
                         val start = server.call("turn/start", JSONObject().put("threadId", native.id).put("input", input)
                             .apply { if (defaults.effort.isNotBlank()) put("effort", defaults.effort) })
                         // Codex materializes the thread when the first input is accepted.

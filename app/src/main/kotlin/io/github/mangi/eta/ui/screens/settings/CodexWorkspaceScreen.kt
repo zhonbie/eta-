@@ -338,6 +338,8 @@ internal fun CodexChat(
     val scope = rememberCoroutineScope()
     var fill by remember(id) { mutableStateOf<String?>(null) }
     var fillVersion by remember(id) { mutableIntStateOf(0) }
+    var petImages by remember(id) { mutableStateOf<List<io.github.mangi.eta.ui.model.PendingImageUi>>(emptyList()) }
+    val petDraft by io.github.mangi.eta.ui.pet.PetComposerInbox.draft.collectAsState()
     fun fillInput(value: String) {
         fill = value
         fillVersion++
@@ -407,6 +409,28 @@ internal fun CodexChat(
             (messages.size - 2).coerceAtLeast(0)) list.scrollToItem(messages.lastIndex + if (cursor != null) 1 else 0)
     }
 
+    LaunchedEffect(petDraft?.id, id, loading, installed) {
+        val draft = petDraft?.takeIf { it.conversationId == id } ?: return@LaunchedEffect
+        if (loading || !installed) return@LaunchedEffect
+        try {
+            draft.imageUri?.let { uri ->
+                val image = withContext(Dispatchers.IO) { io.github.mangi.eta.ui.pet.loadPetComposerImage(context, uri) }
+                petImages = (petImages + image).takeLast(4)
+            }
+            if (draft.text != null) {
+                if (draft.submit && !busy && (native != null || restoredId == null)) {
+                    CodexSessions.send(context, id, native, sessionCwd, draft.text)
+                } else fillInput(draft.text)
+            }
+            io.github.mangi.eta.ui.pet.PetComposerInbox.acknowledge(draft.id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: context.getString(io.github.mangi.eta.R.string.pet_runtime_image_failed)
+            io.github.mangi.eta.ui.pet.PetComposerInbox.acknowledge(draft.id)
+        }
+    }
+
     fun changeArchive(threadId: String, archive: Boolean) {
         archiving = true
         scope.launch {
@@ -468,6 +492,7 @@ internal fun CodexChat(
                     }
                 }
             }
+            io.github.mangi.eta.ui.pet.RuntimeChatPetOverlay(engine = "codex", conversationId = id)
         }
         live?.approval?.let { request ->
             CodingCard {
@@ -490,18 +515,19 @@ internal fun CodexChat(
                 conversationKey = id, input = "", isCompacting = false, contextUsage = AgentContextUsageUi(null, null),
                 showContextUsage = false, hasMessages = messages.isNotEmpty(), isStreaming = working,
                 reasoningEffort = ReasoningEffort.DEFAULT, availableReasoningEfforts = emptyList(),
-                pendingImages = emptyList(), pendingFileReferences = emptyList(),
+                pendingImages = petImages, pendingFileReferences = emptyList(),
                 fillInputText = fill, fillInputVersion = fillVersion,
                 isEditingMessage = false, editHasLaterTurns = false, preserveFollowingMessages = false,
                 onReasoningEffortChange = {}, onCompactContext = {}, canCompactContext = false,
                 onSubmit = { input ->
                     if (!busy && input.isNotBlank()) {
                         notify()
-                        CodexSessions.send(context, id, native, sessionCwd, input.trim())
+                        CodexSessions.send(context, id, native, sessionCwd, input.trim(), petImages.map { it.dataUrl })
+                        petImages = emptyList()
                     }
                 },
                 onStop = CodexSessions::stop,
-                onAttachImage = {}, onRemoveImage = {}, onAttachFiles = {}, onAttachFolder = {},
+                onAttachImage = {}, onRemoveImage = { removeId -> petImages = petImages.filterNot { it.id == removeId } }, onAttachFiles = {}, onAttachFolder = {},
                 onAttachFilePath = {}, onRemoveFileReference = {}, onCancelMessageEdit = {},
                 glassBackdrop = LocalGlassPageBackdrop.current, placeholderOverride = "给 Codex 发消息…",
                 streamingPlaceholderOverride = "Codex 正在运行…",

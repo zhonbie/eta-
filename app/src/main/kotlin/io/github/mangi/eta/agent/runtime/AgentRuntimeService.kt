@@ -415,7 +415,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 operation = request.operation,
                 eventSink = { event -> sendEventTo(replyTo, event) },
                 resultSink = { result -> sendResultTo(replyTo, result) },
-                beforeTerminalPublish = {
+                beforeTerminalPublish = { result ->
+                    io.github.mangi.eta.ui.pet.PetRuntimeState.finishEta(request.runId, result, session.controller.isCancelled)
                     runs.finish(request.runId, session)?.releaseIncoming()
                     AgentExecutionService.release("run:${request.runId}")
                     mainHandler.post {
@@ -468,6 +469,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 ))
                 return null
             }
+        }
+        if (!isSilentBackgroundRun(request)) {
+            io.github.mangi.eta.ui.pet.PetRuntimeState.startEta(run.runId, run.conversationId)
         }
         // Root 入口保留原有绑定服务生命周期；新增 FGS 不能成为厂商后台入口的新前置权限。
         // 静默定时任务与主动心智脉搏在设备具备后台豁免时跳过 FGS，做到运行时 0 通知。
@@ -563,6 +567,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         run: RuntimeRunRegistry.Run,
         event: AgentEvent,
     ) {
+        io.github.mangi.eta.ui.pet.PetRuntimeState.etaEvent(run.runId, event)
         if (event is AgentEvent.GuiControlChanged) {
             run.guiStatus = event.status
             if (event.status == GuiControlStatus.Acquired) {

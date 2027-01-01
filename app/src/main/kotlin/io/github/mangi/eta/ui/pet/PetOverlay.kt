@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +57,20 @@ internal fun ChatPetOverlay(
     messages: List<AgentChatMessageUi>,
     isStreaming: Boolean,
     modifier: Modifier = Modifier,
+    runtimeMood: PetMood? = null,
+    runtimeBubble: String? = null,
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { PetPrefs.init(context) }
     val settings = PetPrefs.settings
-    if (settings.selectedId == PET_ID_NONE) return
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(settings.hiddenUntil) {
+        if (settings.hiddenUntil > clock) {
+            delay((settings.hiddenUntil - System.currentTimeMillis()).coerceAtLeast(0L))
+            clock = System.currentTimeMillis()
+        }
+    }
+    if (settings.selectedId == PET_ID_NONE || settings.hiddenUntil > clock) return
 
     val imported = remember(settings.selectedId) {
         if (settings.selectedId.startsWith(PetPackStore.IMPORTED_PREFIX)) {
@@ -72,6 +82,8 @@ internal fun ChatPetOverlay(
     // 选中的导入宠物已被删：不显示（设置页里重新选）。
     if (settings.selectedId.startsWith(PetPackStore.IMPORTED_PREFIX) && imported == null) return
 
+    var showMenu by remember { mutableStateOf(false) }
+    if (showMenu) PetChatMenu(onDismiss = { showMenu = false })
     var tapUntilMs by remember { mutableLongStateOf(0L) }
     var tapBubbleIndex by remember { mutableStateOf(0) }
     var transientMood by remember { mutableStateOf<PetMood?>(null) }
@@ -96,6 +108,7 @@ internal fun ChatPetOverlay(
     val now = System.currentTimeMillis()
     val mood = when {
         tapUntilMs > now -> PetMood.Tap
+        runtimeMood != null -> runtimeMood
         isStreaming && messages.any {
             it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Running
         } -> PetMood.Tool
@@ -107,7 +120,7 @@ internal fun ChatPetOverlay(
     val bubbleText = if (settings.quietMode) {
         null
     } else {
-        when (mood) {
+        runtimeBubble ?: when (mood.basicMood) {
             PetMood.Thinking -> stringResource(R.string.pet_bubble_thinking)
             PetMood.Tool -> stringResource(R.string.pet_bubble_tool)
             PetMood.Done -> stringResource(R.string.pet_bubble_done)
@@ -120,7 +133,7 @@ internal fun ChatPetOverlay(
                     else -> R.string.pet_bubble_tap_4
                 },
             )
-            PetMood.Idle -> null
+            else -> null
         }
     }
 
@@ -184,10 +197,13 @@ internal fun ChatPetOverlay(
                 modifier = Modifier
                     .size(petSize)
                     .pointerInput(settings.selectedId) {
-                        detectTapGestures {
-                            tapBubbleIndex++
-                            tapUntilMs = System.currentTimeMillis() + 1800L
-                        }
+                        detectTapGestures(
+                            onLongPress = { showMenu = true },
+                            onTap = {
+                                tapBubbleIndex++
+                                tapUntilMs = System.currentTimeMillis() + 1800L
+                            },
+                        )
                     }
                     .pointerInput(rangeX, rangeY) {
                         detectDragGestures(
@@ -224,4 +240,16 @@ private fun lastTurnFailed(messages: List<AgentChatMessageUi>): Boolean {
         (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.RuntimeFailed) ||
             (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Failed)
     } && tail.none { it is ThinkingMessageUi && it.isStreaming }
+}
+
+/** Codex uses its own transcript. Only matching engine/session status drives this surface. */
+@Composable
+internal fun RuntimeChatPetOverlay(engine: String, conversationId: String) {
+    val runtime by PetRuntimeState.state.collectAsState()
+    val matches = runtime.engine == engine && runtime.conversationId == conversationId
+    ChatPetOverlay(
+        messages = emptyList(), isStreaming = matches && runtime.running,
+        runtimeMood = if (matches) runtime.mood else PetMood.Idle,
+        runtimeBubble = runtime.bubble.takeIf { matches },
+    )
 }

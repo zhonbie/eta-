@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="pet_runtime_done">任务完成了</string>
+  <string name="pet_runtime_failed">任务失败了</string>
+  <string name="pet_runtime_approval">Codex 正在等待你确认</string>
+  <string name="pet_runtime_question">有任务等你回答</string>
+  <string name="pet_runtime_handoff_failed">无法打开宠物对应的会话</string>
+  <string name="pet_runtime_image_failed">截图无法添加到草稿</string>
+  <string name="pet_runtime_conversation_missing">这条会话已被删除，请从宠物新建对话</string>
+  <string name="pet_runtime_voice_title">语音输入</string>
+  <string name="pet_runtime_listening">正在听…</string>
+  <string name="pet_runtime_cancel">取消</string>
+  <string name="pet_runtime_voice_finish">结束录音</string>
+  <string name="pet_runtime_settings">宠物设置</string>
+  <string name="pet_runtime_hide_hour">藏起来 1 小时</string>
+</resources>

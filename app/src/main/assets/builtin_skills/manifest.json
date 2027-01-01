@@ -689,7 +689,18 @@
                        "hasReferences":  false,
                        "hasAssets":  false,
                        "hasEvals":  false
+                   },
+                   {
+                       "id": "pet-theme",
+                       "name": "pet-theme",
+                       "description": "制作、转换并校验白泽宠物包，支持GIF、PNG、WebP、逐帧目录、Aseprite图集与Clawd主题。",
+                       "assetPath": "builtin_skills/pet-theme",
+                       "hasScripts": true,
+                       "hasReferences": false,
+                       "hasAssets": false,
+                       "hasEvals": false
                    }
+
 
     ]
 

@@ -493,7 +493,10 @@ internal fun AgentChatBody(
             }
         }
         // 对话悬浮宠物（可拖动，不遮输入栏；设置里可关）。
-        ChatPetOverlay(messages = messages, isStreaming = isStreaming)
+        val petRuntime by io.github.mangi.eta.ui.pet.PetRuntimeState.state.collectAsStateWithLifecycle()
+        val petMatches = petRuntime.engine == "eta" && petRuntime.conversationId == conversationKey
+        ChatPetOverlay(messages = messages, isStreaming = isStreaming,
+            runtimeMood = petRuntime.mood.takeIf { petMatches && (petRuntime.running || petRuntime.bubble != null) })
         }
     }
 }

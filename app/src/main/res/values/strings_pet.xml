@@ -34,8 +34,8 @@
   <string name="pet_bubble_done">Done!</string>
   <string name="pet_bubble_failed">Oops, that failed…</string>
   <string name="pet_bubble_tap_1">Hehe, that tickles</string>
-  <string name="pet_bubble_tap_2">I'm here!</string>
+  <string name="pet_bubble_tap_2">I\'m here!</string>
   <string name="pet_bubble_tap_3">Pet me more~</string>
-  <string name="pet_bubble_tap_4">Let's keep going!</string>
+  <string name="pet_bubble_tap_4">Let\'s keep going!</string>
   <string name="pet_bailong_credit">White Dragon GPT animation assets from hunmer/aboutme-pets (pets/gpt), base artwork from lokicorvus/crosspet, licensed CC BY-NC-SA 4.0: attribution, non-commercial use, share alike. Personal use only; do not redistribute commercially.</string>
 </resources>

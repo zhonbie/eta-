@@ -187,6 +187,7 @@ import io.github.mangi.eta.ui.screens.voice.SpeechRecognitionScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSettingsScreen
 import io.github.mangi.eta.ui.screens.voice.SpeechSynthesisScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -226,6 +227,8 @@ import io.github.mangi.eta.ui.state.buildToolsState
 @Composable
 fun AgentAppRoot(
     initialShowOnboarding: Boolean = false,
+    petRequest: io.github.mangi.eta.ui.pet.PetLaunchRequest? = null,
+    onPetRequestAccepted: () -> Unit = {},
     assistantConversationKey: String? = null,
     requestedConversationId: String? = null,
     onRequestedConversationOpened: () -> Unit = {},
@@ -603,6 +606,84 @@ fun AgentAppRoot(
 
     fun newCodexChat() {
         openCodexChat("draft:${java.util.UUID.randomUUID()}", codexCwd, false, "新对话")
+    }
+
+    var petVoiceTarget by remember { mutableStateOf<io.github.mangi.eta.ui.pet.PetLaunchRequest?>(null) }
+    petVoiceTarget?.let { target ->
+        io.github.mangi.eta.ui.pet.PetVoiceDialog(
+            onDismiss = { petVoiceTarget = null },
+            onResult = { recognized ->
+                if (target.engine == "codex") {
+                    io.github.mangi.eta.ui.pet.PetComposerInbox.put(
+                        io.github.mangi.eta.ui.pet.PetComposerDraft(codexId, text = recognized),
+                    )
+                } else agentState.prefillComposer(recognized)
+                petVoiceTarget = null
+            },
+        )
+    }
+    LaunchedEffect(petRequest?.requestId) {
+        val request = petRequest ?: return@LaunchedEffect
+        showOnboarding = false
+        focusManager.clearFocus()
+        settingsDetailStack.clear()
+        navigator.popToHome()
+        closeConversationPane(animate = false)
+        try {
+            if (request.action == "settings") {
+                pushRoute(AppRoute.PetSettings)
+            } else if (request.engine == "codex") {
+                isCodexSelected = true
+                val targetId = request.conversationId.takeUnless { request.action == "new" }
+                val running = CodexSessions.latestRun.value
+                val active = running?.takeIf { it.thread?.id == targetId || it.draftId == targetId }
+                val thread = if (targetId != null && !targetId.startsWith("draft:") && active?.thread == null) {
+                    withContext(Dispatchers.IO) { CodexSessions.read(context, targetId) }
+                } else active?.thread
+                openCodexChat(
+                    thread?.id ?: targetId ?: "draft:${java.util.UUID.randomUUID()}",
+                    thread?.cwd ?: active?.cwd ?: codexCwd, false, thread?.title ?: "新对话",
+                )
+                if (request.action == "voice") petVoiceTarget = request
+                else if (request.text != null || request.imageUri != null) {
+                    io.github.mangi.eta.ui.pet.PetComposerInbox.put(
+                        io.github.mangi.eta.ui.pet.PetComposerDraft(
+                            codexId, text = request.text, imageUri = request.imageUri,
+                            submit = request.action == "ask" && request.text != null && request.imageUri == null,
+                        ),
+                    )
+                }
+            } else {
+                isCodexSelected = false
+                val target = request.conversationId.takeUnless { request.action == "new" }
+                if (target == null) createConversation() else {
+                    selectConversation(target)
+                    check(agentState.conversationPaneState.selectedConversationId == target) {
+                        context.getString(R.string.pet_runtime_conversation_missing)
+                    }
+                }
+                kotlinx.coroutines.withTimeout(8_000) {
+                    androidx.compose.runtime.snapshotFlow { agentState.homeState.isConversationLoaded }
+                        .first { it }
+                }
+                when {
+                    request.action == "voice" -> petVoiceTarget = request
+                    request.imageUri != null -> agentState.attachImage(request.imageUri)
+                    request.action == "ask" && request.text != null -> {
+                        if (agentState.homeState.input.isBlank() && agentState.homeState.pendingImages.isEmpty() &&
+                            agentState.homeState.pendingFileReferences.isEmpty()) agentState.sendCurrentMessage(request.text)
+                        else agentState.prefillComposer(request.text)
+                    }
+                    request.text != null -> agentState.prefillComposer(request.text)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Toast.makeText(context, error.message ?: context.getString(R.string.pet_runtime_handoff_failed), Toast.LENGTH_LONG).show()
+        } finally {
+            onPetRequestAccepted()
+        }
     }
 
     fun openCodexHistory() {

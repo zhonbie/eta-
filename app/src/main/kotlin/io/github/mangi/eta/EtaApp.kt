@@ -37,6 +37,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         }
         container = AppContainer(this).also(AppContainer::initialize)
         McpServerHostSettingsRepository.init(this)
+        io.github.mangi.eta.ui.pet.PetRuntimeState.initialize(this)
         XposedServiceHelper.registerListener(this)
     }
 

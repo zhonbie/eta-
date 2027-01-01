@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pet_desktop_channel">桌面寵物</string>
+    <string name="pet_desktop_notification_title">桌面寵物已開啟</string>
+    <string name="pet_desktop_notification_text">點這裡調整寵物，或關閉桌面顯示。</string>
+    <string name="pet_desktop_screenshot_permission">請先開啟白澤的手機操控無障礙服務，再截圖提問。</string>
+    <string name="pet_desktop_screenshot_failed">截圖失敗，請檢查無障礙權限。受保護的頁面無法截圖。</string>
+    <string name="pet_desktop_stop">關閉</string>
+    <string name="pet_desktop_open_notification">從寵物開啟</string>
+    <string name="pet_desktop_open_notification_hint">點這裡開啟對話，繼續剛才的操作。</string>
+    <string name="pet_desktop_open_failed">請開啟白澤繼續。</string>
+    <string name="pet_desktop_ask_engine">問一句 · %1$s</string>
+    <string name="pet_desktop_close">收起</string>
+    <string name="pet_desktop_ask_hint">想讓它幫你做什麼？</string>
+    <string name="pet_desktop_voice">語音</string>
+    <string name="pet_desktop_new">新對話</string>
+    <string name="pet_desktop_send">傳送</string>
+    <string name="pet_desktop_open">開啟對話</string>
+    <string name="pet_desktop_ask">問一句</string>
+    <string name="pet_desktop_screenshot">截圖提問</string>
+    <string name="pet_desktop_settings">寵物設定</string>
+    <string name="pet_desktop_hide">今天隱藏</string>
+</resources>

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -36,6 +39,8 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 宠物形象：白龙 GPT 用真实动作包精灵图（assets/pets/bailong/，来源 hunmer/aboutme-pets
@@ -48,17 +53,21 @@ internal fun PetFigure(
     mood: PetMood,
     modifier: Modifier = Modifier,
     imported: ImportedPet? = null,
+    animationName: String? = null,
+    playing: Boolean = true,
+    tier: Int = 0,
 ) {
     if (imported != null) {
-        ImportedPetFigure(pet = imported, mood = mood, modifier = modifier)
+        ImportedPetFigure(pet = imported, mood = mood, modifier = modifier, animationName = animationName, playing = playing, tier = tier)
         return
     }
     if (petId == PET_ID_BAILONG) {
-        BailongSpriteFigure(mood = mood, modifier = modifier)
+        BailongSpriteFigure(mood = mood.basicMood, modifier = modifier, playing = playing)
         return
     }
-    val transition = rememberInfiniteTransition(label = "pet")
-    val phase by transition.animateFloat(
+    val phase = if (playing) {
+        val transition = rememberInfiniteTransition(label = "pet")
+        val animated by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -66,7 +75,9 @@ internal fun PetFigure(
             repeatMode = RepeatMode.Restart,
         ),
         label = "petPhase",
-    )
+        )
+        animated
+    } else 0f
     Canvas(modifier = modifier) {
         drawBuiltinPet(petId = petId, mood = mood, phase = phase)
     }
@@ -76,13 +87,14 @@ internal fun PetFigure(
 /** 白龙精灵图规格：每状态一张 WebP 大图，36 帧（原 12fps 抽 6fps，6 秒循环），6 列。 */
 private data class BailongSheet(val frameWidth: Int, val frameHeight: Int)
 
-private fun bailongSheet(mood: PetMood): BailongSheet = when (mood) {
+private fun bailongSheet(mood: PetMood): BailongSheet = when (mood.basicMood) {
     PetMood.Idle -> BailongSheet(176, 225)
     PetMood.Thinking -> BailongSheet(176, 175)
     PetMood.Tool -> BailongSheet(176, 157)
     PetMood.Done -> BailongSheet(176, 205)
     PetMood.Failed -> BailongSheet(176, 211)
     PetMood.Tap -> BailongSheet(176, 237)
+    else -> BailongSheet(176, 225)
 }
 
 private const val BAILONG_COLUMNS = 6
@@ -90,7 +102,7 @@ private const val BAILONG_FRAME_COUNT = 36
 private const val BAILONG_FPS = 6
 
 @Composable
-private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier) {
+private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier, playing: Boolean) {
     val context = LocalContext.current
     val sheet = bailongSheet(mood)
     val bitmap = remember(mood) {
@@ -101,7 +113,8 @@ private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier) {
         }.getOrNull()
     }
     var frameIndex by remember(mood) { mutableIntStateOf(0) }
-    LaunchedEffect(mood) {
+    LaunchedEffect(mood, playing) {
+        if (!playing) return@LaunchedEffect
         frameIndex = 0
         while (true) {
             delay(1000L / BAILONG_FPS)
@@ -146,43 +159,84 @@ private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier) {
 }
 
 @Composable
-private fun ImportedPetFigure(pet: ImportedPet, mood: PetMood, modifier: Modifier) {
-    val frameFiles = remember(pet.id, mood) { pet.framesFor(mood) }
-    var frameIndex by remember(pet.id, mood) { mutableIntStateOf(0) }
-    LaunchedEffect(pet.id, mood, frameFiles.size) {
-        frameIndex = 0
-        if (frameFiles.size <= 1) return@LaunchedEffect
-        val frameMs = (1000 / pet.fps.coerceIn(1, 30)).toLong()
+private fun ImportedPetFigure(
+    pet: ImportedPet,
+    mood: PetMood,
+    modifier: Modifier,
+    animationName: String?,
+    playing: Boolean,
+    tier: Int,
+) {
+    val animation = remember(pet, mood, animationName, tier) { pet.animationFor(mood, animationName, tier) }
+    var frameIndex by remember(pet.id, animation?.name) { mutableIntStateOf(0) }
+    LaunchedEffect(pet.id, animation, playing) {
+        if (!playing || animation == null || animation.frames.size <= 1) return@LaunchedEffect
         while (true) {
-            delay(frameMs)
-            frameIndex = (frameIndex + 1) % frameFiles.size
+            delay(animation.frames[frameIndex.coerceIn(animation.frames.indices)].durationMs.toLong())
+            if (frameIndex + 1 == animation.frames.size && !animation.loop) break
+            frameIndex = (frameIndex + 1) % animation.frames.size
         }
     }
-    val bitmap = remember(frameFiles, frameIndex) {
-        frameFiles.getOrNull(frameIndex)?.let { decodePetBitmap(it) }
+    val frame = animation?.frames?.getOrNull(frameIndex)
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, pet.id, frame) {
+        value = if (frame == null) null else withContext(Dispatchers.IO) { PetFrameBitmaps.decode(pet.dir, frame) }
     }
-    Box(modifier = modifier) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = pet.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+    Canvas(modifier = modifier) {
+        val image = bitmap ?: return@Canvas
+        val canvasW = pet.canvasWidth.takeIf { it > 0 } ?: image.width.toFloat()
+        val canvasH = pet.canvasHeight.takeIf { it > 0 } ?: image.height.toFloat()
+        val box = animation?.box ?: PetArtBox(0f, 0f, canvasW, canvasH)
+        val anchorX = if (pet.canvasWidth > 0) pet.anchorX else canvasW / 2
+        val baseline = if (pet.canvasHeight > 0) pet.baseline else canvasH
+        val scale = minOf(size.width / canvasW, size.height / canvasH)
+        drawImage(
+            image = image.asImageBitmap(),
+            dstOffset = IntOffset(
+                (size.width / 2 + (box.x - anchorX) * scale).toInt(),
+                (size.height - (baseline - box.y) * scale).toInt(),
+            ),
+            dstSize = IntSize((box.width * scale).toInt().coerceAtLeast(1), (box.height * scale).toInt().coerceAtLeast(1)),
+            filterQuality = if (pet.pixelArt) FilterQuality.None else FilterQuality.Low,
+        )
     }
 }
 
-private fun decodePetBitmap(file: File): android.graphics.Bitmap? = runCatching {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    var sample = 1
-    while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
-    BitmapFactory.decodeFile(
-        file.absolutePath,
-        BitmapFactory.Options().apply { inSampleSize = sample },
-    )
-}.getOrNull()
+/** Region decoding avoids allocating the whole sprite atlas on every animation frame. */
+internal object PetFrameBitmaps {
+    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.allocationByteCount
+    }
+
+    fun decode(dir: File, frame: PetSpriteFrame): android.graphics.Bitmap? {
+        val file = File(dir, frame.sheet)
+        val key = "${file.absolutePath}:${file.lastModified()}:${frame.x}:${frame.y}:${frame.width}:${frame.height}"
+        cache.get(key)?.let { return it }
+        val bitmap = runCatching {
+            if (frame.width > 0 && frame.height > 0) {
+                @Suppress("DEPRECATION")
+                val decoder = android.graphics.BitmapRegionDecoder.newInstance(file.absolutePath, false)
+                    ?: return@runCatching null
+                try {
+                    if (frame.x + frame.width > decoder.width || frame.y + frame.height > decoder.height) return@runCatching null
+                    var sample = 1
+                    while (frame.width / sample > 512 || frame.height / sample > 512) sample *= 2
+                    decoder.decodeRegion(android.graphics.Rect(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height),
+                        BitmapFactory.Options().apply { inSampleSize = sample })
+                } finally {
+                    decoder.recycle()
+                }
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
+                BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }.getOrNull()
+        bitmap?.let { cache.put(key, it) }
+        return bitmap
+    }
+}
 
 private data class PetPalette(
     val body: Color,
@@ -427,7 +481,7 @@ private fun DrawScope.drawFace(
         )
     }
     // 嘴
-    when (mood) {
+    when (mood.basicMood) {
         PetMood.Done, PetMood.Tap -> drawArc(
             color = palette.eye, startAngle = 20f, sweepAngle = 140f, useCenter = false,
             topLeft = Offset(cx - u * 0.05f, faceY + u * 0.015f),
@@ -443,7 +497,7 @@ private fun DrawScope.drawFace(
         PetMood.Thinking, PetMood.Tool -> drawCircle(
             palette.eye, u * 0.022f, Offset(cx, faceY + u * 0.075f),
         )
-        PetMood.Idle -> drawArc(
+        else -> drawArc(
             color = palette.eye, startAngle = 30f, sweepAngle = 120f, useCenter = false,
             topLeft = Offset(cx - u * 0.04f, faceY + u * 0.02f),
             size = Size(u * 0.08f, u * 0.07f),
@@ -722,7 +776,7 @@ private fun DrawScope.drawWhiteDragon(
 
 /** 头顶状态标记：思考省略号、工具火花、完成星星、失败汗滴。 */
 private fun DrawScope.drawMoodMarks(cx: Float, topY: Float, u: Float, mood: PetMood, phase: Float) {
-    when (mood) {
+    when (mood.basicMood) {
         PetMood.Thinking -> {
             for (i in 0..2) {
                 val active = ((phase * 3f).toInt() % 3) == i
@@ -756,7 +810,7 @@ private fun DrawScope.drawMoodMarks(cx: Float, topY: Float, u: Float, mood: PetM
             drawStar(Offset(cx + u * 0.30f, topY + u * 0.02f), u * 0.06f, Color(0xFFF28BB4))
             drawStar(Offset(cx - u * 0.30f, topY + u * 0.02f), u * 0.06f, Color(0xFFF28BB4))
         }
-        PetMood.Idle -> Unit
+        else -> Unit
     }
 }
 

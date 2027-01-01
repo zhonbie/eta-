@@ -12,4 +12,6 @@
     <files-path
         name="presented_files"
         path="presented_files/" />
+    <cache-path name="pet_shares" path="pet_shares/" />
+    <cache-path name="pet_captures" path="pet_captures/" />
 </paths>

@@ -152,7 +152,8 @@ internal fun AboutScreen(onBack: () -> Unit) {
                         onClick = { openUrl("https://github.com/Mangi-11/Eta") },
                     )
                     AboutDivider()
-                    AboutInfoRow(label = "许可证", value = "GPL-3.0")
+                    AboutInfoRow(label = "许可证", value = "GPL-3.0 / AGPL-3.0",
+                        onClick = { openUrl("https://github.com/zhonbie/eta-/blob/fix/commander-workflow/THIRD_PARTY_NOTICES.md") })
                 }
             }
         }

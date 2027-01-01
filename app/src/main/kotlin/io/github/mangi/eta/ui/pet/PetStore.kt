@@ -4,13 +4,9 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
-import java.util.zip.ZipInputStream
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** 宠物动作状态：对话界面按运行状态切换，导入包用同名键映射序列帧。 */
 internal enum class PetMood(val packKey: String) {
@@ -20,6 +16,30 @@ internal enum class PetMood(val packKey: String) {
     Done("done"),
     Failed("failed"),
     Tap("tap"),
+    Juggling("juggling"),
+    Sweeping("sweeping"),
+    Notification("notification"),
+    Carrying("carrying"),
+    Sleeping("sleeping"),
+    Waking("waking"),
+    Docked("docked"),
+    ;
+
+    val stateKey: String get() = when (this) {
+        Tool -> "working"
+        Done -> "attention"
+        Failed -> "error"
+        else -> packKey
+    }
+
+    /** 旧版自绘素材可继续使用六种基础动作。 */
+    val basicMood: PetMood get() = when (this) {
+        Juggling, Sweeping, Carrying -> Tool
+        Notification -> Thinking
+        Waking -> Tap
+        Sleeping, Docked -> Idle
+        else -> this
+    }
 }
 
 internal enum class PetSizeMode { Small, Standard, Large, Custom }
@@ -29,6 +49,7 @@ internal data class PetSettings(
     val sizeMode: PetSizeMode = PetSizeMode.Standard,
     val customSizeDp: Int = 84,
     val quietMode: Boolean = false,
+    val hiddenUntil: Long = 0L,
     /** 悬浮位置（0..1 比例），按可用区域换算，换屏/改大小后仍在界内。 */
     val fracX: Float = 0.86f,
     val fracY: Float = 0.82f,
@@ -47,8 +68,8 @@ internal const val PET_ID_BAILONG = "builtin:bailong"
 internal const val PET_ID_NANAN = "builtin:nanan"
 internal const val PET_ID_BAIZE = "builtin:baize"
 internal const val PET_ID_MOTUAN = "builtin:motuan"
-internal const val PET_MIN_SIZE_DP = 44
-internal const val PET_MAX_SIZE_DP = 144
+internal const val PET_MIN_SIZE_DP = 42
+internal const val PET_MAX_SIZE_DP = 252
 
 /** 内置宠物：白龙 GPT 为 CC BY-NC-SA 精灵图（署名见宠物页），其余自绘。 */
 internal val BUILTIN_PET_IDS = listOf(PET_ID_BAILONG, PET_ID_NANAN, PET_ID_BAIZE, PET_ID_MOTUAN)
@@ -74,6 +95,7 @@ internal object PetPrefs {
             customSizeDp = prefs.getInt("custom_size_dp", 84)
                 .coerceIn(PET_MIN_SIZE_DP, PET_MAX_SIZE_DP),
             quietMode = prefs.getBoolean("quiet_mode", false),
+            hiddenUntil = prefs.getLong("hidden_until", 0L),
             fracX = prefs.getFloat("frac_x", 0.86f).coerceIn(0f, 1f),
             fracY = prefs.getFloat("frac_y", 0.82f).coerceIn(0f, 1f),
         )
@@ -90,258 +112,192 @@ internal object PetPrefs {
             .putString("size_mode", next.sizeMode.name)
             .putInt("custom_size_dp", next.customSizeDp)
             .putBoolean("quiet_mode", next.quietMode)
+            .putLong("hidden_until", next.hiddenUntil)
             .putFloat("frac_x", next.fracX)
             .putFloat("frac_y", next.fracY)
             .apply()
     }
 }
 
-/** 一只已导入的宠物：pack.json 解析结果 + 本地目录。 */
+/** 一帧可引用完整图片，或引用图集中的裁剪矩形。 */
+internal data class PetSpriteFrame(
+    val sheet: String,
+    val durationMs: Int,
+    val x: Int = 0,
+    val y: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+internal data class PetArtBox(val x: Float, val y: Float, val width: Float, val height: Float)
+
+internal data class PetAnimation(
+    val name: String,
+    val frames: List<PetSpriteFrame>,
+    val loop: Boolean = true,
+    val box: PetArtBox? = null,
+) {
+    val durationMs: Long get() = frames.sumOf { it.durationMs.toLong() }
+}
+
+internal data class PetTier(val min: Int, val animation: String)
+
+/** 已导入的旧版序列帧、DSH 图集和 Codex Pet 均使用同一个播放器。 */
 internal data class ImportedPet(
     val id: String,
     val name: String,
     val fps: Int,
-    /** 状态键（idle/thinking/tool/done/failed/tap）-> 相对路径帧列表。 */
     val frames: Map<String, List<String>>,
     val dir: File,
+    val animations: Map<String, PetAnimation> = emptyMap(),
+    val states: Map<String, List<String>> = emptyMap(),
+    val tiers: Map<String, List<PetTier>> = emptyMap(),
+    val canvasWidth: Float = 0f,
+    val canvasHeight: Float = 0f,
+    val anchorX: Float = 0f,
+    val baseline: Float = 0f,
+    val pixelArt: Boolean = true,
+    val author: String? = null,
+    val license: String? = null,
+    val source: String? = null,
+    val sleepAfterMs: Long = 60_000L,
+    val playMs: Map<String, Int> = emptyMap(),
+    val minDisplayMs: Map<String, Int> = emptyMap(),
+    val autoReturnMs: Map<String, Int> = emptyMap(),
+    val reactions: Map<String, List<String>> = emptyMap(),
 ) {
+    val animationNames: List<String> get() = animations.keys.toList()
+
+    fun animationFor(mood: PetMood, animationName: String? = null, tier: Int = 0): PetAnimation? {
+        animationName?.let { animations[it]?.let { animation -> return animation } }
+        val state = mood.stateKey
+        val tierName = tiers[state]?.firstOrNull { tier >= it.min }?.animation
+        val name = tierName ?: if (mood == PetMood.Tap) {
+            reactions["tapLeft"]?.firstOrNull() ?: reactions["tapRight"]?.firstOrNull()
+                ?: states[state]?.firstOrNull()
+        } else {
+            states[state]?.firstOrNull()
+        }
+        return animations[name] ?: animations[states[mood.basicMood.stateKey]?.firstOrNull()]
+            ?: animations[states["idle"]?.firstOrNull()] ?: animations.values.firstOrNull()
+    }
+
     fun framesFor(mood: PetMood): List<File> {
-        val relative = frames[mood.packKey] ?: frames[PetMood.Idle.packKey] ?: return emptyList()
-        return relative.map { File(dir, it) }.filter { it.isFile }
+        val names = animationFor(mood)?.frames?.map { it.sheet }
+            ?: frames[mood.packKey] ?: frames[PetMood.Idle.packKey] ?: emptyList()
+        return names.map { File(dir, it) }.filter { it.isFile }
     }
 }
 
 internal class PetImportException(message: String) : Exception(message)
 
-/**
- * 导入宠物包存储：filesDir/pets/<uuid>/。
- *
- * 包格式（详见 docs/design/pets.md）：zip 内含 pack.json 与序列帧 PNG。
- * 校验：条目数/单文件/总大小上限、路径穿越（../、绝对路径、反斜杠）、
- * 只收 pack.json 与 PNG、PNG 魔数、pack.json 引用的帧必须存在、fps 范围。
- */
+/** 私有目录内原子保存并校验宠物包，保留旧包与已选中的 UUID。 */
 internal class PetPackStore(context: Context) {
     private val rootDir = File(context.applicationContext.filesDir, "pets")
 
     @Synchronized
-    fun list(): List<ImportedPet> {
-        if (!rootDir.isDirectory) return emptyList()
-        return rootDir.listFiles()
-            ?.filter { it.isDirectory && !it.name.startsWith(".") }
-            ?.mapNotNull { dir -> runCatching { readPack(dir) }.getOrNull() }
-            ?.sortedBy { it.name }
-            ?: emptyList()
-    }
+    fun list(): List<ImportedPet> = rootDir.listFiles()?.filter {
+        it.isDirectory && !it.name.startsWith(".")
+    }?.mapNotNull { runCatching { readPack(it) }.getOrNull() }?.sortedBy { it.name } ?: emptyList()
 
     fun get(id: String): ImportedPet? {
-        val dirName = id.removePrefix(IMPORTED_PREFIX)
-        if (dirName.isBlank() || dirName.contains('/') || dirName.contains('\\')) return null
-        val dir = File(rootDir, dirName)
+        if (!id.startsWith(IMPORTED_PREFIX)) return null
+        val name = id.removePrefix(IMPORTED_PREFIX)
+        if (!name.matches(Regex("[A-Za-z0-9_-]{1,100}"))) return null
+        val dir = File(rootDir, name)
         if (!dir.isDirectory) return null
         return runCatching { readPack(dir) }.getOrNull()
     }
 
     @Synchronized
-    fun delete(id: String): Boolean {
-        val pet = get(id) ?: return false
-        return pet.dir.deleteRecursively()
-    }
+    fun delete(id: String): Boolean = get(id)?.dir?.deleteRecursively() ?: false
 
-    /** 解析并校验 zip，成功后落盘并返回宠物；失败抛 [PetImportException]（中文原因）。 */
     @Synchronized
     fun importZip(input: InputStream): ImportedPet {
-        val entries = LinkedHashMap<String, ByteArray>()
-        var totalBytes = 0L
-        ZipInputStream(input.buffered()).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name
-                validateEntryName(name)
-                if (entry.isDirectory) continue
-                if (entries.size >= MAX_ENTRIES) {
-                    throw PetImportException("包里文件太多（上限 $MAX_ENTRIES 个）")
-                }
-                if (entries.containsKey(name)) {
-                    throw PetImportException("包里有重名文件：$name")
-                }
-                val isPackJson = name == PACK_JSON
-                val isPng = name.lowercase().endsWith(".png")
-                if (!isPackJson && !isPng) {
-                    throw PetImportException("只支持 pack.json 和 PNG 序列帧，包里有：$name")
-                }
-                val limit = if (isPackJson) MAX_PACK_JSON_BYTES else MAX_FRAME_BYTES
-                val bytes = readLimited(zip, limit)
-                    ?: throw PetImportException("文件太大：$name")
-                totalBytes += bytes.size
-                if (totalBytes > MAX_TOTAL_BYTES) {
-                    throw PetImportException("宠物包总大小超过 ${MAX_TOTAL_BYTES / 1024 / 1024}MB")
-                }
-                if (isPng && !hasPngMagic(bytes)) {
-                    throw PetImportException("不是有效的 PNG：$name")
-                }
-                entries[name] = bytes
+        val entries = PetArchiveReader.read(input)
+        val manifests = entries.keys.filter { it == "pack.json" || it.endsWith("/pack.json") }
+        val codex = entries.keys.filter { it == "pet.json" || it.endsWith("/pet.json") }
+        val manifest = when {
+            manifests.size == 1 -> manifests.single()
+            manifests.isEmpty() && codex.size == 1 -> codex.single()
+            else -> throw PetImportException("宠物包须包含唯一的 pack.json 或 pet.json")
+        }
+        val prefix = manifest.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+        if (prefix.count { it == '/' } > 1) throw PetImportException("宠物包请放在 ZIP 根目录或一层文件夹内")
+        val files = entries.filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }.toMutableMap()
+        val manifestText = files[manifest.removePrefix(prefix)]!!.toString(Charsets.UTF_8)
+        val sizes = files.filterKeys { PetArchiveReader.isImage(it) }.mapValues { (name, bytes) ->
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 1..16384 || bounds.outHeight !in 1..16384 ||
+                bounds.outWidth.toLong() * bounds.outHeight > MAX_IMAGE_PIXELS
+            ) throw PetImportException("图片尺寸不受支持或解码后过大：$name")
+            bounds.outWidth to bounds.outHeight
+        }
+        val text = if (manifest.endsWith("pet.json")) {
+            CodexPetPackConverter.convert(manifestText, sizes).toString(2)
+        } else manifestText
+        files["pack.json"] = text.toByteArray(Charsets.UTF_8)
+        val parsed = PetPackParser.parse(text, sizes)
+        val keep = parsed.animations.values.flatMap { it.frames.map(PetSpriteFrame::sheet) }.toSet() +
+            setOf("pack.json", "pet.json") + files.keys.filter {
+                val lower = it.lowercase(java.util.Locale.ROOT)
+                lower.endsWith(".txt") || lower.endsWith(".md") || lower.substringAfterLast('/').startsWith("license")
             }
-        }
-        val packBytes = entries[PACK_JSON]
-            ?: throw PetImportException("包里缺少 pack.json（要在 zip 根目录）")
-        val parsed = parsePackJson(String(packBytes, Charsets.UTF_8))
-        // 引用的每一帧都必须真实存在于包内。
-        parsed.frames.values.flatten().forEach { frame ->
-            if (frame !in entries) throw PetImportException("pack.json 引用的帧不存在：$frame")
-        }
-        if (parsed.frames[PetMood.Idle.packKey].isNullOrEmpty()) {
-            throw PetImportException("pack.json 至少要给 idle（待机）一组帧")
-        }
-
         rootDir.mkdirs()
         val dirName = UUID.randomUUID().toString().replace("-", "")
-        val tmpDir = File(rootDir, ".tmp-$dirName")
+        val staging = File(rootDir, ".tmp-$dirName")
         val finalDir = File(rootDir, dirName)
         try {
-            entries.forEach { (name, bytes) ->
-                val target = File(tmpDir, name)
-                // 双保险：规范路径必须仍在临时目录内。
-                val canonicalTmp = tmpDir.canonicalPath
-                if (!target.canonicalPath.startsWith(canonicalTmp + File.separator)) {
+            staging.mkdirs()
+            files.filterKeys { it in keep }.forEach { (name, bytes) ->
+                val target = File(staging, name)
+                if (!target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
                     throw PetImportException("非法路径：$name")
                 }
                 target.parentFile?.mkdirs()
                 target.writeBytes(bytes)
             }
-            if (!tmpDir.renameTo(finalDir)) {
-                throw PetImportException("保存宠物包失败，请重试")
-            }
-        } catch (e: Exception) {
-            tmpDir.deleteRecursively()
+            if (!staging.renameTo(finalDir)) throw PetImportException("保存宠物包失败，请重试")
+            return parsed.toImported(finalDir)
+        } catch (failure: Exception) {
+            staging.deleteRecursively()
             finalDir.deleteRecursively()
-            throw e
+            throw failure
         }
-        return readPack(finalDir)
+    }
+
+    /** 导出本机已导入包，包含原始许可和来源信息。调用方管理输出流。 */
+    fun exportZip(id: String, output: java.io.OutputStream) {
+        val pet = get(id) ?: throw PetImportException("找不到要导出的宠物")
+        java.util.zip.ZipOutputStream(output).use { zip ->
+            pet.dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(pet.dir).path }.forEach { file ->
+                val path = file.relativeTo(pet.dir).invariantSeparatorsPath
+                PetArchiveReader.validatePath(path)
+                zip.putNextEntry(java.util.zip.ZipEntry(path))
+                file.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
     }
 
     private fun readPack(dir: File): ImportedPet {
-        val packFile = File(dir, PACK_JSON)
-        val parsed = parsePackJson(packFile.readText(Charsets.UTF_8))
-        return ImportedPet(
-            id = IMPORTED_PREFIX + dir.name,
-            name = parsed.name,
-            fps = parsed.fps,
-            frames = parsed.frames,
-            dir = dir,
-        )
+        val text = File(dir, "pack.json").takeIf { it.length() <= PetArchiveReader.MAX_MANIFEST_BYTES }
+            ?.readText(Charsets.UTF_8) ?: throw PetImportException("宠物配置过大")
+        return PetPackParser.parse(text).toImported(dir)
     }
 
-    private data class ParsedPack(
-        val name: String,
-        val fps: Int,
-        val frames: Map<String, List<String>>,
+    private fun ParsedPetPack.toImported(dir: File): ImportedPet = ImportedPet(
+        id = IMPORTED_PREFIX + dir.name, name = name, fps = fps, frames = legacyFrames, dir = dir,
+        animations = animations, states = states, tiers = tiers,
+        canvasWidth = canvasWidth, canvasHeight = canvasHeight, anchorX = anchorX, baseline = baseline,
+        pixelArt = pixelArt, author = author, license = license, source = source,
+        sleepAfterMs = sleepAfterMs, playMs = playMs, minDisplayMs = minDisplayMs,
+        autoReturnMs = autoReturnMs, reactions = reactions,
     )
-
-    private fun parsePackJson(text: String): ParsedPack {
-        val root = try {
-            JSONObject(text)
-        } catch (_: Exception) {
-            throw PetImportException("pack.json 不是有效的 JSON")
-        }
-        val name = root.optString("name").trim()
-        if (name.isEmpty() || name.length > 40) {
-            throw PetImportException("pack.json 的 name 要在 1~40 个字之间")
-        }
-        val fps = root.optInt("fps", 8)
-        if (fps !in 1..30) throw PetImportException("pack.json 的 fps 要在 1~30 之间")
-        val framesNode = root.opt("frames")
-            ?: throw PetImportException("pack.json 缺少 frames")
-        val frames = LinkedHashMap<String, List<String>>()
-        when (framesNode) {
-            is JSONArray -> frames[PetMood.Idle.packKey] = parseFrameList(framesNode)
-            is JSONObject -> {
-                val keys = framesNode.keys()
-                while (keys.hasNext()) {
-                    val rawKey = keys.next()
-                    val key = STATE_ALIASES[rawKey.lowercase()]
-                        ?: throw PetImportException(
-                            "frames 里有不认识的状态：$rawKey" +
-                                "（可用 idle/thinking/tool/done/failed/tap）",
-                        )
-                    val list = framesNode.optJSONArray(rawKey)
-                        ?: throw PetImportException("frames.$rawKey 要是帧文件名数组")
-                    frames[key] = parseFrameList(list)
-                }
-            }
-            else -> throw PetImportException("pack.json 的 frames 格式不对")
-        }
-        if (frames.isEmpty()) throw PetImportException("pack.json 的 frames 是空的")
-        return ParsedPack(name = name, fps = fps, frames = frames)
-    }
-
-    private fun parseFrameList(array: JSONArray): List<String> {
-        if (array.length() == 0 || array.length() > MAX_FRAMES_PER_STATE) {
-            throw PetImportException("每个状态的帧数要在 1~$MAX_FRAMES_PER_STATE 之间")
-        }
-        return List(array.length()) { index ->
-            val frame = array.optString(index).trim()
-            validateEntryName(frame)
-            if (!frame.lowercase().endsWith(".png")) {
-                throw PetImportException("帧文件必须是 PNG：$frame")
-            }
-            frame
-        }
-    }
-
-    private fun validateEntryName(name: String) {
-        if (name.isBlank() || name.length > 200) throw PetImportException("非法文件名：$name")
-        if (name.startsWith("/") || name.contains('\\') || name.contains(':')) {
-            throw PetImportException("非法路径：$name")
-        }
-        if (name.split('/').any { it == ".." || it == "." || it.isEmpty() }) {
-            // 目录条目以 / 结尾时末段为空，单独放行。
-            if (!(name.endsWith("/") && name.dropLast(1).split('/').none {
-                    it == ".." || it == "." || it.isEmpty()
-                })
-            ) {
-                throw PetImportException("非法路径：$name")
-            }
-        }
-    }
-
-    private fun readLimited(input: InputStream, limit: Int): ByteArray? {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > limit) return null
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
-
-    private fun hasPngMagic(bytes: ByteArray): Boolean =
-        bytes.size > 8 &&
-            bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
-            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
 
     companion object {
         const val IMPORTED_PREFIX = "imported:"
-        private const val PACK_JSON = "pack.json"
-        private const val MAX_ENTRIES = 200
-        private const val MAX_FRAMES_PER_STATE = 60
-        private const val MAX_PACK_JSON_BYTES = 64 * 1024
-        private const val MAX_FRAME_BYTES = 2 * 1024 * 1024
-        private const val MAX_TOTAL_BYTES = 10L * 1024 * 1024
-        private val STATE_ALIASES = mapOf(
-            "idle" to "idle",
-            "thinking" to "thinking",
-            "tool" to "tool",
-            "working" to "tool",
-            "done" to "done",
-            "success" to "done",
-            "failed" to "failed",
-            "error" to "failed",
-            "tap" to "tap",
-            "click" to "tap",
-        )
+        private const val MAX_IMAGE_PIXELS = 16_777_216L
     }
 }

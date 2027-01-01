@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var launchRequests by mutableStateOf(MainActivityLaunchRequests())
+    private var petRequest by mutableStateOf<io.github.mangi.eta.ui.pet.PetLaunchRequest?>(null)
     private var appliedPredictiveBackEnabled = true
     private var latestResolvedDarkMode: Boolean? = null
 
@@ -55,6 +56,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         launchRequests = MainActivityLaunchRequests.restore(savedInstanceState, intent)
+        petRequest = if (savedInstanceState != null) {
+            io.github.mangi.eta.ui.pet.PetLaunchRequest.fromBundle(savedInstanceState.getBundle("pending_pet"))
+        } else io.github.mangi.eta.ui.pet.PetLaunchRequest.fromIntent(this, intent)
         lifecycleScope.launch {
             val initialAppearance = AppearanceSettingsRepository.settings()
             val initialShowOnboarding = if (launchRequests.hasDirectTarget) {
@@ -84,6 +88,11 @@ class MainActivity : ComponentActivity() {
                 ) {
                     AgentAppRoot(
                         initialShowOnboarding = initialShowOnboarding,
+                        petRequest = petRequest,
+                        onPetRequestAccepted = {
+                            petRequest = null
+                            intent?.action = null
+                        },
                         assistantConversationKey = launchRequests.assistantConversationKey,
                         requestedConversationId = launchRequests.conversationId,
                         onRequestedConversationOpened = {
@@ -138,6 +147,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         startedInstances.add(this)
         isInForeground = true
+        io.github.mangi.eta.ui.pet.PetRuntimeState.setForeground(true)
+        io.github.mangi.eta.ui.pet.desktop.PetDesktopService.sync(this)
         AgentRuntimeService.onEtaUiVisibilityChanged()
         // 已启用的 Eta MCP 服务在进程重建后于前台恢复；前台服务不能从后台启动
         lifecycleScope.launch(Dispatchers.IO) {
@@ -149,6 +160,7 @@ class MainActivity : ComponentActivity() {
         window.clearFlags(FLAG_KEEP_SCREEN_ON)
         startedInstances.remove(this)
         isInForeground = startedInstances.isNotEmpty() || isChangingConfigurations
+        io.github.mangi.eta.ui.pet.PetRuntimeState.setForeground(isInForeground)
         AgentRuntimeService.onEtaUiVisibilityChanged()
         super.onStop()
     }
@@ -162,11 +174,13 @@ class MainActivity : ComponentActivity() {
         AndroidAgentLogger.info("Agent UI new intent: task=$taskId launcher=$fromLauncher")
         setIntent(intent)
         launchRequests = launchRequests.accept(intent)
+        io.github.mangi.eta.ui.pet.PetLaunchRequest.fromIntent(this, intent)?.let { petRequest = it }
     }
 
     override fun onDestroy() {
         startedInstances.remove(this)
         isInForeground = startedInstances.isNotEmpty() || isChangingConfigurations
+        io.github.mangi.eta.ui.pet.PetRuntimeState.setForeground(isInForeground)
         AndroidAgentLogger.info(
             "Agent UI destroyed: task=$taskId changing_configuration=$isChangingConfigurations finishing=$isFinishing",
         )
@@ -187,6 +201,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         launchRequests.saveTo(outState)
+        petRequest?.let { outState.putBundle("pending_pet", it.toBundle()) }
         super.onSaveInstanceState(outState)
     }
 

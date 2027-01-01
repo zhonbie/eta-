@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="pet_runtime_done">Task completed</string>
+  <string name="pet_runtime_failed">Task failed</string>
+  <string name="pet_runtime_approval">Codex is waiting for your approval</string>
+  <string name="pet_runtime_question">A task needs your answer</string>
+  <string name="pet_runtime_handoff_failed">Unable to open the pet conversation</string>
+  <string name="pet_runtime_image_failed">The screenshot could not be attached</string>
+  <string name="pet_runtime_conversation_missing">This conversation was removed. Start a new chat from the pet.</string>
+  <string name="pet_runtime_voice_title">Voice input</string>
+  <string name="pet_runtime_listening">Listening…</string>
+  <string name="pet_runtime_cancel">Cancel</string>
+  <string name="pet_runtime_voice_finish">Finish recording</string>
+  <string name="pet_runtime_settings">Pet settings</string>
+  <string name="pet_runtime_hide_hour">Hide for one hour</string>
+</resources>
