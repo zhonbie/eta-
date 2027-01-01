@@ -69,7 +69,7 @@ internal fun PetDesktopContent(
     settings: PetSettings,
     imported: ImportedPet?,
     ui: PetDesktopUi,
-    onTap: () -> Unit,
+    onTap: (Offset) -> Unit,
     onWheelStart: () -> Unit,
     onWheelFinish: (PetWheelRelease) -> Unit,
     onDrag: (Float, Float) -> Unit,
@@ -226,7 +226,7 @@ internal fun PetDesktopContent(
                             }
                             phase
                         }
-                        if (beforeLongPress == 1) currentTap()
+                        if (beforeLongPress == 1) currentTap(origin)
                         else if (beforeLongPress == 2) {
                             try {
                                 while (true) {
@@ -243,7 +243,6 @@ internal fun PetDesktopContent(
                             }
                         } else if (beforeLongPress == null) {
                             val wheel = PetWheelGesture(origin.x, origin.y, viewConfiguration.touchSlop, 24f * density)
-                            targets.clear()
                             currentWheelStart()
                             var result: PetWheelRelease = PetWheelRelease.Cancel
                             try {

@@ -26,11 +26,13 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.Display
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.FileProvider
@@ -99,6 +101,8 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
     private var lastTouch = SystemClock.elapsedRealtime()
     private var tapUntil = 0L
     private var wakeUntil = 0L
+    private var pendingTap: Runnable? = null
+    private var pendingTapPosition = Offset.Unspecified
     private var restoreRunnable: Runnable? = null
     private var screenReceiverRegistered = false
 
@@ -347,7 +351,7 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
             setContent {
                 PetDesktopContent(
                     settings = displaySettings(), imported = imported, ui = ui,
-                    onTap = ::tap, onDoubleTap = { performAction("open") }, onMenu = ::toggleMenu,
+                    onTap = ::scheduleTap, onWheelStart = ::openWheel, onWheelFinish = ::finishWheel,
                     onDrag = ::drag, onDragEnd = ::finishDrag, onAction = ::performAction,
                     onSubmit = { text -> openApp("ask", text) },
                     onPromptChange = { text -> askText = text; refresh() },
@@ -379,6 +383,7 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
     }
 
     private fun removeWindow() {
+        cancelPendingTap()
         val current = view ?: return
         view = null
         params = null
@@ -418,15 +423,57 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
         refresh()
     }
 
-    private fun toggleMenu() {
+    private fun scheduleTap(position: Offset) {
+        val previous = pendingTapPosition
+        val hadPendingTap = pendingTap != null
+        cancelPendingTap()
+        if (hadPendingTap) {
+            val slop = ViewConfiguration.get(this).scaledDoubleTapSlop
+            if (previous != Offset.Unspecified && position != Offset.Unspecified &&
+                (position - previous).getDistance() <= slop
+            ) {
+                performAction("open")
+                return
+            }
+            tap()
+        }
+        pendingTapPosition = position
+        pendingTap = Runnable {
+            cancelPendingTap()
+            tap()
+        }.also { handler.postDelayed(it, ViewConfiguration.getDoubleTapTimeout().toLong()) }
+    }
+
+    private fun cancelPendingTap() {
+        pendingTap?.let(handler::removeCallbacks)
+        pendingTap = null
+        pendingTapPosition = Offset.Unspecified
+    }
+
+    private fun openWheel() {
+        cancelPendingTap()
         touch()
-        menuOpen = !menuOpen
+        if (!menuOpen && !askOpen) actionTarget = snapshot
+        menuOpen = true
         askOpen = false
-        if (menuOpen) actionTarget = snapshot
         refresh()
     }
 
+    private fun finishWheel(result: PetWheelRelease) {
+        if (view == null || !menuOpen) return
+        when (result) {
+            PetWheelRelease.KeepOpen -> Unit
+            PetWheelRelease.Cancel -> {
+                menuOpen = false
+                actionTarget = null
+                refresh()
+            }
+            is PetWheelRelease.Execute -> performAction(result.action)
+        }
+    }
+
     private fun drag(dx: Float, dy: Float) {
+        cancelPendingTap()
         touch()
         dragging = true
         val layout = params ?: return
