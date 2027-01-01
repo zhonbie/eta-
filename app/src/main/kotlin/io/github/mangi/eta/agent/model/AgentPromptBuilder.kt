@@ -180,6 +180,17 @@ internal object AgentPromptBuilder {
         val hasSubagentTools = config.subagentTools &&
             (visibleToolNames == null || AgentSubagentToolCatalog.TOOL_NAME in visibleToolNames)
 
+        // 候选3：先算 PromptPlan（纯值对象），各段纳入与否照计划执行。
+        val promptPlan = PromptPlan.of(
+            hasGuiTools = hasGuiTools,
+            hasPhoneContextTools = hasPhoneContextTools,
+            hasTerminalTools = hasTerminalTools,
+            hasWebOrBrowserTools = hasWebOrBrowserTools,
+            hasSubagentTools = hasSubagentTools,
+            teachingIncluded = config.teachingMode && roleplayContext == null,
+            visibleToolNames = visibleToolNames,
+        )
+
         add(
             AgentMessage.system(
                 buildCoreSystemPrompt(
@@ -196,16 +207,16 @@ internal object AgentPromptBuilder {
             ),
         )
 
-        if (hasTerminalTools) {
+        if (promptPlan.includes(PromptSectionTag.TERMINAL_AND_FILES)) {
             add(AgentMessage.system(buildTerminalAndFilesSection(rootAvailable, executionContext)))
         }
-        if (hasWebOrBrowserTools) {
+        if (promptPlan.includes(PromptSectionTag.WEB_AND_BROWSER)) {
             add(AgentMessage.system(buildWebAndBrowserSection(config, visibleToolNames)))
         }
-        if (hasSubagentTools) {
+        if (promptPlan.includes(PromptSectionTag.SUBAGENT)) {
             add(AgentMessage.system(buildSubagentSection(commanderMode = config.commanderMode)))
         }
-        if (config.teachingMode && roleplayContext == null) {
+        if (promptPlan.includes(PromptSectionTag.TEACHING)) {
             add(
                 AgentMessage.system(
                     buildTeachingSection(

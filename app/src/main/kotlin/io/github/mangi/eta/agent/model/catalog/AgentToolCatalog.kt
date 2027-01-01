@@ -1,10 +1,27 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.model.PromptSectionTag
 import io.github.mangi.eta.agent.spaces.SpaceToolCatalog
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.config.Prefs
 import org.json.JSONArray
+
+/**
+ * 工具所属的 prompt 段标签（候选3）：catalog 声明工具时同时声明它触发哪段
+ * 系统提示，[io.github.mangi.eta.agent.model.AgentPromptBuilder] 的 PromptPlan
+ * 据此判定段落纳入。未登记的工具返回 null（只进核心段，不触发专段）。
+ */
+internal fun promptSectionTagForTool(toolName: String): PromptSectionTag? = when (toolName) {
+    in AgentTerminalToolCatalog.names, in AgentFileToolCatalog.names,
+    "read_image", "show_image" -> PromptSectionTag.TERMINAL_AND_FILES
+    "web_search", "fetch_url", "browser_use" -> PromptSectionTag.WEB_AND_BROWSER
+    else -> null
+}
+
+/** 一组可见工具触发的 prompt 段标签集合。 */
+internal fun promptSectionTagsForTools(toolNames: Set<String>): Set<PromptSectionTag> =
+    toolNames.mapNotNull(::promptSectionTagForTool).toSet()
 
 /** 声明模型可见的工具及其 JSON Schema；不包含任何执行逻辑。 */
 internal object AgentToolCatalog {
