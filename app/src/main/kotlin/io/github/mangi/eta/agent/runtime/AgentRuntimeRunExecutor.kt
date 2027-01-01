@@ -15,6 +15,7 @@ import io.github.mangi.eta.agent.model.AgentComposerDirectives
 import io.github.mangi.eta.agent.model.AgentComposerPromptExpander
 import io.github.mangi.eta.agent.model.AgentContextReference
 import io.github.mangi.eta.agent.model.AgentConversationCodec
+import io.github.mangi.eta.agent.model.AgentSessionContextCache
 import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.AgentMindVaultTarget
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
@@ -827,6 +828,7 @@ internal class AgentRuntimeRunExecutor(
                 mcpSnapshot = mcpSnapshot,
                 isRoleplay = roleplayContext != null,
             )
+            AgentSessionContextCache.shared.bindCacheDir(appContext.cacheDir)
             val codingBackend = CodingAgentBackend.fromId(uiPayload?.codingAgent)
             // 对话切到 Codex Agent 主机：消息直接交远程 Codex 执行（ssh exec
             // 启动/复用会话，工作目录为该主机保存目录），不经本机模型转发，
@@ -928,6 +930,7 @@ internal class AgentRuntimeRunExecutor(
             } else AgentModelClient.complete(
                 config = request.config,
                 sessionId = request.effectiveModelSessionId,
+                sessionCache = AgentSessionContextCache.shared,
                 operationId = request.runId,
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
                 initialSupplementIndex = uiPayload?.lastSupplementIndex ?: 0,

@@ -32,12 +32,14 @@ internal object GeminiInteractionsRequest {
         messages: List<AgentMessage>,
         tools: List<AgentToolDefinition> = emptyList(),
         purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
+        toolResultImages: Map<String, List<AgentModelClient.ModelImage>> = emptyMap(),
     ): JSONObject {
         val targetOrigin = ProtocolCompat.replayOrigin(EndpointKind.GEMINI_INTERACTIONS, config)
         val normalized = AgentMessageTransforms.prepareForProvider(
             messages = messages,
             targetOrigin = targetOrigin,
             supportsImages = config.supportsImageInput,
+            toolResultImages = toolResultImages,
         )
         val body = JSONObject()
         if (config.extraBodyJson.isNotBlank()) {
@@ -82,13 +84,14 @@ internal object GeminiInteractionsRequest {
         generation.remove("thinking_level")
         generation.remove("thinking_summaries")
         if (!generation.has("max_output_tokens") && !generation.has("maxOutputTokens")) {
-            val estimatedChars = system.length +
-                body.optJSONArray("input")?.toString().orEmpty().length +
-                converted.toString().length
+            val estimatedInputTokens = ProtocolCompat.estimateInputTokens(
+                messages = normalized,
+                tools = tools,
+            )
             ProtocolCompat.resolveMaxOutputTokens(
                 requestedMaxTokens = config.knownMaxOutputTokens,
                 contextWindow = config.knownContextWindow,
-                estimatedInputChars = estimatedChars,
+                estimatedInputTokens = estimatedInputTokens,
             )?.let { maxOut ->
                 generation.put("max_output_tokens", maxOut)
             }
@@ -125,11 +128,13 @@ internal object GeminiInteractionHistory {
     fun input(
         rawMessages: List<AgentMessage>,
         supportsImages: Boolean = true,
+        toolResultImages: Map<String, List<AgentModelClient.ModelImage>> = emptyMap(),
     ): JSONArray {
         val messages = AgentMessageTransforms.prepareForProvider(
             messages = rawMessages,
             targetEndpoint = EndpointKind.GEMINI_INTERACTIONS,
             supportsImages = supportsImages,
+            toolResultImages = toolResultImages,
         )
         return inputFromNormalized(messages)
     }
@@ -141,6 +146,7 @@ internal object GeminiInteractionHistory {
         val input = JSONArray()
         val history = mutableListOf<String>()
         val liveCalls = mutableMapOf<String, String>()
+        val pendingToolImages = mutableListOf<AgentModelClient.ModelImage>()
 
         fun flushHistory() {
             if (history.isEmpty()) return
@@ -152,6 +158,16 @@ internal object GeminiInteractionHistory {
             history.clear()
         }
 
+        fun flushToolImages() {
+            if (pendingToolImages.isEmpty()) return
+            val content = JSONArray().put(text("Attached image(s) from tool result:"))
+            pendingToolImages.forEach { image ->
+                content.put(imagePart(image.reference))
+            }
+            pendingToolImages.clear()
+            input.put(userInput(content))
+        }
+
         for ((index, message) in messages.withIndex()) {
             if (message is AgentMessage.System) continue
             val nativeSteps = (message as? AgentMessage.Assistant)
@@ -161,10 +177,14 @@ internal object GeminiInteractionHistory {
                 (message is AgentMessage.Assistant && nativeSteps == null) ||
                 (message is AgentMessage.ToolResult && message.toolCallId !in liveCalls)
             ) {
+                flushToolImages()
                 history += GeminiHistoryFormatter.formatMessage(message)
                 continue
             }
             flushHistory()
+            if (message !is AgentMessage.ToolResult) {
+                flushToolImages()
+            }
             when (message) {
                 is AgentMessage.User -> input.put(userInput(userContent(message)))
                 is AgentMessage.Assistant -> nativeSteps?.forEach { rawStep ->
@@ -184,10 +204,12 @@ internal object GeminiInteractionHistory {
                             .put("result", result)
                             .apply { if (isToolError(result)) put("is_error", true) },
                     )
+                    message.images.filterTo(pendingToolImages) { it.reference.isNotBlank() }
                 }
                 is AgentMessage.System -> Unit
             }
         }
+        flushToolImages()
         flushHistory()
         return input
     }
@@ -211,25 +233,26 @@ internal object GeminiInteractionHistory {
         for (part in user.parts) {
             when (part) {
                 is AgentUserContentPart.Text -> converted.put(text(part.text))
-                is AgentUserContentPart.Image -> {
-                    val url = part.reference
-                    val image = JSONObject().put("type", "image")
-                    if (url.startsWith("data:image/", ignoreCase = true)) {
-                        val parsed = requireNotNull(DataUrlImage.parseBase64(url, requireImageMediaType = true)) {
-                            AppStrings.get(R.string.provider_err_gemini_image_http_source, "Gemini 图片输入必须为 Base64 图片或 HTTP 地址。")
-                        }
-                        image.put("mime_type", parsed.mimeType)
-                            .put("data", parsed.base64Data)
-                    } else {
-                        require(url.startsWith("https://") || url.startsWith("http://")) {
-                            AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 图片输入地址无效。")
-                        }
-                        image.put("uri", url)
-                    }
-                    converted.put(image)
-                }
+                is AgentUserContentPart.Image -> converted.put(imagePart(part.reference))
             }
         }
         return converted
+    }
+
+    private fun imagePart(url: String): JSONObject {
+        val image = JSONObject().put("type", "image")
+        if (url.startsWith("data:image/", ignoreCase = true)) {
+            val parsed = requireNotNull(DataUrlImage.parseBase64(url, requireImageMediaType = true)) {
+                AppStrings.get(R.string.provider_err_gemini_image_http_source, "Gemini 图片输入必须为 Base64 图片或 HTTP 地址。")
+            }
+            image.put("mime_type", parsed.mimeType)
+                .put("data", parsed.base64Data)
+        } else {
+            require(url.startsWith("https://") || url.startsWith("http://")) {
+                AppStrings.get(R.string.provider_err_gemini_image_url_invalid, "Gemini 图片输入地址无效。")
+            }
+            image.put("uri", url)
+        }
+        return image
     }
 }

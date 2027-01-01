@@ -124,12 +124,14 @@ internal fun SettingsScreen(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
     selectedRoute: AppRoute? = null,
+    onRunOnboarding: (() -> Unit)? = null,
 ) {
     SettingsPageContent(
         context = context,
         selectedRoute = selectedRoute,
         onNavigate = onNavigate,
         onBack = onBack,
+        onRunOnboarding = onRunOnboarding,
     )
 }
 
@@ -139,6 +141,7 @@ private fun SettingsPageContent(
     selectedRoute: AppRoute?,
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
+    onRunOnboarding: (() -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
     // 简洁模式：勾选模块的入口在此隐藏（只藏入口，功能与数据不受影响，关掉即恢复）。
@@ -844,6 +847,12 @@ private fun SettingsPageContent(
         }
         item(key = "section_about") {
             SettingsGroupCard {
+                if (onRunOnboarding != null) {
+                    ArrowPreference(
+                        title = stringResource(R.string.settings_run_onboarding_title),
+                        onClick = onRunOnboarding,
+                    )
+                }
                 ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Info) },
                     title = "白泽",

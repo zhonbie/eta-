@@ -100,17 +100,16 @@ internal object AnthropicMessagesRequest {
                             )
                             trailingErrorImageBlocks += PendingBlock(
                                 json = JSONObject().put("type", "text").put("text", split.caption),
-                                isTransient = true,
+                                isTransient = false,
                             )
                             split.images.mapNotNull { convertImageReference(it.reference) }.forEach { img ->
-                                trailingErrorImageBlocks += PendingBlock(json = img, isTransient = true)
+                                trailingErrorImageBlocks += PendingBlock(json = img, isTransient = false)
                             }
                         } else {
-                            val hasImages = toolMsg.images.isNotEmpty()
+                            // 工具结果截图在同会话后续轮次与跨 Run 中按 append-only 保留，可直接作为缓存断点。
                             resultBlocks += PendingBlock(
                                 json = buildToolResultBlock(toolMsg),
-                                // 携带瞬态观察截图的 tool_result 下一轮会恢复为纯文本，不能把缓存断点打在它上面。
-                                isTransient = hasImages,
+                                isTransient = false,
                                 isToolResult = true,
                             )
                         }
@@ -159,7 +158,10 @@ internal object AnthropicMessagesRequest {
                 if (explicitMaxTokens != null) {
                     request.put("max_tokens", explicitMaxTokens)
                 } else {
-                    val estimatedInput = estimateAnthropicInputTokens(system, anthropicMessages, convertedTools)
+                    val estimatedInput = ProtocolCompat.estimateInputTokens(
+                        messages = normalized,
+                        tools = tools,
+                    )
                     request.put(
                         "max_tokens",
                         ProtocolCompat.clampMaxTokensToContext(
@@ -198,41 +200,6 @@ internal object AnthropicMessagesRequest {
      */
     private fun cacheBreakpoint(block: JSONObject): JSONObject =
         block.put("cache_control", JSONObject().put("type", "ephemeral"))
-
-    private fun estimateAnthropicInputTokens(
-        system: String,
-        messages: JSONArray,
-        tools: JSONArray?,
-    ): Int {
-        var chars = system.length + (tools?.toString()?.length ?: 0)
-        var imageCount = 0
-        for (turnIndex in 0 until messages.length()) {
-            val content = messages.optJSONObject(turnIndex)?.optJSONArray("content") ?: continue
-            for (blockIndex in 0 until content.length()) {
-                val block = content.optJSONObject(blockIndex) ?: continue
-                when (block.optString("type")) {
-                    "image" -> imageCount++
-                    "tool_result" -> {
-                        val inner = block.opt("content")
-                        if (inner is JSONArray) {
-                            for (i in 0 until inner.length()) {
-                                val item = inner.optJSONObject(i) ?: continue
-                                if (item.optString("type") == "image") {
-                                    imageCount++
-                                } else {
-                                    chars += item.toString().length
-                                }
-                            }
-                        } else if (inner != null) {
-                            chars += inner.toString().length
-                        }
-                    }
-                    else -> chars += block.toString().length
-                }
-            }
-        }
-        return (chars + 2) / 3 + imageCount * 1_600
-    }
 
     private data class PendingBlock(
         val json: JSONObject,
