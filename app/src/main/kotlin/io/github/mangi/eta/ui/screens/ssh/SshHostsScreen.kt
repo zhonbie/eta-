@@ -1,6 +1,10 @@
 package io.github.mangi.eta.ui.screens.ssh
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -29,7 +33,9 @@ import io.github.mangi.eta.agent.ssh.SshCredential
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostInputError
 import io.github.mangi.eta.agent.ssh.SshHostStore
+import io.github.mangi.eta.agent.ssh.SshLatency
 import io.github.mangi.eta.agent.ssh.SshTestedFingerprint
+import io.github.mangi.eta.agent.ssh.formatSshLatency
 import io.github.mangi.eta.agent.ssh.parseSshTargetInput
 import io.github.mangi.eta.agent.ssh.sshHostTargetEquals
 import io.github.mangi.eta.agent.ssh.validateSshHostInput
@@ -39,17 +45,20 @@ import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
- * 远程主机页：正在使用的主机卡片、SSH 主机列表（真实连接状态）、添加/编辑主机
- * （连接方式、启动命令、工作目录、压缩、指纹状态、测试连接）、启动自动连接与
- * 精简历史开关。密码/私钥只进本机 Keystore 加密存储；编辑时凭据字段留空表示
- * 保留已存凭据，界面不回显已存凭据。
+ * 远程主机页：正在使用卡片（切回本机/延迟/托管状态/隧道地址）、SSH 主机列表
+ * （真实连接状态、文件/命令/转发入口）、添加/编辑主机大卡片（基本信息、
+ * 登录方式四段、连接方式三段、启动命令、工作目录、自动连接/压缩、指纹卡、
+ * 测试连接+保存）、连接设置（连接上次主机、精简历史）、更多（导出主机清单）。
+ * 密码/私钥/证书只进本机 Keystore 加密存储；编辑时凭据留空表示保留，不回显。
  */
 @Composable
 internal fun SshHostsScreen(
@@ -64,6 +73,8 @@ internal fun SshHostsScreen(
     var editingId by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deletingId by remember { mutableStateOf<String?>(null) }
+    var panelHost by remember { mutableStateOf<SshHost?>(null) }
+    var panelKind by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { SshConnectionManager.initialize(context) }
     val selectedHostId by SshConnectionManager.selectedHostId.collectAsState()
@@ -83,6 +94,42 @@ internal fun SshHostsScreen(
 
     LaunchedEffect(hostsVersion) {
         if (hostsVersion > 0) refresh()
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            // 只导出公开元数据：名称/目标/认证与连接方式，绝不含密码、私钥、证书。
+            val text = buildString {
+                append("[\n")
+                hosts.forEachIndexed { index, host ->
+                    append("  {\"name\": \"").append(host.name.replace("\"", "'"))
+                        .append("\", \"target\": \"").append(host.target)
+                        .append("\", \"auth\": \"").append(host.authType.name)
+                        .append("\", \"mode\": \"").append(host.connectionMode.name)
+                        .append("\"}")
+                    if (index < hosts.lastIndex) append(",")
+                    append("\n")
+                }
+                append("]\n")
+            }
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use {
+                    it.write(text.toByteArray(Charsets.UTF_8))
+                } != null
+            }.getOrDefault(false)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (ok) R.string.ssh_export_done else R.string.ssh_store_failed,
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     val currentHost = hosts.firstOrNull { it.id == selectedHostId }
@@ -108,9 +155,26 @@ internal fun SshHostsScreen(
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         BasicComponent(
                             title = currentHost.name,
-                            summary = sshStatusText(state) + " · SSH " + currentHost.target,
+                            summary = sshStatusText(state) + " · SSH " + currentHost.target +
+                                (state.latencyMs?.let {
+                                    " · " + stringResource(R.string.ssh_latency_label) + " ${it}ms"
+                                } ?: ""),
                             onClick = { onOpenTerminal(currentHost.id) },
                         )
+                        state.managedStatus?.let { managed ->
+                            Text(
+                                text = stringResource(R.string.ssh_managed_status, managed),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            )
+                        }
+                        state.forwardAddress?.let { address ->
+                            Text(
+                                text = stringResource(R.string.ssh_forward_active, address),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -147,6 +211,17 @@ internal fun SshHostsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                        if (currentHost.connectionMode == SshConnectionMode.STARTUP_COMMAND &&
+                            state.status == SshConnectionStatus.CONNECTED
+                        ) {
+                            BasicComponent(
+                                title = stringResource(R.string.ssh_managed_stop),
+                                onClick = {
+                                    SshConnectionManager.controllerFor(context, currentHost.id)
+                                        .stopManagedInstance { }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -172,6 +247,9 @@ internal fun SshHostsScreen(
                     )
                 }
             }
+        }
+        item(key = "ssh_list_title") {
+            SmallTitle(stringResource(R.string.ssh_cloud_hosts))
         }
         if (hosts.isEmpty() && !adding) {
             item(key = "ssh_empty") {
@@ -205,13 +283,8 @@ internal fun SshHostsScreen(
                                 ""
                             },
                             summary = sshStatusText(state) + " · " + host.target + " · " +
-                                stringResource(
-                                    if (host.authType == SshAuthType.PASSWORD) {
-                                        R.string.ssh_auth_password
-                                    } else {
-                                        R.string.ssh_auth_private_key
-                                    },
-                                ),
+                                stringResource(host.authType.labelRes()) + " · " +
+                                stringResource(host.connectionMode.labelRes()),
                             onClick = {
                                 SshConnectionManager.selectHost(host.id, connect = false)
                                 onOpenTerminal(host.id)
@@ -262,6 +335,37 @@ internal fun SshHostsScreen(
                                 onClick = {
                                     deletingId = if (deletingId == host.id) null else host.id
                                     editingId = null
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            BasicComponent(
+                                title = stringResource(R.string.ssh_sftp_title),
+                                onClick = {
+                                    panelHost = host
+                                    panelKind = "sftp"
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            BasicComponent(
+                                title = stringResource(R.string.ssh_exec_title),
+                                onClick = {
+                                    panelHost = host
+                                    panelKind = "exec"
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            BasicComponent(
+                                title = stringResource(R.string.ssh_forward_title),
+                                onClick = {
+                                    panelHost = host
+                                    panelKind = "forward"
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -340,6 +444,9 @@ internal fun SshHostsScreen(
                 }
             }
         }
+        item(key = "ssh_settings_title") {
+            SmallTitle(stringResource(R.string.ssh_connection_settings))
+        }
         item(key = "ssh_options") {
             GlassCard(
                 modifier = Modifier
@@ -370,6 +477,37 @@ internal fun SshHostsScreen(
                 }
             }
         }
+        item(key = "ssh_more_title") {
+            SmallTitle(stringResource(R.string.ssh_more))
+        }
+        item(key = "ssh_more") {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Column {
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_export_hosts),
+                        summary = stringResource(R.string.ssh_export_hosts_summary),
+                        onClick = { exportLauncher.launch("ssh-hosts.json") },
+                    )
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_remote_tools),
+                        summary = "ssh_exec / ssh_hosts",
+                    )
+                }
+            }
+        }
+    }
+
+    val panel = panelHost
+    if (panel != null) {
+        when (panelKind) {
+            "sftp" -> SshSftpPanel(panel) { panelHost = null }
+            "exec" -> SshExecPanel(panel) { panelHost = null }
+            "forward" -> SshForwardPanel(panel) { panelHost = null }
+        }
     }
 }
 
@@ -381,6 +519,19 @@ internal fun sshStatusText(state: SshHostConnectionState): String = when (state.
     SshConnectionStatus.CONNECTED -> stringResource(R.string.ssh_status_connected_plain)
     SshConnectionStatus.FAILED -> stringResource(R.string.ssh_status_failed) +
         (state.error?.let { "：" + stringResource(it.messageRes()) } ?: "")
+}
+
+internal fun SshAuthType.labelRes(): Int = when (this) {
+    SshAuthType.PASSWORD -> R.string.ssh_auth_password
+    SshAuthType.PRIVATE_KEY -> R.string.ssh_auth_private_key
+    SshAuthType.NONE -> R.string.ssh_auth_none
+    SshAuthType.CERTIFICATE -> R.string.ssh_auth_certificate
+}
+
+internal fun SshConnectionMode.labelRes(): Int = when (this) {
+    SshConnectionMode.TERMINAL_ONLY -> R.string.ssh_mode_terminal_only
+    SshConnectionMode.STARTUP_COMMAND -> R.string.ssh_mode_startup_command
+    SshConnectionMode.EXISTING_SESSION -> R.string.ssh_mode_existing_session
 }
 
 private fun loadHosts(store: SshHostStore): List<SshHost> =
@@ -397,6 +548,10 @@ private data class SshHostDraft(
     val startupCommand: String,
     val workingDirectory: String,
     val compressionEnabled: Boolean,
+    val autoConnect: Boolean,
+    val localForwardPort: Int,
+    val remoteForwardHost: String,
+    val remoteForwardPort: Int,
     val clearFingerprint: Boolean,
     /** 测试连接时用户已确认的指纹（绑定测试目标），保存后一并落盘，避免再确认一次。 */
     val testedFingerprint: SshTestedFingerprint?,
@@ -404,6 +559,25 @@ private data class SshHostDraft(
 
 private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Result<String> =
     runCatching {
+        // 编辑时只改了私钥或证书其中一项：与已存凭据合并，另一项保留；
+        // 免凭据由存储层清掉旧秘密，密码认证只认新密码。
+        val credential = if (id != null && draft.credential != null &&
+            (draft.authType == SshAuthType.PRIVATE_KEY ||
+                draft.authType == SshAuthType.CERTIFICATE)
+        ) {
+            val stored = runCatching { store.get(id)?.second }.getOrNull()
+            if (stored == null) {
+                draft.credential
+            } else {
+                SshCredential(
+                    privateKey = draft.credential.privateKey ?: stored.privateKey,
+                    passphrase = draft.credential.passphrase ?: stored.passphrase,
+                    certificate = draft.credential.certificate ?: stored.certificate,
+                )
+            }
+        } else {
+            draft.credential
+        }
         val savedId = store.upsert(
             id = id,
             name = draft.name,
@@ -411,17 +585,19 @@ private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Res
             port = draft.port,
             username = draft.username,
             authType = draft.authType,
-            credential = draft.credential,
+            credential = credential,
             connectionMode = draft.connectionMode,
             startupCommand = draft.startupCommand,
             workingDirectory = draft.workingDirectory,
             compressionEnabled = draft.compressionEnabled,
+            autoConnect = draft.autoConnect,
+            localForwardPort = draft.localForwardPort,
+            remoteForwardHost = draft.remoteForwardHost,
+            remoteForwardPort = draft.remoteForwardPort,
         )
         if (draft.clearFingerprint) {
             store.clearKnownHostKey(savedId)
         } else {
-            // 只在保存目标与测试目标一致时落盘测试指纹；测试后改过地址/端口
-            // 则丢弃，保存后首次连接新目标重新确认（存储层还会再核对一次）。
             draft.testedFingerprint
                 ?.takeIf { it.matches(draft.host, draft.port) }
                 ?.let { tested ->
@@ -442,6 +618,8 @@ private fun SshHostForm(
     onCancel: () -> Unit,
     onSave: (SshHostDraft) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var host by remember { mutableStateOf(initial?.host.orEmpty()) }
     var portText by remember { mutableStateOf((initial?.port ?: 22).toString()) }
@@ -453,6 +631,16 @@ private fun SshHostForm(
     var startupCommand by remember { mutableStateOf(initial?.startupCommand.orEmpty()) }
     var workingDirectory by remember { mutableStateOf(initial?.workingDirectory.orEmpty()) }
     var compressionEnabled by remember { mutableStateOf(initial?.compressionEnabled ?: false) }
+    var autoConnect by remember { mutableStateOf(initial?.autoConnect ?: false) }
+    var localForwardPortText by remember {
+        mutableStateOf((initial?.localForwardPort?.takeIf { it > 0 } ?: 18080).toString())
+    }
+    var remoteForwardHost by remember {
+        mutableStateOf(initial?.remoteForwardHost?.ifBlank { "127.0.0.1" } ?: "127.0.0.1")
+    }
+    var remoteForwardPortText by remember {
+        mutableStateOf((initial?.remoteForwardPort?.takeIf { it > 0 } ?: 8080).toString())
+    }
     // 凭据字段永远从空开始：已存凭据不回显，留空保存即保留。
     var password by remember { mutableStateOf("") }
     var privateKey by remember { mutableStateOf("") }
@@ -463,18 +651,12 @@ private fun SshHostForm(
     var testing by remember { mutableStateOf(false) }
     var testSucceeded by remember { mutableStateOf(false) }
     var testError by remember { mutableStateOf<SshConnectError?>(null) }
+    var testLatency by remember { mutableStateOf<SshLatency?>(null) }
     var testedFingerprint by remember { mutableStateOf<SshTestedFingerprint?>(null) }
     val hasStoredCredential = initial != null
 
-    /**
-     * 把主机栏的粘贴内容（ssh://user@host:port、user@host:port、
-     * ssh -p 25966 user@host 等）拆分填充到名称/用户名/端口。
-     * 返回是否成功拆分；拆不开保留原文，校验会拒绝整串误填。
-     * 名称只在为空时填充，不覆盖用户已起的名字；粘贴没带的用户名/端口保留原值。
-     */
     fun applyPastedTarget(raw: String): Boolean {
         val parsed = parseSshTargetInput(raw) ?: return false
-        // 纯主机名不算粘贴拆分，避免打字途中被改写。
         if (parsed.username == null && parsed.port == null &&
             parsed.host == raw.trim()
         ) {
@@ -484,18 +666,18 @@ private fun SshHostForm(
         parsed.username?.let { username = it }
         parsed.port?.let { portText = it.toString() }
         if (name.isBlank()) name = parsed.suggestedName
-        // 目标变了：此前测试确认的指纹与测试结果全部作废。
         testedFingerprint = null
         testSucceeded = false
         testError = null
+        testLatency = null
         return true
     }
 
-    /** 目标字段被改动后，测试指纹/结果作废（指纹只绑定测试时的 host:port）。 */
     fun invalidateTestResult() {
         testedFingerprint = null
         testSucceeded = false
         testError = null
+        testLatency = null
     }
 
     fun buildCredential(): SshCredential? = when (authType) {
@@ -509,19 +691,22 @@ private fun SshHostForm(
                 )
             }
         SshAuthType.NONE -> SshCredential()
-        SshAuthType.CERTIFICATE ->
-            privateKey.trim().takeIf { it.isNotEmpty() }?.let {
+        SshAuthType.CERTIFICATE -> {
+            val key = privateKey.trim().takeIf { it.isNotEmpty() }
+            val cert = certificate.trim().takeIf { it.isNotEmpty() }
+            if (key == null && cert == null && passphrase.isEmpty()) {
+                null
+            } else {
                 SshCredential(
-                    privateKey = it,
-                    passphrase = passphrase.takeIf { value -> value.isNotEmpty() },
-                    certificate = certificate.trim().takeIf { value -> value.isNotEmpty() },
+                    privateKey = key,
+                    passphrase = passphrase.takeIf { it.isNotEmpty() },
+                    certificate = cert,
                 )
             }
+        }
     }
 
     fun validate(): Boolean {
-        // 保存/测试前再拆一次：逐字打出的 user@host:port 也能正确填充，
-        // 拆不开的整串由校验拒绝，不会把命令/URL 当主机名保存。
         applyPastedTarget(host)
         val validation = validateSshHostInput(
             name = name,
@@ -532,15 +717,54 @@ private fun SshHostForm(
             password = password,
             privateKey = privateKey,
             hasStoredCredential = hasStoredCredential,
+            certificate = certificate,
+            connectionMode = connectionMode,
+            localForwardPort = localForwardPortText.toIntOrNull() ?: 0,
+            remoteForwardHost = remoteForwardHost,
+            remoteForwardPort = remoteForwardPortText.toIntOrNull() ?: 0,
         )
         error = validation
         return validation == null
+    }
+
+    // 私钥/证书文件导入（SAF）：读文本填入对应字段，不落盘、不上传。
+    var importTarget by remember { mutableStateOf("") }
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val target = importTarget
+        scope.launch(Dispatchers.IO) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val bytes = input.readBytes()
+                    check(bytes.size <= 262_144) { "too large" }
+                    bytes.toString(Charsets.UTF_8).trim()
+                }
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (text.isNullOrBlank()) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.ssh_import_file_failed),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else if (target == "certificate") {
+                    certificate = text.lineSequence().firstOrNull { it.isNotBlank() }
+                        ?.trim().orEmpty()
+                } else {
+                    privateKey = text
+                }
+            }
+        }
     }
 
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // 基本信息卡：名称 / 主机 / 用户名+端口并排。
+        Text(text = stringResource(R.string.ssh_basic_info), fontSize = 13.sp)
         SettingsTextField(
             label = stringResource(R.string.ssh_field_name),
             value = name,
@@ -564,31 +788,43 @@ private fun SshHostForm(
             text = stringResource(R.string.ssh_field_host_paste_hint),
             fontSize = 12.sp,
         )
-        SettingsTextField(
-            label = stringResource(R.string.ssh_field_username),
-            value = username,
-            onChange = { username = it },
-        )
-        SettingsTextField(
-            label = stringResource(R.string.ssh_field_port),
-            value = portText,
-            onChange = { input ->
-                val filtered = input.filter(Char::isDigit).take(5)
-                if (filtered != portText) invalidateTestResult()
-                portText = filtered
-            },
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip(
-                text = stringResource(R.string.ssh_auth_password),
-                selected = authType == SshAuthType.PASSWORD,
-                onClick = { authType = SshAuthType.PASSWORD },
-            )
-            ChoiceChip(
-                text = stringResource(R.string.ssh_auth_private_key),
-                selected = authType == SshAuthType.PRIVATE_KEY,
-                onClick = { authType = SshAuthType.PRIVATE_KEY },
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(modifier = Modifier.weight(2f)) {
+                SettingsTextField(
+                    label = stringResource(R.string.ssh_field_username),
+                    value = username,
+                    onChange = { username = it },
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                SettingsTextField(
+                    label = stringResource(R.string.ssh_field_port),
+                    value = portText,
+                    onChange = { input ->
+                        val filtered = input.filter(Char::isDigit).take(5)
+                        if (filtered != portText) invalidateTestResult()
+                        portText = filtered
+                    },
+                )
+            }
+        }
+
+        // 登录方式四段：密码 / 私钥 / 免凭据 / 证书。
+        Text(text = stringResource(R.string.ssh_login_method), fontSize = 13.sp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SshAuthType.entries.forEach { type ->
+                ChoiceChip(
+                    text = stringResource(type.labelRes()),
+                    selected = authType == type,
+                    onClick = { authType = type },
+                )
+            }
         }
         when (authType) {
             SshAuthType.PASSWORD -> SettingsTextField(
@@ -600,7 +836,7 @@ private fun SshHostForm(
                 inputTransformation = null,
                 onChange = { password = it },
             )
-            SshAuthType.PRIVATE_KEY -> {
+            SshAuthType.PRIVATE_KEY, SshAuthType.CERTIFICATE -> {
                 SettingsTextField(
                     label = stringResource(
                         if (hasStoredCredential) {
@@ -614,6 +850,13 @@ private fun SshHostForm(
                     inputTransformation = null,
                     onChange = { privateKey = it },
                 )
+                BasicComponent(
+                    title = stringResource(R.string.ssh_import_private_key_file),
+                    onClick = {
+                        importTarget = "private_key"
+                        importLauncher.launch(arrayOf("*/*"))
+                    },
+                )
                 SettingsTextField(
                     label = stringResource(R.string.ssh_field_passphrase),
                     value = passphrase,
@@ -621,32 +864,40 @@ private fun SshHostForm(
                     inputTransformation = null,
                     onChange = { passphrase = it },
                 )
+                if (authType == SshAuthType.CERTIFICATE) {
+                    SettingsTextField(
+                        label = stringResource(
+                            if (hasStoredCredential) {
+                                R.string.ssh_field_certificate_keep
+                            } else {
+                                R.string.ssh_field_certificate
+                            },
+                        ),
+                        value = certificate,
+                        singleLine = false,
+                        inputTransformation = null,
+                        onChange = { certificate = it },
+                    )
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_import_certificate_file),
+                        onClick = {
+                            importTarget = "certificate"
+                            importLauncher.launch(arrayOf("*/*"))
+                        },
+                    )
+                }
             }
             SshAuthType.NONE -> Text(
                 text = stringResource(R.string.ssh_auth_none_summary),
                 fontSize = 12.sp,
             )
-            SshAuthType.CERTIFICATE -> {
-                SettingsTextField(
-                    label = stringResource(R.string.ssh_field_private_key),
-                    value = privateKey,
-                    singleLine = false,
-                    inputTransformation = null,
-                    onChange = { privateKey = it },
-                )
-                SettingsTextField(
-                    label = stringResource(R.string.ssh_field_certificate),
-                    value = certificate,
-                    singleLine = false,
-                    inputTransformation = null,
-                    onChange = { certificate = it },
-                )
-            }
         }
         Text(
             text = stringResource(R.string.ssh_credential_encryption_note),
             fontSize = 12.sp,
         )
+
+        // 连接方式三段：仅 Agent / 托管实例 / 已有实例，语义真实执行。
         Text(
             text = stringResource(R.string.ssh_connection_mode),
             fontSize = 13.sp,
@@ -655,21 +906,13 @@ private fun SshHostForm(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ChoiceChip(
-                text = stringResource(R.string.ssh_mode_terminal_only),
-                selected = connectionMode == SshConnectionMode.TERMINAL_ONLY,
-                onClick = { connectionMode = SshConnectionMode.TERMINAL_ONLY },
-            )
-            ChoiceChip(
-                text = stringResource(R.string.ssh_mode_startup_command),
-                selected = connectionMode == SshConnectionMode.STARTUP_COMMAND,
-                onClick = { connectionMode = SshConnectionMode.STARTUP_COMMAND },
-            )
-            ChoiceChip(
-                text = stringResource(R.string.ssh_mode_existing_session),
-                selected = connectionMode == SshConnectionMode.EXISTING_SESSION,
-                onClick = { connectionMode = SshConnectionMode.EXISTING_SESSION },
-            )
+            SshConnectionMode.entries.forEach { mode ->
+                ChoiceChip(
+                    text = stringResource(mode.labelRes()),
+                    selected = connectionMode == mode,
+                    onClick = { connectionMode = mode },
+                )
+            }
         }
         Text(
             text = stringResource(
@@ -681,19 +924,47 @@ private fun SshHostForm(
             ),
             fontSize = 12.sp,
         )
-        if (connectionMode != SshConnectionMode.TERMINAL_ONLY) {
+        if (connectionMode == SshConnectionMode.STARTUP_COMMAND) {
             SettingsTextField(
-                label = stringResource(
-                    if (connectionMode == SshConnectionMode.EXISTING_SESSION) {
-                        R.string.ssh_field_session_name
-                    } else {
-                        R.string.ssh_field_startup_command
-                    },
-                ),
+                label = stringResource(R.string.ssh_field_startup_command),
                 value = startupCommand,
-                singleLine = connectionMode == SshConnectionMode.EXISTING_SESSION,
+                singleLine = false,
                 inputTransformation = null,
                 onChange = { startupCommand = it },
+            )
+        }
+        if (connectionMode == SshConnectionMode.EXISTING_SESSION) {
+            Text(
+                text = stringResource(R.string.ssh_forward_summary),
+                fontSize = 12.sp,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    SettingsTextField(
+                        label = stringResource(R.string.ssh_forward_local_port),
+                        value = localForwardPortText,
+                        onChange = {
+                            localForwardPortText = it.filter(Char::isDigit).take(5)
+                        },
+                    )
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    SettingsTextField(
+                        label = stringResource(R.string.ssh_forward_remote_port),
+                        value = remoteForwardPortText,
+                        onChange = {
+                            remoteForwardPortText = it.filter(Char::isDigit).take(5)
+                        },
+                    )
+                }
+            }
+            SettingsTextField(
+                label = stringResource(R.string.ssh_forward_remote_host),
+                value = remoteForwardHost,
+                onChange = { remoteForwardHost = it },
             )
         }
         SettingsTextField(
@@ -703,13 +974,19 @@ private fun SshHostForm(
             onChange = { workingDirectory = it },
         )
         SwitchPreference(
+            title = stringResource(R.string.ssh_auto_connect_host),
+            summary = stringResource(R.string.ssh_auto_connect_host_summary),
+            checked = autoConnect,
+            onCheckedChange = { autoConnect = it },
+        )
+        SwitchPreference(
             title = stringResource(R.string.ssh_compression),
             summary = stringResource(R.string.ssh_compression_summary),
             checked = compressionEnabled,
             onCheckedChange = { compressionEnabled = it },
         )
-        // 主机指纹状态：已信任的显示出来，未确认的说明首次连接核对。
-        // 地址/端口已改动时旧指纹作废，显示为未确认，不误导用户以为还受信任。
+
+        // 指纹卡：已信任/测试确认/未确认如实显示，目标改动后旧指纹作废。
         val targetUnchangedForFingerprint = initial != null &&
             sshHostTargetEquals(
                 initial.host, initial.port,
@@ -753,7 +1030,13 @@ private fun SshHostForm(
         }
         if (testSucceeded) {
             Text(
-                text = stringResource(R.string.ssh_test_success),
+                text = stringResource(R.string.ssh_test_success) +
+                    (testLatency?.let {
+                        " · " + stringResource(
+                            R.string.ssh_test_latency,
+                            formatSshLatency(it.tcpMs, it.handshakeMs),
+                        )
+                    } ?: ""),
                 fontSize = 13.sp,
             )
         }
@@ -766,6 +1049,7 @@ private fun SshHostForm(
                 fontSize = 13.sp,
             )
         }
+        // 测试连接 + 保存双按钮（取消在左）。
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -784,12 +1068,19 @@ private fun SshHostForm(
                     testing = true
                     testSucceeded = false
                     testError = null
-                    // 编辑时凭据留空：用已存凭据测试（不回显、不出本机）。
+                    testLatency = null
                     val stored = initial?.let {
                         runCatching { store.get(it.id)?.second }.getOrNull()
                     }
                     val entered = buildCredential()
                     val credential = when {
+                        authType == SshAuthType.NONE -> SshCredential()
+                        entered != null && stored != null -> SshCredential(
+                            password = entered.password ?: stored.password,
+                            privateKey = entered.privateKey ?: stored.privateKey,
+                            passphrase = entered.passphrase ?: stored.passphrase,
+                            certificate = entered.certificate ?: stored.certificate,
+                        )
                         entered != null -> entered
                         stored != null -> stored
                         else -> SshCredential()
@@ -808,6 +1099,10 @@ private fun SshHostForm(
                         startupCommand = startupCommand,
                         workingDirectory = workingDirectory,
                         compressionEnabled = compressionEnabled,
+                        autoConnect = autoConnect,
+                        localForwardPort = localForwardPortText.toIntOrNull() ?: 0,
+                        remoteForwardHost = remoteForwardHost.trim(),
+                        remoteForwardPort = remoteForwardPortText.toIntOrNull() ?: 0,
                         knownHostKeyType = if (targetUnchanged) {
                             initial?.knownHostKeyType
                         } else {
@@ -833,7 +1128,6 @@ private fun SshHostForm(
                         host = draftHost,
                         credential = credential,
                         onFingerprintAccepted = { keyType, fingerprint ->
-                            // 指纹与测试目标一起记住；之后改地址/端口即作废。
                             testedFingerprint = SshTestedFingerprint(
                                 host = draftHost.host,
                                 port = draftHost.port,
@@ -841,10 +1135,11 @@ private fun SshHostForm(
                                 fingerprint = fingerprint,
                             )
                         },
-                    ) { failure: SshConnectError? ->
+                    ) { failure: SshConnectError?, latency: SshLatency? ->
                         testing = false
                         testSucceeded = failure == null
                         testError = failure
+                        testLatency = latency
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -862,15 +1157,14 @@ private fun SshHostForm(
                             authType = authType,
                             credential = buildCredential(),
                             connectionMode = connectionMode,
-                            startupCommand = if (
-                                connectionMode == SshConnectionMode.TERMINAL_ONLY
-                            ) {
-                                initial?.startupCommand.orEmpty()
-                            } else {
-                                startupCommand
-                            },
+                            startupCommand = startupCommand,
                             workingDirectory = workingDirectory,
                             compressionEnabled = compressionEnabled,
+                            autoConnect = autoConnect,
+                            localForwardPort = localForwardPortText.toIntOrNull() ?: 0,
+                            remoteForwardHost = remoteForwardHost.trim()
+                                .ifEmpty { "127.0.0.1" },
+                            remoteForwardPort = remoteForwardPortText.toIntOrNull() ?: 0,
                             clearFingerprint = clearFingerprint,
                             testedFingerprint = testedFingerprint?.takeIf { tested ->
                                 tested.matches(host.trim(), portText.trim().toInt())

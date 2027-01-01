@@ -23,7 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.ssh.SshConnectError
+import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.agent.terminal.TerminalKey
 import io.github.mangi.eta.agent.terminal.TerminalModifiers
 import io.github.mangi.eta.ui.components.EtaMonospace
@@ -85,9 +89,16 @@ internal fun SshTerminalScreen(
         // 打开某台主机的终端即把它设为当前终端主机（侧边栏/正在使用卡片同步显示）。
         SshConnectionManager.selectHost(hostId, connect = false)
     }
-    val controller = remember(hostId) {
-        SshConnectionManager.controllerFor(context, hostId)
+    val tabsVersion by SshConnectionManager.tabsVersion.collectAsState()
+    val tabs = remember(hostId, tabsVersion) {
+        SshConnectionManager.tabsFor(hostId).ifEmpty {
+            listOf(SshConnectionManager.controllerFor(context, hostId))
+        }
     }
+    val activeTab = SshConnectionManager.activeTab(hostId)
+        .coerceIn(0, tabs.lastIndex.coerceAtLeast(0))
+    val controller = tabs[activeTab]
+    var tabLimitHit by remember { mutableStateOf(false) }
     LaunchedEffect(controller) { controller.ensureConnected() }
     var composing by remember { mutableStateOf("") }
     var followTrigger by remember { mutableIntStateOf(0) }
@@ -131,6 +142,49 @@ internal fun SshTerminalScreen(
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
     ) {
         SshStatusBar(controller = controller, onBack = onBack)
+        // 终端页签：同主机多 shell 会话切换/新建/关闭，上限 6。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                ChoiceChip(
+                    text = (index + 1).toString() + " · " + when (tab.status) {
+                        SshConnectionStatus.CONNECTED -> "●"
+                        SshConnectionStatus.CONNECTING -> "◐"
+                        SshConnectionStatus.FAILED -> "✕"
+                        SshConnectionStatus.DISCONNECTED -> "○"
+                    },
+                    selected = index == activeTab,
+                    onClick = { SshConnectionManager.selectTab(hostId, index) },
+                )
+                if (tabs.size > 1) {
+                    BasicComponent(
+                        title = "✕",
+                        onClick = { SshConnectionManager.closeTab(hostId, index) },
+                    )
+                }
+            }
+            ChoiceChip(
+                text = "+ " + stringResource(R.string.ssh_tab_new),
+                selected = false,
+                onClick = {
+                    tabLimitHit =
+                        SshConnectionManager.createTab(context, hostId) == null
+                },
+            )
+        }
+        if (tabLimitHit) {
+            Text(
+                text = stringResource(R.string.ssh_tab_limit),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+        }
         SshGrid(
             controller = controller,
             composing = composing,

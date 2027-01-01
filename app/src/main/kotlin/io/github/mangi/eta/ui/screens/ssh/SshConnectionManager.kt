@@ -12,6 +12,9 @@ import io.github.mangi.eta.agent.ssh.SshAutoReconnectPolicy
 import io.github.mangi.eta.agent.ssh.SshConnectError
 import io.github.mangi.eta.agent.ssh.SshConnectException
 import io.github.mangi.eta.agent.ssh.SshCredential
+import io.github.mangi.eta.agent.ssh.SshForward
+import io.github.mangi.eta.agent.ssh.SshLatency
+import io.github.mangi.eta.agent.ssh.sshManagedStopCommand
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostKeyPrompt
 import io.github.mangi.eta.agent.ssh.SshHostStore
@@ -48,7 +51,16 @@ internal enum class SshConnectionStatus {
 internal data class SshHostConnectionState(
     val status: SshConnectionStatus = SshConnectionStatus.DISCONNECTED,
     val error: SshConnectError? = null,
+    /** 最近一次建连实测耗时（毫秒）；未测过为 null。 */
+    val latencyMs: Long? = null,
+    /** 托管实例状态行（running/started:tmux/pid…）；非托管为 null。 */
+    val managedStatus: String? = null,
+    /** 已有实例隧道本地地址（127.0.0.1:端口）；未建隧道为 null。 */
+    val forwardAddress: String? = null,
 )
+
+/** 每台主机终端页签上限（与本地终端多会话上限一致）。 */
+internal const val SSH_MAX_TABS_PER_HOST = 6
 
 /**
  * SSH 当前主机与会话的全局持有者（进程内单例）。
@@ -67,7 +79,17 @@ internal object SshConnectionManager {
     private const val KEY_AUTO_CONNECT_LAST = "auto_connect_last"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val controllers = mutableMapOf<String, SshTerminalController>()
+    // 每台主机多个终端页签：每个页签一条独立 SSH shell 会话（上限 6），
+    // 页签之间互不影响，关一个不断其余；活动页签下标单独记录。
+    private val controllers = mutableMapOf<String, MutableList<SshTerminalController>>()
+    private val activeTabIndex = mutableMapOf<String, Int>()
+    private var nextTabId = 1
+    // 手动添加的端口转发各自持有一条专用 SSH 会话，停止转发即断开该会话。
+    private val forwardSessions = mutableMapOf<String, Pair<SshSession, SshForward>>()
+    private val _forwards = MutableStateFlow<List<Pair<String, SshForward>>>(emptyList())
+    val forwards: StateFlow<List<Pair<String, SshForward>>> = _forwards.asStateFlow()
+    private val _tabsVersion = MutableStateFlow(0)
+    val tabsVersion: StateFlow<Int> = _tabsVersion.asStateFlow()
 
     @Volatile
     private var appContext: Context? = null
@@ -123,8 +145,12 @@ internal object SshConnectionManager {
         initialize(context)
         if (autoConnectDone) return
         autoConnectDone = true
-        if (!_autoConnectLast.value) return
         val app = appContext ?: return
+        // 逐台「自动连接」开关：打开应用时后台连接（不改变当前选中主机）。
+        runCatching { SshHostStore(app).list() }.getOrDefault(emptyList())
+            .filter { it.autoConnect }
+            .forEach { ensureConnected(it.id) }
+        if (!_autoConnectLast.value) return
         val lastUsed = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LAST_USED_HOST_ID, null) ?: return
         val exists = runCatching { SshHostStore(app).list().any { it.id == lastUsed } }
@@ -154,13 +180,72 @@ internal object SshConnectionManager {
     fun statusOf(hostId: String): SshHostConnectionState =
         _states.value[hostId] ?: SshHostConnectionState()
 
-    /** 取（或建）某台主机的终端控制器；会话与画面跨页面保持。 */
+    /** 取（或建）某台主机活动页签的终端控制器；会话与画面跨页面保持。 */
     fun controllerFor(context: Context, hostId: String): SshTerminalController {
         initialize(context)
         val app = appContext ?: context.applicationContext
         return synchronized(controllers) {
-            controllers.getOrPut(hostId) { SshTerminalController(app, hostId) }
+            val tabs = controllers.getOrPut(hostId) { mutableListOf() }
+            if (tabs.isEmpty()) {
+                tabs += SshTerminalController(app, hostId, nextTabId++)
+            }
+            tabs[activeTabIndex[hostId]?.coerceIn(0, tabs.lastIndex) ?: 0]
         }
+    }
+
+    /** 某台主机的全部页签（快照）；配合 [tabsVersion] 刷新界面。 */
+    fun tabsFor(hostId: String): List<SshTerminalController> =
+        synchronized(controllers) { controllers[hostId]?.toList().orEmpty() }
+
+    fun activeTab(hostId: String): Int =
+        synchronized(controllers) {
+            val size = controllers[hostId]?.size ?: 0
+            if (size == 0) 0 else (activeTabIndex[hostId] ?: 0).coerceIn(0, size - 1)
+        }
+
+    fun selectTab(hostId: String, index: Int) {
+        synchronized(controllers) { activeTabIndex[hostId] = index }
+        _tabsVersion.update { it + 1 }
+    }
+
+    /** 新建页签并切过去；已达上限返回 null（界面提示，不静默失败）。 */
+    fun createTab(context: Context, hostId: String): SshTerminalController? {
+        initialize(context)
+        val app = appContext ?: context.applicationContext
+        val created = synchronized(controllers) {
+            val tabs = controllers.getOrPut(hostId) { mutableListOf() }
+            if (tabs.size >= SSH_MAX_TABS_PER_HOST) {
+                null
+            } else {
+                SshTerminalController(app, hostId, nextTabId++).also {
+                    tabs += it
+                    activeTabIndex[hostId] = tabs.lastIndex
+                }
+            }
+        }
+        if (created != null) {
+            _tabsVersion.update { it + 1 }
+            created.ensureConnected()
+        }
+        return created
+    }
+
+    /** 关闭页签（断开其会话）；只剩一个时关闭等于断开该页签但保留页签位。 */
+    fun closeTab(hostId: String, index: Int) {
+        val removed = synchronized(controllers) {
+            val tabs = controllers[hostId] ?: return
+            if (index !in tabs.indices) return
+            val controller = tabs.removeAt(index)
+            val active = activeTabIndex[hostId] ?: 0
+            activeTabIndex[hostId] = when {
+                tabs.isEmpty() -> 0
+                index < active -> active - 1
+                else -> active.coerceAtMost(tabs.lastIndex)
+            }
+            controller
+        }
+        removed.close()
+        _tabsVersion.update { it + 1 }
     }
 
     private fun existingController(hostId: String): SshTerminalController? {
@@ -168,13 +253,14 @@ internal object SshConnectionManager {
         return controllerFor(app, hostId)
     }
 
-    /** 后台连接（已连接/连接中则复用现有会话，不重复建连）。 */
+    /** 后台连接活动页签（已连接/连接中则复用现有会话，不重复建连）。 */
     fun ensureConnected(hostId: String) {
         existingController(hostId)?.ensureConnected()
     }
 
     fun disconnect(hostId: String) {
-        synchronized(controllers) { controllers[hostId] }?.disconnect()
+        synchronized(controllers) { controllers[hostId]?.toList() }
+            ?.forEach { it.disconnect() }
     }
 
     fun reconnect(hostId: String) {
@@ -187,7 +273,14 @@ internal object SshConnectionManager {
 
     /** 主机被删除后清理其会话与选择，避免指向不存在的主机。 */
     fun onHostDeleted(hostId: String) {
-        synchronized(controllers) { controllers.remove(hostId) }?.close()
+        synchronized(controllers) {
+            activeTabIndex.remove(hostId)
+            controllers.remove(hostId)
+        }?.forEach { it.close() }
+        synchronized(forwardSessions) {
+            forwardSessions.keys.filter { it.startsWith("$hostId:") }.toList()
+        }.forEach { key -> removeForward(key) }
+        _tabsVersion.update { it + 1 }
         _states.update { it - hostId }
         if (_selectedHostId.value == hostId) selectLocal()
         val app = appContext
@@ -251,7 +344,7 @@ internal object SshConnectionManager {
         host: SshHost,
         credential: SshCredential,
         onFingerprintAccepted: (keyType: String?, fingerprint: String) -> Unit,
-        onResult: (SshConnectError?) -> Unit,
+        onResult: (SshConnectError?, SshLatency?) -> Unit,
     ) {
         scope.launch(Dispatchers.IO) {
             val session = SshSession(
@@ -260,15 +353,92 @@ internal object SshConnectionManager {
                 hostKeyDecision = { prompt -> awaitHostKeyDecision(prompt) },
                 onHostKeyAccepted = onFingerprintAccepted,
             )
+            var latency: SshLatency? = null
             val error = try {
-                session.testConnection()
+                latency = session.testConnection()
                 null
             } catch (failure: SshConnectException) {
                 failure.kind
             } catch (_: Exception) {
                 SshConnectError.GENERIC
             }
-            withContext(Dispatchers.Main) { onResult(error) }
+            withContext(Dispatchers.Main) { onResult(error, latency) }
+        }
+    }
+
+    /**
+     * 为 exec/SFTP 面板构造一条未连接的远程会话（指纹确认走全局弹窗，
+     * 确认后落盘绑定目标）；主机不存在返回 null。调用方在 IO 线程
+     * connectSessionOnly 后使用并负责 close。
+     */
+    fun remoteSession(context: Context, hostId: String): Pair<SshHost, SshSession>? {
+        initialize(context)
+        val app = appContext ?: context.applicationContext
+        val store = SshHostStore(app)
+        val (host, credential) = runCatching { store.get(hostId) }.getOrNull() ?: return null
+        val session = SshSession(
+            host = host,
+            credential = credential,
+            hostKeyDecision = { prompt -> awaitHostKeyDecision(prompt) },
+            onHostKeyAccepted = { keyType, fingerprint ->
+                runCatching {
+                    store.updateKnownHostKey(hostId, keyType, fingerprint, host.host, host.port)
+                }
+                notifyHostsChanged()
+            },
+        )
+        return host to session
+    }
+
+    /**
+     * 添加一条手动端口转发（专用会话持有，绑 127.0.0.1）。
+     * [onResult] 主线程回调：成功为实际转发，失败为分类错误。
+     */
+    fun addForward(
+        context: Context,
+        hostId: String,
+        forward: SshForward,
+        onResult: (SshForward?, SshConnectError?) -> Unit,
+    ) {
+        val key = "$hostId:${forward.localPort}"
+        if (synchronized(forwardSessions) { forwardSessions.containsKey(key) }) {
+            onResult(null, SshConnectError.MODE_SETUP_FAILED)
+            return
+        }
+        val pair = remoteSession(context, hostId)
+        if (pair == null) {
+            onResult(null, SshConnectError.GENERIC)
+            return
+        }
+        val (_, session) = pair
+        scope.launch(Dispatchers.IO) {
+            try {
+                session.connectSessionOnly(prepareMode = false)
+                val assigned = session.addLocalForward(forward)
+                synchronized(forwardSessions) {
+                    forwardSessions["$hostId:${assigned.localPort}"] = session to assigned
+                }
+                publishForwards()
+                withContext(Dispatchers.Main) { onResult(assigned, null) }
+            } catch (failure: SshConnectException) {
+                session.close()
+                withContext(Dispatchers.Main) { onResult(null, failure.kind) }
+            } catch (_: Exception) {
+                session.close()
+                withContext(Dispatchers.Main) { onResult(null, SshConnectError.GENERIC) }
+            }
+        }
+    }
+
+    fun removeForward(key: String) {
+        val pair = synchronized(forwardSessions) { forwardSessions.remove(key) } ?: return
+        pair.first.close()
+        publishForwards()
+    }
+
+    private fun publishForwards() {
+        _forwards.value = synchronized(forwardSessions) {
+            forwardSessions.map { (key, pair) -> key.substringBefore(':') to pair.second }
         }
     }
 
@@ -322,6 +492,7 @@ internal fun SshHostKeyPromptDialog() {
 internal class SshTerminalController(
     context: Context,
     private val hostId: String,
+    val tabId: Int = 0,
 ) {
     private val store = SshHostStore(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -450,13 +621,50 @@ internal class SshTerminalController(
         }
     }
 
+    @Volatile
+    private var lastHost: SshHost? = null
+
+    @Volatile
+    private var connectStartedAtMs: Long = 0L
+
     private fun setStatus(next: SshConnectionStatus, nextError: SshConnectError?) {
         status = next
         error = nextError
+        val current = session
         SshConnectionManager.updateState(
             hostId,
-            SshHostConnectionState(status = next, error = nextError),
+            SshHostConnectionState(
+                status = next,
+                error = nextError,
+                latencyMs = if (next == SshConnectionStatus.CONNECTED && connectStartedAtMs > 0) {
+                    System.currentTimeMillis() - connectStartedAtMs
+                } else {
+                    SshConnectionManager.statusOf(hostId).latencyMs
+                },
+                managedStatus = current?.managedStatus,
+                forwardAddress = current?.activeForward?.localAddress,
+            ),
         )
+    }
+
+    /** 停止托管实例（tmux 会话/pid 进程）；结果经 [onResult] 回主线程。 */
+    fun stopManagedInstance(onResult: (String?) -> Unit) {
+        val host = lastHost
+        val current = session
+        if (host == null || current == null || !current.isSessionConnected) {
+            onResult(null)
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val line = runCatching {
+                current.exec(sshManagedStopCommand(host), timeoutMs = 15_000)
+                    .stdout.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (line != null) setStatus(status, error)
+                onResult(line)
+            }
+        }
     }
 
     private fun connect(autoReconnect: Boolean) {
@@ -477,6 +685,8 @@ internal class SshTerminalController(
                     return@launch
                 }
                 val (host, credential) = record
+                lastHost = host
+                connectStartedAtMs = System.currentTimeMillis()
                 withContext(Dispatchers.Main) {
                     hostTitle = host.name
                     hostTarget = host.target

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostStore
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassSurface
@@ -55,6 +56,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -198,63 +200,81 @@ internal fun PaneHostSwitcher(
         }
     }
 
-    val overlayBackdrop = currentGlassOverlayBackdrop()
-    val menuContent: @Composable ColumnScope.() -> Unit = {
-        GlassPopupItem(
-            text = (if (currentHost == null) "✓ " else "") +
-                stringResource(R.string.ssh_current_local) + " · " +
-                stringResource(R.string.ssh_current_local_summary),
-            icon = rememberSymbolVector(MiuixIcons.Symbol.Processor),
-            onClick = {
-                showMenu = false
-                SshConnectionManager.selectLocal()
-            },
-        )
-        hosts.forEach { host ->
-            val state = connectionStates[host.id] ?: SshHostConnectionState()
+    // 切换主机底部弹窗：本机 + 云机列表（选中打勾、真实连接状态），
+    // 附打开终端与管理远程主机入口；不放任何未实现的假入口。
+    GlassBottomSheet(
+        show = showMenu,
+        backdrop = currentGlassOverlayBackdrop(),
+        progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
+        title = stringResource(R.string.ssh_switch_host_title),
+        onDismissRequest = { showMenu = false },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(innerPadding)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom),
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
             GlassPopupItem(
-                text = (if (host.id == selectedHostId) "✓ " else "") +
-                    host.name + " · " + sshStatusText(state),
+                text = (if (currentHost == null) "✓ " else "") +
+                    stringResource(R.string.ssh_current_local) + " · " +
+                    stringResource(R.string.ssh_current_local_summary),
+                icon = rememberSymbolVector(MiuixIcons.Symbol.Processor),
+                onClick = {
+                    showMenu = false
+                    SshConnectionManager.selectLocal()
+                },
+            )
+            if (hosts.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.ssh_cloud_hosts),
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            hosts.forEach { host ->
+                val state = connectionStates[host.id] ?: SshHostConnectionState()
+                GlassPopupItem(
+                    text = (if (host.id == selectedHostId) "✓ " else "") +
+                        host.name + " · " + sshStatusText(state) +
+                        (state.latencyMs?.let { " · ${it}ms" } ?: "") +
+                        (state.forwardAddress?.let { " · $it" } ?: ""),
+                    icon = rememberSymbolVector(MiuixIcons.Symbol.Computer),
+                    onClick = {
+                        showMenu = false
+                        SshConnectionManager.selectHost(host.id, connect = true)
+                    },
+                )
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(
+                    horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
+                    vertical = GlassPopupDefaults.DividerPaddingVertical,
+                ),
+            )
+            GlassPopupItem(
+                text = stringResource(R.string.ssh_open_terminal),
                 icon = rememberSymbolVector(MiuixIcons.Symbol.Computer),
                 onClick = {
                     showMenu = false
-                    // 切换后后台连接所选主机，状态在切换区实时更新；终端指向该主机。
-                    SshConnectionManager.selectHost(host.id, connect = true)
+                    openCurrentTerminal()
+                },
+            )
+            GlassPopupItem(
+                text = stringResource(R.string.ssh_manage_remote_hosts),
+                icon = rememberSymbolVector(MiuixIcons.Symbol.Settings),
+                onClick = {
+                    showMenu = false
+                    onManageHosts()
                 },
             )
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(
-                horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
-                vertical = GlassPopupDefaults.DividerPaddingVertical,
-            ),
-        )
-        GlassPopupItem(
-            text = stringResource(R.string.ssh_open_terminal),
-            icon = rememberSymbolVector(MiuixIcons.Symbol.Computer),
-            onClick = {
-                showMenu = false
-                openCurrentTerminal()
-            },
-        )
-        GlassPopupItem(
-            text = stringResource(R.string.ssh_manage_remote_hosts),
-            icon = rememberSymbolVector(MiuixIcons.Symbol.Settings),
-            onClick = {
-                showMenu = false
-                onManageHosts()
-            },
-        )
     }
-    TopLayer {
-        GlassDropdownPopup(
-            show = showMenu,
-            onDismissRequest = { showMenu = false },
-            anchorBounds = rowBounds,
-            backdrop = overlayBackdrop,
-            content = menuContent,
-        )
-    }
+
 }
 
 private fun statusDotColor(status: SshConnectionStatus): Color = when (status) {
