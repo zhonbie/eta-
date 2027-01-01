@@ -241,7 +241,7 @@ internal fun PetSettingsScreen(
                         summary = stringResource(R.string.pet_delete_summary),
                         onClick = {
                             store.delete(pet.id)
-                            if (settings.selectedId == pet.id) select(PET_ID_NANAN)
+                            if (settings.selectedId == pet.id) select(PET_ID_BAILONG)
                             importedPets = store.list()
                             deleteTarget = null
                         },
@@ -427,6 +427,7 @@ private sealed interface PetCell {
 }
 
 private fun builtinPetNameRes(petId: String): Int = when (petId) {
+    PET_ID_BAILONG -> R.string.pet_builtin_bailong
     PET_ID_BAIZE -> R.string.pet_builtin_baize
     PET_ID_MOTUAN -> R.string.pet_builtin_motuan
     else -> R.string.pet_builtin_nanan

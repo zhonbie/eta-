@@ -35,7 +35,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 /**
- * 宠物形象：内置三只全部 Canvas 自绘（难安小兽 / 白泽像素 / 墨团猫），
+ * 宠物形象：内置四只全部 Canvas 自绘（白龙 GPT / 难安小兽 / 白泽像素 / 墨团猫），
  * 导入宠物按 pack.json 的 fps 播序列帧。mood 决定动作与表情。
  */
 @Composable
@@ -149,7 +149,9 @@ private fun DrawScope.drawBuiltinPet(petId: String, mood: PetMood, phase: Float)
         size = Size(u * 0.60f * shadowScale, u * 0.07f),
     )
 
-    if (petId == PET_ID_BAIZE) {
+    if (petId == PET_ID_BAILONG) {
+        drawWhiteDragon(cx = cx, groundY = groundY - lift, u = u, mood = mood, blink = blink, squash = squash, phase = phase)
+    } else if (petId == PET_ID_BAIZE) {
         drawPixelBaize(cx = cx, groundY = groundY - lift, u = u, mood = mood, blink = blink, squash = squash, phase = phase)
     } else {
         drawRoundPet(
@@ -451,6 +453,191 @@ private val BAIZE_PIXELS_BLINK = listOf(
     "....BBBBBBBB....",
     "....FF....FF....",
 )
+
+
+/**
+ * 白龙 GPT：原创自绘 Q 版白发龙角小女孩（白发、白裙、小翅膀、龙尾）。
+ * 参考素材上游代码 MIT 但素材禁商用，故不搬原图；待机呼吸眨眼、
+ * 思考抬眼、工具挥手、完成跳跃、失败垂头由 mood + phase 驱动。
+ */
+private fun DrawScope.drawWhiteDragon(
+    cx: Float,
+    groundY: Float,
+    u: Float,
+    mood: PetMood,
+    blink: Boolean,
+    squash: Float,
+    phase: Float,
+) {
+    val hair = Color(0xFFF3EEF7)
+    val hairShade = Color(0xFFD9CFE8)
+    val skin = Color(0xFFFFE9DC)
+    val dress = Color(0xFFFFFFFF)
+    val dressShade = Color(0xFFE4DCF2)
+    val accent = Color(0xFF9B7ED9)
+    val horn = Color(0xFFE8DCC8)
+    val eye = Color(0xFF6B4FA1)
+    val blush = Color(0xFFF2B8C6)
+    val sway = sin(phase * 2f * PI.toFloat()) * u * 0.012f
+    val droop = if (mood == PetMood.Failed) u * 0.035f else 0f
+    val headCx = cx + sway
+    val headCy = groundY - u * 0.62f * squash + droop
+    val headR = u * 0.21f
+
+    // 龙尾（身后摆动，尖端心形鳞）
+    val tailWag = sin(phase * 2f * PI.toFloat() * 2f) * u * 0.035f
+    drawLine(
+        color = hairShade,
+        start = Offset(cx + u * 0.10f, groundY - u * 0.16f),
+        end = Offset(cx + u * 0.34f + tailWag, groundY - u * 0.10f),
+        strokeWidth = u * 0.055f, cap = StrokeCap.Round,
+    )
+    drawCircle(accent, u * 0.045f, Offset(cx + u * 0.36f + tailWag, groundY - u * 0.10f))
+
+    // 小翅膀（工具/完成时扇动）
+    val flap = if (mood == PetMood.Tool || mood == PetMood.Done) {
+        abs(sin(phase * 2f * PI.toFloat() * 3f)) * u * 0.05f
+    } else {
+        u * 0.015f
+    }
+    listOf(-1f, 1f).forEach { side ->
+        val wing = Path().apply {
+            moveTo(cx + side * u * 0.13f, groundY - u * 0.40f)
+            quadraticBezierTo(
+                cx + side * u * 0.38f, groundY - u * 0.56f - flap,
+                cx + side * u * 0.40f, groundY - u * 0.34f - flap * 0.5f,
+            )
+            quadraticBezierTo(
+                cx + side * u * 0.28f, groundY - u * 0.34f,
+                cx + side * u * 0.30f, groundY - u * 0.24f,
+            )
+            quadraticBezierTo(
+                cx + side * u * 0.20f, groundY - u * 0.28f,
+                cx + side * u * 0.13f, groundY - u * 0.30f,
+            )
+            close()
+        }
+        drawPath(wing, hairShade.copy(alpha = 0.92f))
+    }
+
+    // 长发后层（垂到裙摆两侧，波浪发尾）
+    listOf(-1f, 1f).forEach { side ->
+        val lock = Path().apply {
+            moveTo(headCx + side * headR * 0.82f, headCy - headR * 0.55f)
+            quadraticBezierTo(
+                headCx + side * u * 0.27f, headCy + u * 0.18f,
+                headCx + side * u * 0.24f + sway * side, groundY - u * 0.14f,
+            )
+            quadraticBezierTo(
+                headCx + side * u * 0.17f, groundY - u * 0.20f,
+                headCx + side * u * 0.18f, groundY - u * 0.30f,
+            )
+            quadraticBezierTo(
+                headCx + side * u * 0.13f, headCy + u * 0.10f,
+                headCx + side * headR * 0.45f, headCy + headR * 0.35f,
+            )
+            close()
+        }
+        drawPath(lock, hair)
+        drawPath(lock, hairShade.copy(alpha = 0.35f), style = Stroke(width = u * 0.012f))
+    }
+
+    // 白裙（蓬蓬裙 + 紫色腰带 + 裙边波浪）
+    val dressTop = groundY - u * 0.40f * squash
+    val skirt = Path().apply {
+        moveTo(cx - u * 0.11f, dressTop)
+        lineTo(cx + u * 0.11f, dressTop)
+        quadraticBezierTo(cx + u * 0.26f, groundY - u * 0.20f, cx + u * 0.25f, groundY - u * 0.10f)
+        quadraticBezierTo(cx + u * 0.16f, groundY - u * 0.055f, cx + u * 0.08f, groundY - u * 0.10f)
+        quadraticBezierTo(cx, groundY - u * 0.055f, cx - u * 0.08f, groundY - u * 0.10f)
+        quadraticBezierTo(cx - u * 0.16f, groundY - u * 0.055f, cx - u * 0.25f, groundY - u * 0.10f)
+        quadraticBezierTo(cx - u * 0.26f, groundY - u * 0.20f, cx - u * 0.11f, dressTop)
+        close()
+    }
+    drawPath(skirt, dress)
+    drawPath(skirt, dressShade, style = Stroke(width = u * 0.014f))
+    drawRoundRect(
+        color = accent,
+        topLeft = Offset(cx - u * 0.115f, dressTop + u * 0.015f),
+        size = Size(u * 0.23f, u * 0.045f),
+        cornerRadius = CornerRadius(u * 0.02f, u * 0.02f),
+    )
+    drawCircle(Color(0xFFFFC24B), u * 0.028f, Offset(cx, dressTop + u * 0.038f))
+    // 小脚
+    listOf(-1f, 1f).forEach { side ->
+        drawOval(
+            color = accent.copy(alpha = 0.9f),
+            topLeft = Offset(cx + side * u * 0.09f - u * 0.045f, groundY - u * 0.045f),
+            size = Size(u * 0.09f, u * 0.045f),
+        )
+    }
+
+    // 手臂（工具/完成举右手挥动，失败垂下）
+    val wave = if (mood == PetMood.Tool || mood == PetMood.Done) {
+        sin(phase * 2f * PI.toFloat() * 3f) * u * 0.035f
+    } else {
+        0f
+    }
+    drawLine(
+        color = skin,
+        start = Offset(cx - u * 0.11f, dressTop + u * 0.04f),
+        end = Offset(cx - u * 0.20f, dressTop + u * 0.17f + droop),
+        strokeWidth = u * 0.05f, cap = StrokeCap.Round,
+    )
+    val rightEnd = if (mood == PetMood.Tool || mood == PetMood.Done) {
+        Offset(cx + u * 0.23f + wave, dressTop - u * 0.08f)
+    } else {
+        Offset(cx + u * 0.20f, dressTop + u * 0.17f + droop)
+    }
+    drawLine(
+        color = skin,
+        start = Offset(cx + u * 0.11f, dressTop + u * 0.04f),
+        end = rightEnd,
+        strokeWidth = u * 0.05f, cap = StrokeCap.Round,
+    )
+
+    // 龙角（弯角 + 分叉，失败时随头垂下）
+    listOf(-1f, 1f).forEach { side ->
+        val base = Offset(headCx + side * headR * 0.62f, headCy - headR * 0.78f + droop * 0.5f)
+        val tip = Offset(headCx + side * headR * 1.05f, headCy - headR * 1.55f + droop)
+        drawLine(horn, base, tip, u * 0.045f, StrokeCap.Round)
+        drawLine(
+            horn,
+            Offset(headCx + side * headR * 0.88f, headCy - headR * 1.22f + droop * 0.8f),
+            Offset(headCx + side * headR * 1.28f, headCy - headR * 1.30f + droop),
+            u * 0.032f, StrokeCap.Round,
+        )
+    }
+
+    // 脸
+    drawCircle(skin, headR, Offset(headCx, headCy))
+    // 刘海（锯齿发梢 + 两侧鬓发）
+    val bangs = Path().apply {
+        moveTo(headCx - headR * 1.02f, headCy + headR * 0.10f)
+        quadraticBezierTo(headCx - headR * 1.05f, headCy - headR * 1.05f, headCx, headCy - headR * 1.08f)
+        quadraticBezierTo(headCx + headR * 1.05f, headCy - headR * 1.05f, headCx + headR * 1.02f, headCy + headR * 0.10f)
+        lineTo(headCx + headR * 0.72f, headCy - headR * 0.28f)
+        lineTo(headCx + headR * 0.48f, headCy + headR * 0.02f)
+        lineTo(headCx + headR * 0.24f, headCy - headR * 0.30f)
+        lineTo(headCx, headCy + headR * 0.04f)
+        lineTo(headCx - headR * 0.24f, headCy - headR * 0.30f)
+        lineTo(headCx - headR * 0.48f, headCy + headR * 0.02f)
+        lineTo(headCx - headR * 0.72f, headCy - headR * 0.28f)
+        close()
+    }
+    drawPath(bangs, hair)
+    drawPath(bangs, hairShade.copy(alpha = 0.4f), style = Stroke(width = u * 0.010f))
+    // 头顶小花
+    drawCircle(blush, u * 0.030f, Offset(headCx + headR * 0.78f, headCy - headR * 0.72f))
+    drawCircle(Color.White, u * 0.016f, Offset(headCx + headR * 0.78f, headCy - headR * 0.72f))
+
+    // 眼睛 / 腮红 / 嘴（复用 mood 规则：眨眼、笑眼、><、思考抬眼）
+    val palette = PetPalette(
+        body = hair, belly = dress, accent = accent,
+        earInner = hairShade, eye = eye, blush = blush,
+    )
+    drawFace(palette = palette, cx = headCx, faceY = headCy + headR * 0.28f, u = u, mood = mood, blink = blink)
+}
 
 /** 头顶状态标记：思考省略号、工具火花、完成星星、失败汗滴。 */
 private fun DrawScope.drawMoodMarks(cx: Float, topY: Float, u: Float, mood: PetMood, phase: Float) {

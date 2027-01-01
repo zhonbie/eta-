@@ -1,5 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
+  <string name="pet_builtin_bailong">白龙 GPT</string>
   <string name="pet_title">宠物</string>
   <string name="pet_builtin_nanan">难安小兽</string>
   <string name="pet_builtin_baize">白泽像素</string>

@@ -25,7 +25,7 @@ internal enum class PetMood(val packKey: String) {
 internal enum class PetSizeMode { Small, Standard, Large, Custom }
 
 internal data class PetSettings(
-    val selectedId: String = PET_ID_NANAN,
+    val selectedId: String = PET_ID_BAILONG,
     val sizeMode: PetSizeMode = PetSizeMode.Standard,
     val customSizeDp: Int = 84,
     val quietMode: Boolean = false,
@@ -43,6 +43,7 @@ internal data class PetSettings(
 }
 
 internal const val PET_ID_NONE = "none"
+internal const val PET_ID_BAILONG = "builtin:bailong"
 internal const val PET_ID_NANAN = "builtin:nanan"
 internal const val PET_ID_BAIZE = "builtin:baize"
 internal const val PET_ID_MOTUAN = "builtin:motuan"
@@ -50,7 +51,7 @@ internal const val PET_MIN_SIZE_DP = 44
 internal const val PET_MAX_SIZE_DP = 144
 
 /** 内置宠物（全部自绘，不使用任何第三方吉祥物资产）。 */
-internal val BUILTIN_PET_IDS = listOf(PET_ID_NANAN, PET_ID_BAIZE, PET_ID_MOTUAN)
+internal val BUILTIN_PET_IDS = listOf(PET_ID_BAILONG, PET_ID_NANAN, PET_ID_BAIZE, PET_ID_MOTUAN)
 
 /** 宠物设置持久化：SharedPreferences + 进程内状态，设置页改完对话页立即生效。 */
 internal object PetPrefs {
@@ -66,7 +67,7 @@ internal object PetPrefs {
         appContext = app
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         settings = PetSettings(
-            selectedId = prefs.getString("selected_id", PET_ID_NANAN) ?: PET_ID_NANAN,
+            selectedId = prefs.getString("selected_id", PET_ID_BAILONG) ?: PET_ID_BAILONG,
             sizeMode = runCatching {
                 PetSizeMode.valueOf(prefs.getString("size_mode", null) ?: "")
             }.getOrDefault(PetSizeMode.Standard),
