@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -1893,12 +1894,20 @@ private fun HiveNodeCluster(
     isDark: Boolean,
     onNodeClick: (String, String?) -> Unit,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        nodes.chunked(2).forEachIndexed { rowIndex, rowNodes ->
+    // 交叠用 offset 实现：Compose 的 padding 不允许负数，
+    // 负 padding 会在组合时抛 IllegalArgumentException 直接闪退。
+    val rows = nodes.chunked(2)
+    Box(
+        modifier = Modifier.height(
+            if (rows.isEmpty()) 0.dp else (rows.size * 100 - (rows.size - 1) * 26).dp,
+        ),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        rows.forEachIndexed { rowIndex, rowNodes ->
             Row(
-                modifier = Modifier.padding(
-                    start = if (rowIndex % 2 == 1) 46.dp else 0.dp,
-                    top = if (rowIndex == 0) 0.dp else (-26).dp,
+                modifier = Modifier.offset(
+                    x = if (rowIndex % 2 == 1) 46.dp else 0.dp,
+                    y = (rowIndex * 74).dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
