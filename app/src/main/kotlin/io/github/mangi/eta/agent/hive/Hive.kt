@@ -14,9 +14,18 @@ import kotlinx.serialization.Serializable
 /** 本机席位的固定 id；SSH 席位 id 直接用主机 id。 */
 internal const val HIVE_LOCAL_SEAT_ID = "local"
 
-/** 席位权限：只读席位只能直接跑只读命令，其余进审批队列。 */
+/**
+ * 席位/成员权限：
+ * - [EXECUTE] 全部放行：普通命令直接执行，敏感命令仍进审批队列；
+ * - [ASK_EACH] 每次询问：每条命令都进审批队列，批准才执行；
+ * - [READ_ONLY] 只读：只读命令直接执行，其余进审批队列。
+ */
 @Serializable
-internal enum class HiveSeatPermission { READ_ONLY, EXECUTE }
+internal enum class HiveSeatPermission { READ_ONLY, EXECUTE, ASK_EACH }
+
+/** 成员的 Agent 种类（界面标识；执行通道同为所在席位的 shell）。 */
+@Serializable
+internal enum class HiveAgentKind { CODEX, DSH }
 
 /** 蜂巢两种协作模式。 */
 @Serializable
@@ -38,7 +47,7 @@ internal enum class HiveTaskStatus { PENDING, RUNNING, DONE, FAILED }
 internal enum class HiveApprovalStatus { PENDING, APPROVED, REJECTED }
 
 @Serializable
-internal enum class HiveApprovalReason { SENSITIVE, READ_ONLY_SEAT }
+internal enum class HiveApprovalReason { SENSITIVE, READ_ONLY_SEAT, ASK_EACH }
 
 /** 席位在本机的持久配置；主机开了「自动加入蜂巢」时 joined 不看这里。 */
 @Serializable
@@ -46,6 +55,29 @@ internal data class HiveSeatConfig(
     val seatId: String,
     val permission: HiveSeatPermission = HiveSeatPermission.EXECUTE,
     val joined: Boolean = false,
+    /**
+     * 和其他设备互通：开时该席位成员可被拉进群、经本机分发一起做事；
+     * 关时群分发跳过该席位（单独点节点发命令不受影响）。
+     */
+    val interop: Boolean = true,
+)
+
+/**
+ * 蜂巢成员：某台设备（席位）上的一个 Agent 实例，可重复添加同一种类，
+ * 每个实例独立昵称/模型/权限。模型记在成员配置上（白泽现有模型列表里选）；
+ * 当前分发执行的是命令，经所在席位的 shell 通道跑。
+ */
+@Serializable
+internal data class HiveMember(
+    val id: String,
+    val seatId: String,
+    val kind: HiveAgentKind,
+    val nickname: String,
+    /** 选中的模型 id；空表示默认模型。 */
+    val modelId: String = "",
+    val modelName: String = "",
+    val permission: HiveSeatPermission = HiveSeatPermission.ASK_EACH,
+    val createdAt: Long = 0L,
 )
 
 @Serializable
@@ -104,6 +136,7 @@ internal data class HivePersistedState(
     val seatConfigs: List<HiveSeatConfig> = emptyList(),
     val tasks: List<HiveTask> = emptyList(),
     val approvals: List<HiveApproval> = emptyList(),
+    val members: List<HiveMember> = emptyList(),
 )
 
 /** 分发时选中的一个席位（界面组装，含当时的权限快照）。 */
@@ -195,6 +228,9 @@ internal fun hiveApprovalReason(
     permission: HiveSeatPermission,
 ): Pair<HiveApprovalReason, String>? {
     hiveSensitiveLabel(command)?.let { return HiveApprovalReason.SENSITIVE to it }
+    if (permission == HiveSeatPermission.ASK_EACH) {
+        return HiveApprovalReason.ASK_EACH to ""
+    }
     if (permission == HiveSeatPermission.READ_ONLY && !hiveIsReadOnlyCommand(command)) {
         return HiveApprovalReason.READ_ONLY_SEAT to ""
     }
@@ -245,3 +281,26 @@ internal fun hiveTaskStatus(subtasks: List<HiveSubtask>): HiveTaskStatus {
 /** 落盘前截断输出，避免任务板无限膨胀。 */
 internal fun hiveTruncateOutput(text: String, limit: Int = 8_000): String =
     if (text.length <= limit) text else text.take(limit) + "\n…（已截断）"
+
+/** 成员种类显示名。 */
+internal fun hiveAgentKindLabel(kind: HiveAgentKind): String = when (kind) {
+    HiveAgentKind.CODEX -> "Codex"
+    HiveAgentKind.DSH -> "DSH"
+}
+
+/** 自动昵称：种类名，已占用时加序号（Codex、Codex 2、Codex 3…）。 */
+internal fun hiveAutoNickname(kind: HiveAgentKind, existing: List<HiveMember>): String {
+    val taken = existing.map { it.nickname }.toSet()
+    val base = hiveAgentKindLabel(kind)
+    if (base !in taken) return base
+    var index = 2
+    while ("$base $index" in taken) index++
+    return "$base $index"
+}
+
+/** 某席位上某类成员的数量（添加成员页 Codex×n / DSH×n 计数）。 */
+internal fun hiveMemberCount(
+    members: List<HiveMember>,
+    seatId: String,
+    kind: HiveAgentKind,
+): Int = members.count { it.seatId == seatId && it.kind == kind }

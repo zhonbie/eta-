@@ -50,6 +50,9 @@ internal object HiveManager {
     private val _seatConfigs = MutableStateFlow<List<HiveSeatConfig>>(emptyList())
     val seatConfigs: StateFlow<List<HiveSeatConfig>> = _seatConfigs.asStateFlow()
 
+    private val _members = MutableStateFlow<List<HiveMember>>(emptyList())
+    val members: StateFlow<List<HiveMember>> = _members.asStateFlow()
+
     /** 读取持久状态。重复调用无副作用；上次进程遗留的执行中子任务标记失败。 */
     fun initialize(context: Context) {
         if (store != null) return
@@ -103,6 +106,57 @@ internal object HiveManager {
             state = state.copy(
                 seatConfigs = state.seatConfigs.filterNot { it.seatId == config.seatId } + config,
             )
+            publishLocked()
+            persistLocked()
+        }
+    }
+
+    /** 添加一个成员实例（昵称留空自动分配）；返回新建成员。 */
+    fun addMember(
+        seatId: String,
+        kind: HiveAgentKind,
+        nickname: String,
+        modelId: String,
+        modelName: String,
+        permission: HiveSeatPermission = HiveSeatPermission.ASK_EACH,
+    ): HiveMember {
+        synchronized(lock) {
+            val member = HiveMember(
+                id = UUID.randomUUID().toString(),
+                seatId = seatId,
+                kind = kind,
+                nickname = nickname.trim().ifEmpty {
+                    hiveAutoNickname(kind, state.members.filter { it.seatId == seatId })
+                },
+                modelId = modelId,
+                modelName = modelName,
+                permission = permission,
+                createdAt = System.currentTimeMillis(),
+            )
+            state = state.copy(members = state.members + member)
+            publishLocked()
+            persistLocked()
+            return member
+        }
+    }
+
+    /** 更新成员权限（全部放行/每次询问/只读），立即持久化。 */
+    fun updateMemberPermission(memberId: String, permission: HiveSeatPermission) {
+        synchronized(lock) {
+            state = state.copy(
+                members = state.members.map {
+                    if (it.id == memberId) it.copy(permission = permission) else it
+                },
+            )
+            publishLocked()
+            persistLocked()
+        }
+    }
+
+    /** 移除一个成员实例（不影响所在席位与历史任务）。 */
+    fun removeMember(memberId: String) {
+        synchronized(lock) {
+            state = state.copy(members = state.members.filterNot { it.id == memberId })
             publishLocked()
             persistLocked()
         }
@@ -432,6 +486,7 @@ internal object HiveManager {
         _tasks.value = state.tasks
         _approvals.value = state.approvals
         _seatConfigs.value = state.seatConfigs
+        _members.value = state.members
     }
 
     private fun persistLocked() {

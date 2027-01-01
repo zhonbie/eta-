@@ -52,6 +52,32 @@ class HiveLogicTest {
     }
 
     @Test
+    fun askEachPermissionHoldsEveryCommand() {
+        assertEquals(
+            HiveApprovalReason.ASK_EACH,
+            hiveApprovalReason("ls -la", HiveSeatPermission.ASK_EACH)?.first,
+        )
+        // 敏感命令优先报敏感类别，方便用户看清风险。
+        assertEquals(
+            HiveApprovalReason.SENSITIVE,
+            hiveApprovalReason("rm -rf /tmp/x", HiveSeatPermission.ASK_EACH)?.first,
+        )
+    }
+
+    @Test
+    fun autoNicknameAndMemberCount() {
+        val members = listOf(
+            HiveMember(id = "1", seatId = "a", kind = HiveAgentKind.CODEX, nickname = "Codex"),
+            HiveMember(id = "2", seatId = "a", kind = HiveAgentKind.CODEX, nickname = "Codex 2"),
+            HiveMember(id = "3", seatId = "b", kind = HiveAgentKind.DSH, nickname = "DSH"),
+        )
+        assertEquals("Codex 3", hiveAutoNickname(HiveAgentKind.CODEX, members))
+        assertEquals("DSH", hiveAutoNickname(HiveAgentKind.DSH, members.filter { it.seatId == "a" }))
+        assertEquals(2, hiveMemberCount(members, "a", HiveAgentKind.CODEX))
+        assertEquals(0, hiveMemberCount(members, "a", HiveAgentKind.DSH))
+    }
+
+    @Test
     fun roomModeDealsSubtasksRoundRobin() {
         val seats = listOf(seat("a"), seat("b"))
         val result = hiveDistribute(HiveMode.ROOM, "one\ntwo\nthree\n\n", seats)
