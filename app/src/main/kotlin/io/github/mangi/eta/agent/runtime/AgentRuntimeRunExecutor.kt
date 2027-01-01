@@ -293,6 +293,7 @@ internal class AgentRuntimeRunExecutor(
                 }
             }
             fun createLocalTools(
+                targetModelConfig: AgentModelClient.ModelConfig = request.config,
                 targetBrowserRunId: String,
                 targetBrowserSession: io.github.mangi.eta.agent.browser.AgentBrowserSession? = null,
                 targetBrowserSessionProvider: (() -> io.github.mangi.eta.agent.browser.AgentBrowserSession)? = null,
@@ -300,6 +301,7 @@ internal class AgentRuntimeRunExecutor(
             ): AgentLocalTools = AgentLocalTools(
                 context = appContext,
                 logger = AndroidAgentLogger,
+                currentModelConfigProvider = { targetModelConfig },
                 browserRunId = targetBrowserRunId,
                 browserSession = targetBrowserSession,
                 browserSessionProvider = targetBrowserSessionProvider,
@@ -559,7 +561,7 @@ internal class AgentRuntimeRunExecutor(
                     AgentRuntimePolicy.constrain(rawConfig, currentPermissions())
                 },
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
-                scopedToolsFactory = { subagentId, childController, resourceScope ->
+                scopedToolsFactory = { subagentId, childController, resourceScope, childConfig ->
                     val childGuiRun = if (scheduledRunContext != null && !scheduledRunContext.capabilities.guiTools) {
                         null
                     } else {
@@ -568,6 +570,7 @@ internal class AgentRuntimeRunExecutor(
                         }
                     }
                     val childLocalTools = createLocalTools(
+                        targetModelConfig = childConfig,
                         targetBrowserRunId = resourceScope.browserRunId,
                         targetBrowserSessionProvider = resourceScope::acquireIsolatedBrowserSession,
                         targetGuiControl = childGuiRun,

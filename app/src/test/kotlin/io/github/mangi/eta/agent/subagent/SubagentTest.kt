@@ -159,7 +159,7 @@ class SubagentTest {
                 configProvider = { baseConfig },
                 providerFactory = { fakeProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = true) },
-                scopedToolsFactory = { _, _, _ ->
+                scopedToolsFactory = { _, _, _, _ ->
                     AgentModelClient.ToolExecutor { error("unexpected tool call") }
                 },
                 skillContext = SkillContext.EMPTY,
@@ -285,7 +285,7 @@ class SubagentTest {
                 },
                 providerFactory = { childProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
                 skillContext = SkillContext.EMPTY,
                 memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray() },
@@ -398,7 +398,7 @@ class SubagentTest {
                 configProvider = { testModelConfig() },
                 providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
                 skillContext = SkillContext.EMPTY,
                 memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray() },
@@ -485,7 +485,7 @@ class SubagentTest {
                 configProvider = { testModelConfig(model = "test-model", modelDisplayName = "Test Model") },
                 providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
                 skillContext = SkillContext.EMPTY,
                 memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray() },
@@ -602,7 +602,7 @@ class SubagentTest {
                 configProvider = { testModelConfig() },
                 providerFactory = { maxStepsProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ ->
+                scopedToolsFactory = { _, _, _, _ ->
                     AgentModelClient.ToolExecutor {
                         // 返回工具 JSON，验证 SubagentActivitySnapshot 摘要不会泄露原始字段。
                         AgentModelClient.ToolResult(
@@ -684,7 +684,7 @@ class SubagentTest {
                 configProvider = { testModelConfig() },
                 providerFactory = { loopProvider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ ->
+                scopedToolsFactory = { _, _, _, _ ->
                     AgentModelClient.ToolExecutor {
                         AgentModelClient.ToolResult(content = """{"ok":true,"content":"same"}""")
                     }
@@ -742,7 +742,7 @@ class SubagentTest {
                     configProvider = { testModelConfig() },
                     providerFactory = { cancellableProvider },
                     capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                    scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
+                    scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
                     skillContext = SkillContext.EMPTY,
                     memoryContext = AgentMemoryContext.DISABLED,
                     additionalToolsProvider = { JSONArray() },
@@ -1082,7 +1082,7 @@ class SubagentTest {
                 configProvider = { testModelConfig() },
                 providerFactory = { singleTurnTextProvider { "完成" } },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
                 skillContext = SkillContext.EMPTY,
                 memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray() },
@@ -1244,7 +1244,7 @@ class SubagentTest {
                 configProvider = { testModelConfig(model = "test-model", modelDisplayName = "Test Model") },
                 providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unused") } },
                 skillContext = SkillContext.EMPTY,
                 memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray() },
@@ -1325,7 +1325,7 @@ class SubagentTest {
                 sessionScopeKey = scopeKey, parentController = AgentRunController(), settingsProvider = { settings },
                 configProvider = { testModelConfig() }, providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor {
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor {
                     delegatedWrites.incrementAndGet()
                     AgentModelClient.ToolResult("""{"ok":true}""")
                 } },
@@ -1381,7 +1381,7 @@ class SubagentTest {
                 sessionScopeKey = scopeKey, parentController = AgentRunController(), settingsProvider = { settings },
                 configProvider = { testModelConfig() }, providerFactory = { provider },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unexpected local tool") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unexpected local tool") } },
                 skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray().put(AgentSubagentToolCatalog.schema(settings)) },
                 executionContext = null, onProgress = {}, concurrencyPool = SubagentExecutor.SubagentConcurrencyPool(),
@@ -1417,7 +1417,7 @@ class SubagentTest {
                     singleTurnTextProvider { "完成本轮" }
                 },
                 capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
-                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unexpected tool") } },
+                scopedToolsFactory = { _, _, _, _ -> AgentModelClient.ToolExecutor { error("unexpected tool") } },
                 skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
                 additionalToolsProvider = { JSONArray() }, executionContext = null, onProgress = {},
             )

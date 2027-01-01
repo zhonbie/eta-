@@ -52,6 +52,8 @@ internal class SubagentExecutor(
         subagentId: String,
         childController: AgentRunController,
         resourceScope: SubagentResourceScope,
+        // 子智能体实际运行的模型配置，工具层读模型名时与身份段保持一致。
+        childConfig: AgentModelClient.ModelConfig,
     ) -> AgentModelClient.ToolExecutor,
     private val skillContext: SkillContext,
     private val memoryContext: AgentMemoryContext,
@@ -355,7 +357,7 @@ internal class SubagentExecutor(
                 )
             }
 
-            val scopedDelegate = scopedToolsFactory(childPath, childController, resourceScope)
+            val scopedDelegate = scopedToolsFactory(childPath, childController, resourceScope, resolvedConfig)
             val historyRef = AtomicReference<() -> List<AgentModelClient.ConversationMessage>> { record.history }
             val nested by lazy {
                 SubagentExecutor(

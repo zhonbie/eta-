@@ -109,6 +109,10 @@ internal class AgentLocalTools(
     private val lsposedAvailable: () -> Boolean = { EtaApp.serviceInstance != null },
     private val guiControl: GuiControlCoordinator.RunControl? = null,
     private val imageBudgetProvider: () -> ModelImageBudget = { ModelImageBudget.DEFAULT },
+    // 当前会话实际运行的模型配置（主会话为 request.config，子智能体为其 resolvedConfig）。
+    // get_current_context 必须读它，不能读全局默认配置：loadConfig() 在运行时配置
+    // 未同步时会回落到内置默认模型（gpt-5.5），与身份段注入的会话模型不一致。
+    private val currentModelConfigProvider: () -> AgentModelClient.ModelConfig? = { null },
     browserSession: AgentBrowserSession? = null,
     browserSessionProvider: (() -> AgentBrowserSession)? = null,
     terminalExecutionContextOverride: TerminalExecutionContext? = null,
@@ -286,7 +290,7 @@ internal class AgentLocalTools(
             }
             when (effectiveName) {
                 "get_current_context" -> textResult(
-                    runCatching { AgentModelClient.loadConfig() }.getOrNull().let { config ->
+                    currentModelConfigProvider().let { config ->
                         DeviceContextTool.current(
                             context = context,
                             modelDisplayName = config?.modelDisplayName.orEmpty(),
