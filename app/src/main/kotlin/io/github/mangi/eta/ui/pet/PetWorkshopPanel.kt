@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -49,7 +50,7 @@ internal fun PetWorkshopPanel(onInstalled: (ImportedPet) -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
-    val language = context.resources.configuration.locales[0].toLanguageTag()
+    val language = LocalConfiguration.current.locales[0].toLanguageTag()
 
     fun load() {
         if (loading || installing != null) return

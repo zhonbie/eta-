@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,6 +75,8 @@ internal fun PetSettingsScreen(
     onMakePetWithAi: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val shareTitle = stringResource(R.string.pet_port_share)
     val scope = rememberCoroutineScope()
     val store = remember { PetPackStore(context) }
     var importedPets by remember { mutableStateOf(store.list()) }
@@ -118,7 +121,7 @@ internal fun PetSettingsScreen(
                     type = "application/zip"
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }, context.getString(R.string.pet_port_share)))
+                }, shareTitle))
             } catch (failure: Exception) {
                 Toast.makeText(context, failure.message, Toast.LENGTH_LONG).show()
             } finally { sharing = false }
@@ -147,13 +150,13 @@ internal fun PetSettingsScreen(
                 PetPrefs.update(context) { it.copy(selectedId = pet.id) }
                 Toast.makeText(
                     context,
-                    context.getString(R.string.pet_import_success, pet.name),
+                    resources.getString(R.string.pet_import_success, pet.name),
                     Toast.LENGTH_LONG,
                 ).show()
             }.onFailure { error ->
                 Toast.makeText(
                     context,
-                    context.getString(
+                    resources.getString(
                         R.string.pet_import_failed,
                         error.message ?: error.javaClass.simpleName,
                     ),

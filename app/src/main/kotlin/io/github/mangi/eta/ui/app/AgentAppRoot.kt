@@ -659,7 +659,7 @@ fun AgentAppRoot(
                 if (target == null) createConversation() else {
                     selectConversation(target)
                     check(agentState.conversationPaneState.selectedConversationId == target) {
-                        context.getString(R.string.pet_runtime_conversation_missing)
+                        resources.getString(R.string.pet_runtime_conversation_missing)
                     }
                 }
                 kotlinx.coroutines.withTimeout(8_000) {
@@ -680,7 +680,7 @@ fun AgentAppRoot(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Toast.makeText(context, error.message ?: context.getString(R.string.pet_runtime_handoff_failed), Toast.LENGTH_LONG).show()
+            Toast.makeText(context, error.message ?: resources.getString(R.string.pet_runtime_handoff_failed), Toast.LENGTH_LONG).show()
         } finally {
             onPetRequestAccepted()
         }
