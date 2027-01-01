@@ -1461,7 +1461,10 @@
   <string name="web_tools_credentials_lost">網頁工具憑據無法解密，請重新填寫並儲存</string>
   <string name="chat_queue_status">排隊中</string>
   <string name="chat_queue_status_count">排隊中 · %1$d</string>
-  <string name="chat_queue_interrupting">插話中</string>
+  <string name="chat_queue_interrupting">已加入本輪 · 待吸收</string>
+  <string name="chat_steer_placeholder">執行中，插話直接加入本輪（長按發送排隊下一輪）</string>
+  <string name="chat_steer_send">插話發送，加入本輪</string>
+  <string name="chat_steer_joined">已加入本輪，下一步吸收</string>
   <string name="chat_queue_steer_now">立即插話傳送</string>
   <string name="chat_queue_steer_images_deferred">包含圖片的訊息將在目前任務完成後優先傳送</string>
   <string name="chat_queue_remove">移除排隊訊息</string>

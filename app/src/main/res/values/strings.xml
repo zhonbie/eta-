@@ -1576,7 +1576,10 @@
   <string name="web_tools_credentials_lost">网页工具凭据无法解密，请重新填写并保存</string>
   <string name="chat_queue_status">排队中</string>
   <string name="chat_queue_status_count">排队中 · %1$d</string>
-  <string name="chat_queue_interrupting">插话中</string>
+  <string name="chat_queue_interrupting">Joined current run · pending</string>
+  <string name="chat_steer_placeholder">Steer this run directly (long-press to queue)</string>
+  <string name="chat_steer_send">Steer into current run</string>
+  <string name="chat_steer_joined">Joined current run; absorbed next step</string>
   <string name="chat_queue_steer_now">立即插话发送</string>
   <string name="chat_queue_steer_images_deferred">Messages with images will be sent next after the current task finishes</string>
   <string name="chat_queue_remove">移除排队消息</string>

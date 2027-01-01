@@ -1564,7 +1564,10 @@
   <string name="web_tools_credentials_lost">网页工具凭据无法解密，请重新填写并保存</string>
   <string name="chat_queue_status">排队中</string>
   <string name="chat_queue_status_count">排队中 · %1$d</string>
-  <string name="chat_queue_interrupting">插话中</string>
+  <string name="chat_queue_interrupting">已加入本轮 · 待吸收</string>
+  <string name="chat_steer_placeholder">执行中，插话直接加入本轮（长按发送排队下一轮）</string>
+  <string name="chat_steer_send">插话发送，加入本轮</string>
+  <string name="chat_steer_joined">已加入本轮，下一步吸收</string>
   <string name="chat_queue_steer_now">立即插话发送</string>
   <string name="chat_queue_steer_images_deferred">包含图片的消息将在当前任务完成后优先发送</string>
   <string name="chat_queue_remove">移除排队消息</string>

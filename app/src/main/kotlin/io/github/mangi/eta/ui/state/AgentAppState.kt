@@ -2391,6 +2391,12 @@ internal class AgentAppState(
                 if (current.queuedMessages.none { it.id == item.id }) return@withContext
                 when (outcome) {
                     is AgentRuntimeClient.SteerOutcome.Accepted -> {
+                        // UI 明示：已加入本轮，将在工具间隙/下一步被吸收。
+                        Toast.makeText(
+                            appContext,
+                            appContext.getString(R.string.chat_steer_joined),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                         val updated = AgentMessageQueueReducer.remove(current, item.id)
                         if (updated !== current) {
                             updateConversation(targetConversationId, updated, updateTimestamp = false)

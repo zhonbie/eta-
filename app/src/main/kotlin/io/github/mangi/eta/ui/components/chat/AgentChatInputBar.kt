@@ -240,7 +240,8 @@ internal fun AgentChatInputBar(
             }
             if (submitEnabled && (!isStreaming || allowSubmitWhileStreaming)) {
                 textFieldState.clearText()
-                onSubmit(toSubmit)
+                // 运行中发送即插话加入本轮（steer），不排队等本轮结束。
+                if (isStreaming) onInterruptAndSubmit(toSubmit) else onSubmit(toSubmit)
             }
         },
         onResult = { recognized ->
@@ -503,7 +504,7 @@ internal fun AgentChatInputBar(
                                     character != null && isStreaming ->
                                         stringResource(R.string.chat_character_typing, character.characterName)
                                     character != null -> stringResource(R.string.chat_character_input_hint, character.characterName)
-                                    isStreaming -> streamingPlaceholderOverride ?: stringResource(R.string.chat_eta_working)
+                                    isStreaming -> streamingPlaceholderOverride ?: stringResource(R.string.chat_steer_placeholder)
                                     !placeholderOverride.isNullOrBlank() -> placeholderOverride
                                     hasMessages -> stringResource(R.string.chat_input_reply_hint)
                                     else -> stringResource(R.string.chat_input_hint)
@@ -746,13 +747,16 @@ internal fun AgentChatInputBar(
                                         if (showPrimaryStop) {
                                             onStop()
                                         } else {
-                                            submitCurrentDraft(false)
+                                            // 运行中点发送 = steer 插话：直接加入本轮，
+                                            // 工具间隙/下一步吸收，不中断已完成部分；
+                                            // 长按才是排队到下一轮。
+                                            submitCurrentDraft(showStreamingSend)
                                         }
                                     },
                                     onLongClick = if (showStreamingSend) {
                                         {
                                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            submitCurrentDraft(true)
+                                            submitCurrentDraft(false)
                                         }
                                     } else {
                                         null
@@ -812,6 +816,7 @@ internal fun AgentChatInputBar(
                                         ),
                                         contentDescription = when {
                                             stopIcon -> stringResource(R.string.chat_stop)
+                                            isStreaming -> stringResource(R.string.chat_steer_send)
                                             isEditingMessage && preserveFollowingMessages -> stringResource(R.string.chat_save_message)
                                             else -> stringResource(R.string.chat_send)
                                         },

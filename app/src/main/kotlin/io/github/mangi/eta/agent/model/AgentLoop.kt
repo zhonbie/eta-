@@ -731,7 +731,9 @@ internal class AgentLoop(
     }
 
     private fun steeringPrompt(supplement: String): String =
-        "用户补充指令：$supplement\n\n请基于当前任务上下文继续执行，不要从头重复已经完成或已经验证过的操作。"
+        "用户在本轮执行中插话补充：$supplement\n\n" +
+            "这条指令已加入当前轮次：请在下一步吸收它并据此调整后续做法，" +
+            "不要中断或推翻已经完成、已经验证过的部分，也不要从头重复。"
 
     private fun steeringMessage(supplement: String): AgentMessage.User =
         AgentMessage.userText(
