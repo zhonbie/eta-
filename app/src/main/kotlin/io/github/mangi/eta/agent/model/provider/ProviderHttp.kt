@@ -108,7 +108,8 @@ internal object ProviderHttp {
     /** 仅当请求体可重放（或无请求体）时才允许换地址重试，避免流式上传被截断重发。 */
     private fun v1FallbackRequest(request: Request): Request? {
         val body = request.body
-        if (body != null && !body.isRepeatable()) return null
+        // OkHttp 的 RequestBody 没有 isRepeatable：一次性或双工请求体都不可重放。
+        if (body != null && (body.isOneShot() || body.isDuplex())) return null
         val fallback = ProviderUrls.openAiV1FallbackUrl(request.url) ?: return null
         return request.newBuilder().url(fallback).build()
     }
