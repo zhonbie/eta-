@@ -54,11 +54,8 @@ import io.github.mangi.eta.data.model.enabledModel
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
-import io.github.mangi.eta.data.update.AppLatestRelease
-import io.github.mangi.eta.data.update.AppUpdateChecker
 import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
-import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
@@ -72,7 +69,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -159,41 +155,6 @@ private fun SettingsPageContent(
     val accessibilityGranted = systemStatus.accessibilityGranted
     val accessibilityProtectionEnabled = systemStatus.accessibilityProtectionEnabled
     var accessibilityProtectionPending by remember { mutableStateOf(false) }
-
-    // 关于组：版本信息与更新检查。结果对话框在列表外渲染，状态需要页面级 owner。
-    val appVersionName = BuildConfig.VERSION_NAME
-    val appVersionSummary = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-    val openUrl: (String) -> Unit = { url ->
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    }
-    var checkingUpdate by remember { mutableStateOf(false) }
-    var availableUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
-    var retainedUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
-    if (availableUpdate != null) retainedUpdate = availableUpdate
-    val checkForUpdate: () -> Unit = {
-        if (!checkingUpdate) {
-            checkingUpdate = true
-            coroutineScope.launch {
-                val release = runCatching {
-                    withContext(Dispatchers.IO) { AppUpdateChecker.fetchLatest() }
-                }.getOrNull()
-                checkingUpdate = false
-                when {
-                    release == null -> Toast.makeText(
-                        context.applicationContext,
-                        context.getString(R.string.ui_update_check_failed),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    AppUpdateChecker.isNewer(release.version, appVersionName) -> availableUpdate = release
-                    else -> Toast.makeText(
-                        context.applicationContext,
-                        context.getString(R.string.ui_update_already_latest),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-        }
-    }
 
     // Provider / Model 选中状态展示
     val initialProviders = remember { ProviderRepository.cachedProviders() }
@@ -463,30 +424,6 @@ private fun SettingsPageContent(
     ScaffoldPage(
         title = stringResource(R.string.ui_set_up_7debf9),
         onBack = onBack,
-        overlay = {
-            val activeUpdate = availableUpdate ?: retainedUpdate
-            GlassDialog(
-                show = availableUpdate != null,
-                backdrop = currentGlassOverlayBackdrop(),
-                title = stringResource(R.string.ui_update_available_title),
-                summary = activeUpdate?.let { update ->
-                    stringResource(R.string.ui_update_available_message, update.version, appVersionName)
-                },
-                onDismissRequest = { availableUpdate = null },
-                onDismissFinished = { if (availableUpdate == null) retainedUpdate = null },
-            ) {
-                DialogActions(
-                    confirmText = stringResource(R.string.ui_update_go_download),
-                    confirmEnabled = activeUpdate != null,
-                    onCancel = { availableUpdate = null },
-                    onConfirm = {
-                        val target = activeUpdate
-                        availableUpdate = null
-                        if (target != null) openUrl(target.url)
-                    },
-                )
-            }
-        },
     ) {
         if (!hidden(SimpleModeModule.CODING_AGENTS)) {
         item(key = "coding_agents_title") { SmallTitle("编程代理") }
@@ -673,6 +610,13 @@ private fun SettingsPageContent(
                     holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Spaces),
                 )
                 }
+                ArrowPreference(
+                    startAction = { SettingsIcon(CouiIcons.Filled.Users) },
+                    title = "蜂巢",
+                    summary = "拉几个 Agent 进一个群一起做事",
+                    onClick = { onNavigate(AppRoute.Hive) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.Hive),
+                )
                 ArrowPreference(
                     startAction = { SettingsIcon(MiuixIcons.Symbol.Computer, Color(0xFF16A15A)) },
                     title = stringResource(R.string.ssh_settings_entry),
@@ -900,37 +844,12 @@ private fun SettingsPageContent(
         }
         item(key = "section_about") {
             SettingsGroupCard {
-                BasicComponent(
+                ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Info) },
-                    title = stringResource(R.string.ui_about_app_name),
-                    summary = stringResource(R.string.ui_about_app_summary),
-                )
-                BasicComponent(
-                    startAction = { SettingsIcon(MiuixIcons.Symbol.Document, Color(0xFF16A15A)) },
-                    title = stringResource(R.string.ui_about_version_title),
-                    summary = appVersionSummary,
-                )
-                ArrowPreference(
-                    startAction = { SettingsIcon(CouiIcons.Filled.AppUpdate) },
-                    title = stringResource(R.string.ui_about_update_title),
-                    summary = if (checkingUpdate) {
-                        stringResource(R.string.ui_about_update_checking)
-                    } else {
-                        null
-                    },
-                    enabled = !checkingUpdate,
-                    onClick = checkForUpdate,
-                )
-                ArrowPreference(
-                    startAction = { SettingsIcon(CouiIcons.Filled.Pen) },
-                    title = stringResource(R.string.ui_about_feedback_title),
-                    onClick = { openUrl("https://github.com/Mangi-11/Eta/issues") },
-                )
-                ArrowPreference(
-                    startAction = { SettingsIcon(CouiIcons.Filled.Favorite) },
-                    title = stringResource(R.string.ui_about_github_star_title),
-                    summary = stringResource(R.string.ui_about_github_star_hint),
-                    onClick = { openUrl("https://github.com/Mangi-11/Eta") },
+                    title = "白泽",
+                    summary = "版本 ${BuildConfig.VERSION_NAME} · 关于白泽",
+                    onClick = { onNavigate(AppRoute.About) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.About),
                 )
             }
         }
@@ -1061,9 +980,12 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
 
     AppRoute.SshHosts,
     is AppRoute.SshTerminal,
-    AppRoute.Hive,
     is AppRoute.Devices,
     -> AppRoute.SshHosts
+
+    AppRoute.Hive -> AppRoute.Hive
+
+    AppRoute.About -> AppRoute.About
 
     AppRoute.CustomExecutionPrompt -> AppRoute.CustomExecutionPrompt
     is AppRoute.CustomExecutionPromptEditor -> null

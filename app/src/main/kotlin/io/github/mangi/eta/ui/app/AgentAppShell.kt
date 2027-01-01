@@ -83,6 +83,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Computer
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.GlobalVpn
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.NewMessage
 import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Sidebar
@@ -176,18 +177,13 @@ internal fun AgentAppShell(
         val scrollBehavior = if (currentRoute is AppRoute.Home) null else MiuixScrollBehavior()
         // 有全局背景图时页面底色透明，让根层背景透出；页面 backdrop 也不再垫实色，
         // 顶栏渐进模糊采样到的是透明底 + 内容，背景图在其下直接透出。
-        val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-        val pageBackdrop = rememberGlassBackdrop(
-            if (hasBackgroundImage) Color.Transparent else MiuixTheme.colorScheme.surface,
-        )
+        // 根层始终有背景（背景图或默认深紫蓝渐变），页面底色透明让它透出，
+        // backdrop 也不垫实色，顶栏模糊采样到的是渐变/背景图 + 内容。
+        val pageBackdrop = rememberGlassBackdrop(Color.Transparent)
         val horizontalCutoutSides = LocalHorizontalCutoutSides.current
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = if (hasBackgroundImage) {
-                Color.Transparent
-            } else {
-                MiuixTheme.colorScheme.surface
-            },
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + horizontalCutoutSides,
             ),
@@ -210,6 +206,7 @@ internal fun AgentAppShell(
                         isDockedSidebarExpanded = isDockedMode && isDockedPaneExpanded,
                         showProactiveDot = showProactiveDot,
                         onNewConversation = onHomeNewConversationInContext ?: onNewConversation,
+                        onOpenHive = onOpenHive,
                         onOpenTerminal = onOpenTerminal,
                         onOpenBrowser = onOpenBrowser,
                         homeTitle = homeTitle,
@@ -308,6 +305,7 @@ private fun AgentTopBar(
     isDockedSidebarExpanded: Boolean,
     showProactiveDot: Boolean = false,
     onNewConversation: () -> Unit,
+    onOpenHive: () -> Unit = {},
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     homeTitle: String?,
@@ -330,6 +328,7 @@ private fun AgentTopBar(
             isDockedSidebarExpanded = isDockedSidebarExpanded,
             showProactiveDot = showProactiveDot,
             onNewConversation = onNewConversation,
+            onOpenHive = onOpenHive,
             onOpenTerminal = onOpenTerminal,
             onOpenBrowser = onOpenBrowser,
             onEditCurrentProject = onEditCurrentProject,
@@ -369,6 +368,7 @@ private fun HomeTopBar(
     isDockedSidebarExpanded: Boolean,
     showProactiveDot: Boolean = false,
     onNewConversation: () -> Unit,
+    onOpenHive: () -> Unit = {},
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onEditCurrentProject: (() -> Unit)? = null,
@@ -377,14 +377,8 @@ private fun HomeTopBar(
     compactNavigation: Boolean = false,
     centerContent: @Composable (Backdrop?) -> Unit,
 ) {
-    // 有背景图时顶栏带只留薄色，背景图透出；无图保持原实色带。
-    val surfaceColor = MiuixTheme.colorScheme.surface.let { base ->
-        if (LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()) {
-            base
-        } else {
-            base.copy(alpha = 0.35f)
-        }
-    }
+    // 顶栏带只留薄色，根层背景（背景图或默认渐变）透出。
+    val surfaceColor = MiuixTheme.colorScheme.surface.copy(alpha = 0.35f)
     val horizontalCutoutSides = LocalHorizontalCutoutSides.current
     val sidebarIconTint by animateColorAsState(
         targetValue = if (isDockedSidebarExpanded) {
@@ -471,6 +465,7 @@ private fun HomeTopBar(
                 backdrop = buttonBackdrop,
                 isCurrentRoute = isCurrentRoute,
                 onNewConversation = onNewConversation,
+                onOpenHive = onOpenHive,
                 onOpenTerminal = onOpenTerminal,
                 onOpenBrowser = onOpenBrowser,
                 onEditCurrentProject = onEditCurrentProject,
@@ -484,6 +479,7 @@ private fun TopBarOverflowMenu(
     backdrop: Backdrop?,
     isCurrentRoute: Boolean,
     onNewConversation: () -> Unit,
+    onOpenHive: () -> Unit = {},
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onEditCurrentProject: (() -> Unit)? = null,
@@ -546,6 +542,14 @@ private fun TopBarOverflowMenu(
                     onClick = {
                         showMenu = false
                         onNewConversation()
+                    },
+                )
+                GlassPopupItem(
+                    text = "蜂巢",
+                    icon = rememberSymbolVector(MiuixIcons.Symbol.MyDevice),
+                    onClick = {
+                        showMenu = false
+                        onOpenHive()
                     },
                 )
                 if (onEditCurrentProject != null) {
@@ -635,6 +639,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Permissions -> stringResource(R.string.route_permissions)
     is AppRoute.SystemEnhance -> stringResource(R.string.route_system_enhancements)
     is AppRoute.Settings -> stringResource(R.string.route_settings)
+    is AppRoute.About -> "关于"
     is AppRoute.SpeechSettings -> stringResource(R.string.speech_settings_title)
     is AppRoute.SpeechRecognition -> stringResource(R.string.speech_recognition_title)
     is AppRoute.SpeechSynthesis -> stringResource(R.string.speech_synthesis_title)

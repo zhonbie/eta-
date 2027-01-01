@@ -97,6 +97,7 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.ui.screens.settings.AboutScreen
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -901,6 +902,9 @@ fun AgentAppRoot(
         secondaryEntry<AppRoute.Hive>(swipeDismiss, showTopBarBackButton) {
             HiveScreen(onBack = onPop, onManageHosts = { onPush(AppRoute.SshHosts) })
         }
+        secondaryEntry<AppRoute.About>(swipeDismiss, showTopBarBackButton) {
+            AboutScreen(onBack = onPop)
+        }
         secondaryEntry<AppRoute.Devices>(swipeDismiss, showTopBarBackButton) { route ->
             DevicesScreen(onBack = onPop, section = route.section)
         }
@@ -1416,14 +1420,9 @@ fun AgentAppRoot(
             } else {
                 NavDisplayEffects(
                     cornerClipRadius = systemCornerRadius,
-                    // 有全局背景图时转场底色透明，避免滑入页边缘露出实色带盖住背景。
-                    backdropColor = if (
-                        LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-                    ) {
-                        MiuixTheme.colorScheme.surface
-                    } else {
-                        androidx.compose.ui.graphics.Color.Transparent
-                    },
+                    // 转场底色透明，避免滑入页边缘露出实色带盖住根层背景
+                    // （背景图或默认深紫蓝渐变）。
+                    backdropColor = androidx.compose.ui.graphics.Color.Transparent,
                 )
             }
             val settingsEntrySwipeDismiss = if (isSettingsDualPane && settingsDetailStack.size > 1) {
@@ -1611,14 +1610,7 @@ fun AgentAppRoot(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(
-                                            if (
-                                                LocalAppearanceSettings.current
-                                                    .chatBackgroundImagePath.isNullOrBlank()
-                                            ) {
-                                                MiuixTheme.colorScheme.surface
-                                            } else {
-                                                androidx.compose.ui.graphics.Color.Transparent
-                                            },
+                                            androidx.compose.ui.graphics.Color.Transparent,
                                         ),
                                 ) {
                                     Box(
@@ -2234,6 +2226,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Permissions,
     AppRoute.SystemEnhance,
     AppRoute.AppearanceSettings,
+    AppRoute.About,
     AppRoute.SpeechSettings,
     AppRoute.SpeechRecognition,
     AppRoute.SpeechSynthesis,

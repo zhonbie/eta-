@@ -166,7 +166,6 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 import java.util.Calendar
-import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.CharacterAvatar
 import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.EtaMascotLogo
@@ -566,12 +565,9 @@ private fun AgentChatScaffold(
     composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
     modifier: Modifier = Modifier,
 ) {
-    // 背景图已由根层全局铺设（AgentAppTheme），此处不再重复绘制；
-    // 有背景图时聊天 backdrop 不垫实色，输入栏玻璃采样之下背景图直接透出。
-    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-    val chatBackdrop = rememberGlassBackdrop(
-        if (hasBackgroundImage) Color.Transparent else MiuixTheme.colorScheme.surface,
-    )
+    // 背景已由根层全局铺设（AgentAppTheme：背景图或默认深紫蓝渐变），
+    // 此处不再重复绘制；聊天 backdrop 不垫实色，输入栏玻璃采样之下背景透出。
+    val chatBackdrop = rememberGlassBackdrop(Color.Transparent)
     val bottomBarInsets = rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
         fixedBottomPadding = 10.dp,
@@ -1147,16 +1143,12 @@ internal fun AgentConversationMessages(
 
     // 滚动层保持整屏，输入器作为后绘制浮层；输入器高度进入列表的
     // afterContentPadding，确保跟到底部时最后一行停在输入器上方。
-    // 有背景图时消息列表 backdrop 不垫实色，否则默认 surface（浅色即白色）
-    // 会整屏盖住根层背景图，表现为一进对话背景变白。
-    val messagesHasBackgroundImage =
-        !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
+    // 消息列表 backdrop 不垫实色，否则默认 surface（浅色即白色）会整屏
+    // 盖住根层背景（背景图或默认渐变），表现为一进对话背景变白。
     val messagesBackdrop = if (assistantOverlay) {
         null
     } else {
-        rememberGlassBackdrop(
-            if (messagesHasBackgroundImage) Color.Transparent else MiuixTheme.colorScheme.surface,
-        )
+        rememberGlassBackdrop(Color.Transparent)
     }
     CompositionLocalProvider(LocalOnChatItemExpand provides onExpandItem) {
         BoxWithConstraints(
@@ -1624,7 +1616,6 @@ internal fun AgentChatBottomBar(
     placeholderOverride: String? = null,
 ) {
     val surface = MiuixTheme.colorScheme.surface
-    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
     // 横向安全区统一由内层 horizontalCutoutPadding 按当前窗格归属侧消费，底部 Insets 仅取底边以避免三键横屏重复留白。
     val bottomBarInsets = bottomBarInsetsOverride ?: rememberFloatingBottomBarInsets(
         baseInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
@@ -1672,9 +1663,9 @@ internal fun AgentChatBottomBar(
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,
                             // 有背景图时底部渐变只留薄层承接输入胶囊，不再整带实色盖图。
-                            0.26f to surface.copy(alpha = if (hasBackgroundImage) 0.10f else 0.86f),
-                            0.55f to surface.copy(alpha = if (hasBackgroundImage) 0.16f else 0.98f),
-                            1.0f to if (hasBackgroundImage) surface.copy(alpha = 0.24f) else surface,
+                            0.26f to surface.copy(alpha = 0.10f),
+                            0.55f to surface.copy(alpha = 0.16f),
+                            1.0f to surface.copy(alpha = 0.24f),
                         ),
                     ),
             )

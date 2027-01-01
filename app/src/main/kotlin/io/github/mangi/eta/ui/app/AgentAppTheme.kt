@@ -28,6 +28,8 @@ import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_DENSITY_SCALE
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.components.ChatBackgroundLayer
+import io.github.mangi.eta.ui.components.DefaultGradientBackground
+import io.github.mangi.eta.ui.components.defaultBackgroundFallbackColor
 import io.github.mangi.eta.ui.components.DemandSceneBackdrop
 import io.github.mangi.eta.ui.components.LocalSteppedAnimationClock
 import io.github.mangi.eta.ui.components.TopLayerHost
@@ -140,9 +142,18 @@ fun AgentAppTheme(
                     // 背景层不含前景，采样不会自引用。无图时只录制主题底色，
                     // 玻璃件采样到的即纯色底，效果退化为半透明色调 + 高光描边。
                     val hasBackgroundImage = !appearance.chatBackgroundImagePath.isNullOrBlank()
+                    // 无背景图时默认深紫蓝渐变作全局背景，让玻璃卡片采样得到
+                    // 渐变、轮廓可见；纯黑模式是用户显式选择，不叠渐变。
+                    val useDefaultGradient = !hasBackgroundImage &&
+                        !(appearance.pureBlackEnabled && isDark)
                     // 有背景图时 backdrop 填充/fallback 全透明：垫实色会在发送消息等
-                    // 重组、场景采样未挂载时整屏盖住背景图（变白）；无图保持主题实色。
-                    val backdropColor = if (hasBackgroundImage) Color.Transparent else surfaceColor
+                    // 重组、场景采样未挂载时整屏盖住背景图（变白）；默认渐变时
+                    // fallback 用渐变代表色；纯黑时保持主题实色。
+                    val backdropColor = when {
+                        hasBackgroundImage -> Color.Transparent
+                        useDefaultGradient -> defaultBackgroundFallbackColor(isDark)
+                        else -> surfaceColor
+                    }
                     val backgroundBackdrop = rememberGlassBackdrop(backdropColor)
                     val delegateBackdrop = if (captureSceneBackdrop) rememberGlassBackdrop(backdropColor) else null
                     val sceneBackdrop = remember(delegateBackdrop, backdropColor) {
@@ -168,7 +179,8 @@ fun AgentAppTheme(
                     }
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
-                        containerColor = if (hasBackgroundImage) Color.Transparent else surfaceColor,
+                        // 根层背景层始终绘制（图/渐变/纯黑底），Scaffold 透明不盖它。
+                        containerColor = Color.Transparent,
                         contentWindowInsets = WindowInsets(0),
                         popupHost = {
                             Box(
@@ -195,22 +207,29 @@ fun AgentAppTheme(
                                             if (captureActive) delegateBackdrop else null,
                                         ),
                                 ) {
-                                    // 背景层位于场景录制层内，弹窗玻璃采样到的也是带背景图的画面；
+                                    // 背景层位于场景录制层内，弹窗玻璃采样到的也是带背景的画面；
                                     // 同时被 backgroundBackdrop 单独录制，供前景玻璃件采样。
-                                    // 有背景图时不垫实色（暗化 scrim 在 ChatBackgroundLayer 内保留），
-                                    // 否则实色层会盖住背景图；无图时垫主题底色。
+                                    // 有背景图只铺图（不叠渐变覆盖）；无图铺默认深紫蓝
+                                    // 渐变；纯黑模式只垫主题底色。
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .background(backdropColor)
                                             .captureGlassBackdrop(backgroundBackdrop),
                                     ) {
-                                        ChatBackgroundLayer(
-                                            path = appearance.chatBackgroundImagePath,
-                                            isDark = isDark,
-                                            modifier = Modifier.fillMaxSize(),
-                                            scrimAlpha = appearance.backgroundScrimAlpha,
-                                        )
+                                        if (hasBackgroundImage) {
+                                            ChatBackgroundLayer(
+                                                path = appearance.chatBackgroundImagePath,
+                                                isDark = isDark,
+                                                modifier = Modifier.fillMaxSize(),
+                                                scrimAlpha = appearance.backgroundScrimAlpha,
+                                            )
+                                        } else if (useDefaultGradient) {
+                                            DefaultGradientBackground(
+                                                isDark = isDark,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
                                     }
                                     content()
                                 }

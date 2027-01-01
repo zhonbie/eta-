@@ -23,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
 import io.github.mangi.eta.ui.layout.WidePageContent
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
@@ -33,7 +32,6 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -54,12 +52,9 @@ fun ScaffoldPage(
     compactTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
-    val surfaceColor = MiuixTheme.colorScheme.surface
-    // 有全局背景图时本页透明，根层背景透出；页面 backdrop 不垫实色，
-    // 顶栏渐进模糊之下背景图直接透出（卡片玻璃采样背景专用 backdrop）。
-    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-    // 有背景图时 fallback 也必须透明，否则采样未挂载时实色会盖住背景图。
-    val fallbackColor = if (hasBackgroundImage) Color.Transparent else surfaceColor
+    // 本页透明，根层背景（背景图或默认深紫蓝渐变）透出；页面 backdrop
+    // 不垫实色，fallback 也透明，否则采样未挂载时实色会盖住背景。
+    val fallbackColor = Color.Transparent
     val pageBackdrop = rememberGlassBackdrop(fallbackColor)
     val demandPageBackdrop = remember(pageBackdrop, fallbackColor) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = fallbackColor) }
@@ -98,7 +93,7 @@ fun ScaffoldPage(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = if (hasBackgroundImage) Color.Transparent else surfaceColor,
+        containerColor = Color.Transparent,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,
@@ -163,12 +158,9 @@ fun PageScaffold(
         sidePadding: Dp,
     ) -> Unit,
 ) {
-    val surfaceColor = MiuixTheme.colorScheme.surface
-    // 有全局背景图时本页透明，根层背景透出；页面 backdrop 不垫实色，
-    // 顶栏渐进模糊之下背景图直接透出（卡片玻璃采样背景专用 backdrop）。
-    val hasBackgroundImage = !LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()
-    // 有背景图时 fallback 也必须透明，否则采样未挂载时实色会盖住背景图。
-    val fallbackColor = if (hasBackgroundImage) Color.Transparent else surfaceColor
+    // 本页透明，根层背景（背景图或默认深紫蓝渐变）透出；页面 backdrop
+    // 不垫实色，fallback 也透明，否则采样未挂载时实色会盖住背景。
+    val fallbackColor = Color.Transparent
     val pageBackdrop = rememberGlassBackdrop(fallbackColor)
     val demandPageBackdrop = remember(pageBackdrop, fallbackColor) {
         pageBackdrop?.let { DemandSceneBackdrop(it, fallbackColor = fallbackColor) }
@@ -200,7 +192,7 @@ fun PageScaffold(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = if (hasBackgroundImage) Color.Transparent else surfaceColor,
+        containerColor = Color.Transparent,
         topBar = {
             AdaptiveTopAppBar(
                 title = title,

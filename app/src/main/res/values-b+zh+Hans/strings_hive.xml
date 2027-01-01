@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="hive_title">蜂巢跨网</string>
+    <string name="hive_title">蜂巢</string>
     <string name="hive_hint">手机直连各台 SSH 主机并行调度，不经过官方中继。敏感命令默认进审批队列，批准才执行。</string>
     <string name="hive_agents_title">Agent 列表</string>
     <string name="hive_local_seat">本机</string>

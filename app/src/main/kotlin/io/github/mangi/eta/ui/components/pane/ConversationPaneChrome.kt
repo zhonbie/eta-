@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import io.github.mangi.eta.R
-import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.rememberFloatingBottomBarInsets
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
@@ -151,12 +150,9 @@ internal object ConversationPanelMetrics {
 @Composable
 internal fun conversationPaneContainerColor(): Color {
     val base = MiuixTheme.colorScheme.surfaceVariant
-    // 有全局背景图时侧栏半透明，背景透出且与聊天区玻璃语言一致；无图保持实色。
-    return if (LocalAppearanceSettings.current.chatBackgroundImagePath.isNullOrBlank()) {
-        base
-    } else {
-        base.copy(alpha = 0.55f)
-    }
+    // 侧栏半透明，根层背景（背景图或默认深紫蓝渐变）透出，
+    // 与聊天区玻璃语言一致。
+    return base.copy(alpha = 0.55f)
 }
 
 /**
