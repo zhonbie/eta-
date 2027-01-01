@@ -91,7 +91,8 @@ internal object HiveManager {
                     task.copy(subtasks = subtasks, status = hiveTaskStatus(subtasks))
                 },
             )
-            state = recovered
+            // 默认成员播种（本机 Codex+DSH）；已播种删光不复活，见 hiveSeedDefaultMembers。
+            state = hiveSeedDefaultMembers(recovered, System.currentTimeMillis())
             publishLocked()
             persistLocked()
         }

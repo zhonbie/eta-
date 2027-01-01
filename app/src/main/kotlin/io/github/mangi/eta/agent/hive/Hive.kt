@@ -137,6 +137,11 @@ internal data class HivePersistedState(
     val tasks: List<HiveTask> = emptyList(),
     val approvals: List<HiveApproval> = emptyList(),
     val members: List<HiveMember> = emptyList(),
+    /**
+     * 默认成员是否已播种。播种后置 true 并持久化：用户把默认成员删光后
+     * 重启不再复活。旧存档无此字段时按 false 解码，首次启动补播种/补标记。
+     */
+    val seededDefaultMembers: Boolean = false,
 )
 
 /** 分发时选中的一个席位（界面组装，含当时的权限快照）。 */
@@ -304,3 +309,42 @@ internal fun hiveMemberCount(
     seatId: String,
     kind: HiveAgentKind,
 ): Int = members.count { it.seatId == seatId && it.kind == kind }
+
+/**
+ * 播种默认成员：本机 Codex + DSH 各一个（权限默认每次询问）。
+ * - 已播种（[HivePersistedState.seededDefaultMembers]）原样返回，删光不复活；
+ * - 已有成员（老用户升级）不强加默认成员，只补播种标记；
+ * - 无成员且未播种时补齐两名默认成员并置标记。
+ */
+internal fun hiveSeedDefaultMembers(
+    state: HivePersistedState,
+    nowMillis: Long,
+): HivePersistedState {
+    if (state.seededDefaultMembers) return state
+    if (state.members.isNotEmpty()) return state.copy(seededDefaultMembers = true)
+    val seeded = listOf(HiveAgentKind.CODEX, HiveAgentKind.DSH).map { kind ->
+        HiveMember(
+            id = "hive-seed-" + kind.name.lowercase(),
+            seatId = HIVE_LOCAL_SEAT_ID,
+            kind = kind,
+            nickname = hiveAgentKindLabel(kind),
+            permission = HiveSeatPermission.ASK_EACH,
+            createdAt = nowMillis,
+        )
+    }
+    return state.copy(members = seeded, seededDefaultMembers = true)
+}
+
+/** 拉群默认选择：可入群成员全勾，队长优先第一个 Codex，否则第一个成员。 */
+internal data class HiveGroupDefaultSelection(
+    val checkedMemberIds: Set<String>,
+    val leaderId: String?,
+)
+
+internal fun hiveDefaultGroupSelection(
+    eligibleMembers: List<HiveMember>,
+): HiveGroupDefaultSelection = HiveGroupDefaultSelection(
+    checkedMemberIds = eligibleMembers.map { it.id }.toSet(),
+    leaderId = eligibleMembers.firstOrNull { it.kind == HiveAgentKind.CODEX }?.id
+        ?: eligibleMembers.firstOrNull()?.id,
+)

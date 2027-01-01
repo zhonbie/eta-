@@ -96,6 +96,57 @@ class HiveLogicTest {
     }
 
     @Test
+    fun seedDefaultMembersOnceAndNeverRevivesAfterDeleteAll() {
+        val seeded = hiveSeedDefaultMembers(HivePersistedState(), nowMillis = 42L)
+        assertTrue(seeded.seededDefaultMembers)
+        assertEquals(
+            listOf(HiveAgentKind.CODEX, HiveAgentKind.DSH),
+            seeded.members.map { it.kind },
+        )
+        assertTrue(seeded.members.all { it.seatId == HIVE_LOCAL_SEAT_ID })
+        assertTrue(
+            seeded.members.all { it.permission == HiveSeatPermission.ASK_EACH },
+        )
+        // 删光后重启：标记已播种，不复活。
+        val deletedAll = seeded.copy(members = emptyList())
+        assertTrue(hiveSeedDefaultMembers(deletedAll, 43L).members.isEmpty())
+        // 老用户已有成员：不强加默认成员，只补标记。
+        val existing = HivePersistedState(
+            members = listOf(
+                HiveMember(
+                    id = "m1", seatId = "host", kind = HiveAgentKind.DSH, nickname = "DSH",
+                ),
+            ),
+        )
+        val upgraded = hiveSeedDefaultMembers(existing, 44L)
+        assertTrue(upgraded.seededDefaultMembers)
+        assertEquals(listOf("m1"), upgraded.members.map { it.id })
+    }
+
+    @Test
+    fun defaultGroupSelectionChecksAllAndPicksCodexLeader() {
+        fun member(id: String, kind: HiveAgentKind) =
+            HiveMember(id = id, seatId = HIVE_LOCAL_SEAT_ID, kind = kind, nickname = id)
+        val selection = hiveDefaultGroupSelection(
+            listOf(
+                member("d1", HiveAgentKind.DSH),
+                member("c1", HiveAgentKind.CODEX),
+                member("c2", HiveAgentKind.CODEX),
+            ),
+        )
+        assertEquals(setOf("d1", "c1", "c2"), selection.checkedMemberIds)
+        assertEquals("c1", selection.leaderId)
+        // 无 Codex 时队长为第一个成员；空名单队长为空。
+        assertEquals(
+            "d1",
+            hiveDefaultGroupSelection(listOf(member("d1", HiveAgentKind.DSH))).leaderId,
+        )
+        val empty = hiveDefaultGroupSelection(emptyList())
+        assertTrue(empty.checkedMemberIds.isEmpty())
+        assertNull(empty.leaderId)
+    }
+
+    @Test
     fun taskStatusRollsUpFromSubtasks() {
         fun subtask(status: HiveSubtaskStatus) = HiveSubtask(
             id = status.name, seatId = "a", seatName = "a", command = "ls", status = status,

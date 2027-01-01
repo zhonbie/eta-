@@ -123,6 +123,21 @@ internal class AgentLoop(
         transcript.add(message)
     }
 
+    /**
+     * 追加消息，但排在尾部待处理的瞬态观察（工具截图）之前：
+     * 观察消息只投影到请求、不进 transcript，后台结果等正文消息应先于它，
+     * 避免模型把观察当作最新用户回合。无尾部观察时与 [appendMessage] 一致。
+     */
+    private fun appendMessageBeforePendingObservation(message: AgentMessage) {
+        val last = messages.lastOrNull()
+        if (last is AgentMessage.User && last.isTransientObservation) {
+            messages.add(messages.lastIndex, message)
+        } else {
+            messages.add(message)
+        }
+        transcript.add(message)
+    }
+
     /** 上下文压缩后清理已从消息列表折叠出去的孤儿工具截图与会话缓存条目，仍在窗口内的前缀全部保留。 */
     private fun pruneOrphanedSessionState() {
         val activeToolKeys = hashSetOf<String>()

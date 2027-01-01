@@ -4,7 +4,11 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,7 +68,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -93,6 +101,7 @@ import io.github.mangi.eta.agent.hive.HiveSubtaskStatus
 import io.github.mangi.eta.agent.hive.HiveTask
 import io.github.mangi.eta.agent.hive.HiveTaskStatus
 import io.github.mangi.eta.agent.hive.hiveAgentKindLabel
+import io.github.mangi.eta.agent.hive.hiveDefaultGroupSelection
 import io.github.mangi.eta.agent.hive.hiveMemberCount
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostStore
@@ -100,15 +109,16 @@ import io.github.mangi.eta.data.model.Settings
 import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.ChoiceChip
+import io.github.mangi.eta.ui.components.DefaultGradientBackground
 import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
-import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
 import io.github.mangi.eta.ui.screens.ssh.SshHostConnectionState
 import io.github.mangi.eta.ui.screens.ssh.sshStatusText
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -198,6 +208,7 @@ internal fun HiveScreen(
         .intersect(eligibleMembers.map { it.id }.toSet())
     val checkedMembers = eligibleMembers.filter { it.id in effectiveChecked }
     val effectiveLeaderId = leaderId?.takeIf { it in effectiveChecked }
+        ?: checkedMembers.firstOrNull { it.kind == HiveAgentKind.CODEX }?.id
         ?: checkedMembers.firstOrNull()?.id
 
     val pendingApprovals = approvals.filter { it.status == HiveApprovalStatus.PENDING }
@@ -206,6 +217,31 @@ internal fun HiveScreen(
         Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
+    val haptics = LocalHapticFeedback.current
+    val isDarkTheme = MiuixTheme.colorScheme.background.luminance() < 0.5f
+    val runningSeatIds = tasks.flatMap { it.subtasks }
+        .filter { it.status == HiveSubtaskStatus.RUNNING }
+        .map { it.seatId }
+        .toSet()
+
+    // 拉群入口每次重置默认：可入群成员全勾、队长优先 Codex、分组展开。
+    fun openGroup() {
+        val selection = hiveDefaultGroupSelection(eligibleMembers)
+        checkedMemberIds = selection.checkedMemberIds
+        leaderId = selection.leaderId
+        collapsedSeats = emptySet()
+        confirmRemoveMemberId = null
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        sheet = HiveSheet.GROUP
+    }
+
+    // 实底：蜂巢页铺 DefaultGradientBackground，不透出对话背景图；
+    // sheet backdrop 传 null，不采样下层玻璃。
+    Box(modifier = Modifier.fillMaxSize()) {
+    DefaultGradientBackground(
+        isDark = isDarkTheme,
+        modifier = Modifier.fillMaxSize(),
+    )
     ScaffoldPage(
         title = stringResource(R.string.hive_title),
         onBack = onBack,
@@ -233,7 +269,7 @@ internal fun HiveScreen(
                     .clickable(
                         interactionSource = plusInteraction,
                         indication = null,
-                        onClick = { sheet = HiveSheet.GROUP },
+                        onClick = { openGroup() },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -248,12 +284,14 @@ internal fun HiveScreen(
                 connectionStates = connectionStates,
                 selectedSeatId = nodeSeatId,
                 selectedMemberId = nodeMemberId,
+                runningSeatIds = runningSeatIds,
+                modifier = Modifier.animateItem(),
                 onNodeClick = { seatId, memberId ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     nodeSeatId = seatId
                     nodeMemberId = memberId
                     nodeInput = ""
                 },
-                onManageHosts = onManageHosts,
             )
         }
 
@@ -261,6 +299,7 @@ internal fun HiveScreen(
             item(key = "hive_empty") {
                 Column(
                     modifier = Modifier
+                        .animateItem()
                         .fillMaxWidth()
                         .padding(horizontal = 32.dp, vertical = 36.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -282,7 +321,7 @@ internal fun HiveScreen(
                     HivePrimaryButton(
                         text = stringResource(R.string.hive_group_title),
                         enabled = true,
-                        onClick = { sheet = HiveSheet.GROUP },
+                        onClick = { openGroup() },
                     )
                 }
             }
@@ -290,6 +329,7 @@ internal fun HiveScreen(
             item(key = "hive_group_entry") {
                 Box(
                     modifier = Modifier
+                        .animateItem()
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
@@ -297,7 +337,7 @@ internal fun HiveScreen(
                     HivePrimaryButton(
                         text = stringResource(R.string.hive_group_title),
                         enabled = true,
-                        onClick = { sheet = HiveSheet.GROUP },
+                        onClick = { openGroup() },
                     )
                 }
             }
@@ -305,24 +345,29 @@ internal fun HiveScreen(
 
         if (pendingApprovals.isNotEmpty()) {
             item(key = "hive_approvals_title") {
-                SmallTitle(
-                    stringResource(R.string.hive_approvals_title, pendingApprovals.size),
-                )
+                Box(modifier = Modifier.animateItem()) {
+                    SmallTitle(
+                        stringResource(R.string.hive_approvals_title, pendingApprovals.size),
+                    )
+                }
             }
             pendingApprovals.forEach { approval ->
                 item(key = "hive_approval_" + approval.id) {
-                    ApprovalCard(approval)
+                    ApprovalCard(approval, modifier = Modifier.animateItem())
                 }
             }
         }
 
         if (tasks.isNotEmpty()) {
             item(key = "hive_board_title") {
-                SmallTitle(stringResource(R.string.hive_board_title))
+                Box(modifier = Modifier.animateItem()) {
+                    SmallTitle(stringResource(R.string.hive_board_title))
+                }
             }
             tasks.asReversed().forEach { task ->
                 item(key = "hive_task_" + task.id) {
                     TaskCard(
+                        modifier = Modifier.animateItem(),
                         task = task,
                         expanded = expandedTaskId == task.id,
                         onToggle = {
@@ -338,6 +383,7 @@ internal fun HiveScreen(
                 item(key = "hive_clear") {
                     GlassCard(
                         modifier = Modifier
+                            .animateItem()
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
@@ -355,7 +401,7 @@ internal fun HiveScreen(
     val nodeSeat = nodeSeatId
     GlassBottomSheet(
         show = nodeSeat != null,
-        backdrop = currentGlassOverlayBackdrop(),
+        backdrop = null,
         progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
         title = nodeSeat?.let { seatName(it) } ?: "",
         onDismissRequest = { nodeSeatId = null },
@@ -398,7 +444,17 @@ internal fun HiveScreen(
                 if (seatMembers.isEmpty()) {
                     listOf(HiveAgentKind.CODEX, HiveAgentKind.DSH).forEach { kind ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    addSeatId = nodeSeat
+                                    addKind = kind
+                                    addReturnToGroup = false
+                                    nodeSeatId = null
+                                    sheet = HiveSheet.ADD_MEMBER
+                                }
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -575,7 +631,7 @@ internal fun HiveScreen(
     // ---- 拉一个群 sheet ----
     GlassBottomSheet(
         show = sheet == HiveSheet.GROUP,
-        backdrop = currentGlassOverlayBackdrop(),
+        backdrop = null,
         progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
         title = stringResource(R.string.hive_group_title),
         onDismissRequest = { sheet = HiveSheet.NONE },
@@ -631,7 +687,10 @@ internal fun HiveScreen(
                     selected = mode == HiveMode.ROOM,
                     split = true,
                     modifier = Modifier.weight(1f),
-                    onClick = { mode = HiveMode.ROOM },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mode = HiveMode.ROOM
+                    },
                 )
                 HiveModeCard(
                     title = stringResource(R.string.hive_mode_independent_card),
@@ -639,7 +698,10 @@ internal fun HiveScreen(
                     selected = mode == HiveMode.INDEPENDENT,
                     split = false,
                     modifier = Modifier.weight(1f),
-                    onClick = { mode = HiveMode.INDEPENDENT },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mode = HiveMode.INDEPENDENT
+                    },
                 )
             }
             Text(
@@ -660,10 +722,19 @@ internal fun HiveScreen(
                 if (seatMembers.isEmpty()) return@forEach
                 val interop = configOf(seatId).interop
                 val collapsed = seatId in collapsedSeats
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (collapsed) 0f else 180f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "hive_collapse_arrow",
+                )
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
+                            haptics.performHapticFeedback(
+                                HapticFeedbackType.TextHandleMove,
+                            )
                             collapsedSeats = if (collapsed) {
                                 collapsedSeats - seatId
                             } else {
@@ -688,9 +759,12 @@ internal fun HiveScreen(
                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
                     )
                     Text(
-                        text = if (collapsed) "⌄" else "⌃",
+                        text = "⌄",
                         fontSize = 14.sp,
                         color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                        modifier = Modifier.graphicsLayer {
+                            rotationZ = arrowRotation
+                        },
                     )
                 }
                 AnimatedVisibility(
@@ -704,24 +778,30 @@ internal fun HiveScreen(
                 ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 seatMembers.forEach { member ->
+                    val checked = member.id in effectiveChecked
+                    fun toggleMember() {
+                        if (!interop) return
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        checkedMemberIds = if (checked) {
+                            effectiveChecked - member.id
+                        } else {
+                            effectiveChecked + member.id
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .alpha(if (interop) 1f else 0.45f),
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = interop) { toggleMember() }
+                            .alpha(if (interop) 1f else 0.45f)
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val checked = member.id in effectiveChecked
                         HiveCheckHex(
                             checked = checked,
                             enabled = interop,
-                            onClick = {
-                                checkedMemberIds = if (checked) {
-                                    effectiveChecked - member.id
-                                } else {
-                                    effectiveChecked + member.id
-                                }
-                            },
+                            onClick = { toggleMember() },
                         )
                         HiveMemberBadge(kind = member.kind, size = 34)
                         Column(modifier = Modifier.weight(1f)) {
@@ -818,7 +898,12 @@ internal fun HiveScreen(
                         text = (if (member.kind == HiveAgentKind.CODEX) ">_ " else "D ") +
                             member.nickname,
                         selected = member.id == effectiveLeaderId,
-                        onClick = { leaderId = member.id },
+                        onClick = {
+                            haptics.performHapticFeedback(
+                                HapticFeedbackType.TextHandleMove,
+                            )
+                            leaderId = member.id
+                        },
                     )
                 }
             }
@@ -913,7 +998,7 @@ internal fun HiveScreen(
     // ---- 添加成员 sheet ----
     GlassBottomSheet(
         show = sheet == HiveSheet.ADD_MEMBER,
-        backdrop = currentGlassOverlayBackdrop(),
+        backdrop = null,
         progressiveBlur = LocalAppearanceSettings.current.progressiveBlurEnabled,
         title = stringResource(R.string.hive_add_member_title),
         onDismissRequest = {
@@ -1136,6 +1221,7 @@ internal fun HiveScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
     }
 }
 
@@ -1530,25 +1616,27 @@ private fun HiveHero(
     connectionStates: Map<String, SshHostConnectionState>,
     selectedSeatId: String?,
     selectedMemberId: String?,
+    runningSeatIds: Set<String> = emptySet(),
+    modifier: Modifier = Modifier,
     onNodeClick: (String, String?) -> Unit,
-    onManageHosts: () -> Unit,
 ) {
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val labelColor = if (isDark) Color(0xFFDCE2FF) else Color(0xFF6A7194)
-    Box(modifier = Modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            val radius = size.width / 7.2f
+            // 背景格：屏宽/10.5，alpha 降低，只留淡淡蜂窝纹理。
+            val radius = size.width / 10.5f
             val hexWidth = sqrt(3f) * radius
             val vertStep = radius * 1.5f
             val fill = if (isDark) {
-                Color.White.copy(alpha = 0.04f)
+                Color.White.copy(alpha = 0.025f)
             } else {
-                Color.White.copy(alpha = 0.16f)
+                Color.White.copy(alpha = 0.08f)
             }
             val stroke = if (isDark) {
-                Color.White.copy(alpha = 0.10f)
+                Color.White.copy(alpha = 0.06f)
             } else {
-                Color.White.copy(alpha = 0.45f)
+                Color.White.copy(alpha = 0.25f)
             }
             var row = 0
             var centerY = radius * 0.2f
@@ -1606,6 +1694,7 @@ private fun HiveHero(
                 },
                 selectedSeatId = selectedSeatId,
                 selectedMemberId = selectedMemberId,
+                runningSeatIds = runningSeatIds,
                 isDark = isDark,
                 onNodeClick = onNodeClick,
             )
@@ -1616,8 +1705,9 @@ private fun HiveHero(
                 color = labelColor,
             )
 
-            // 云机组：每台 SSH 主机一组；有成员显示成员节点，无成员显示云机节点。
-            hosts.take(3).forEach { host ->
+            // 云机组：每台 SSH 主机真实映射一组（不截断）；有成员显示成员节点，
+            // 无成员显示云机节点，计数与状态均来自真实主机列表。
+            hosts.forEachIndexed { hostIndex, host ->
                 val state = connectionStates[host.id] ?: SshHostConnectionState()
                 val hostMembers = members.filter { it.seatId == host.id }
                 Spacer(modifier = Modifier.height(22.dp))
@@ -1643,6 +1733,8 @@ private fun HiveHero(
                     },
                     selectedSeatId = selectedSeatId,
                     selectedMemberId = selectedMemberId,
+                    runningSeatIds = runningSeatIds,
+                    baseIndex = 4 + hostIndex * 4,
                     isDark = isDark,
                     onNodeClick = onNodeClick,
                 )
@@ -1654,15 +1746,6 @@ private fun HiveHero(
                     color = labelColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (hosts.size > 3) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "另有 ${hosts.size - 3} 台云机，在云机卡里管理",
-                    fontSize = 13.sp,
-                    color = labelColor,
-                    modifier = Modifier.clickable(onClick = onManageHosts),
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -1683,6 +1766,8 @@ private fun HiveNodeCluster(
     nodes: List<HiveNodeSpec>,
     selectedSeatId: String?,
     selectedMemberId: String?,
+    runningSeatIds: Set<String> = emptySet(),
+    baseIndex: Int = 0,
     isDark: Boolean,
     onNodeClick: (String, String?) -> Unit,
 ) {
@@ -1690,12 +1775,12 @@ private fun HiveNodeCluster(
         nodes.chunked(2).forEachIndexed { rowIndex, rowNodes ->
             Row(
                 modifier = Modifier.padding(
-                    start = if (rowIndex % 2 == 1) 42.dp else 0.dp,
-                    top = if (rowIndex == 0) 0.dp else 6.dp,
+                    start = if (rowIndex % 2 == 1) 34.dp else 0.dp,
+                    top = if (rowIndex == 0) 0.dp else 4.dp,
                 ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                rowNodes.forEach { node ->
+                rowNodes.forEachIndexed { columnIndex, node ->
                     val selected = selectedSeatId == node.seatId &&
                         selectedMemberId == node.memberId
                     val dimmed = selectedSeatId != null && !selected
@@ -1705,6 +1790,8 @@ private fun HiveNodeCluster(
                         isDark = isDark,
                         selected = selected,
                         dimmed = dimmed,
+                        running = node.seatId in runningSeatIds,
+                        entranceIndex = baseIndex + rowIndex * 2 + columnIndex,
                         onClick = { onNodeClick(node.seatId, node.memberId) },
                     )
                 }
@@ -1714,8 +1801,9 @@ private fun HiveNodeCluster(
 }
 
 /**
- * 单个蜂巢节点：白六边形 + 阴影。动画照视频：按下缩小回弹，
- * 选中放大到 1.22 并加深阴影/描边，其余缩小到 0.8 变淡。
+ * 单个蜂巢节点（64×74，图标 32）：白六边形 + 阴影。入场错峰弹入；
+ * 按下缩小回弹，选中放大到 1.15 并加深阴影/描边，其余缩小变淡；
+ * 所在席位有任务运行时显示呼吸环。
  */
 @Composable
 private fun HiveNode(
@@ -1724,14 +1812,55 @@ private fun HiveNode(
     isDark: Boolean,
     selected: Boolean,
     dimmed: Boolean,
+    running: Boolean = false,
+    entranceIndex: Int = 0,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // 入场错峰：按序号延迟后弹簧弹入。
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(entranceIndex * 70L)
+        entered = true
+    }
+    val entranceScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.5f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "hive_node_entrance_scale",
+    )
+    val entranceAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 260),
+        label = "hive_node_entrance_alpha",
+    )
+    // 运行呼吸环：透明度与内缩半径周期脉动。
+    val breathing = rememberInfiniteTransition(label = "hive_node_breathing")
+    val breathAlpha by breathing.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hive_node_breath_alpha",
+    )
+    val breathInset by breathing.animateFloat(
+        initialValue = 6f,
+        targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hive_node_breath_inset",
+    )
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.90f
-            selected -> 1.22f
+            selected -> 1.15f
             dimmed -> 0.80f
             else -> 1f
         },
@@ -1758,9 +1887,9 @@ private fun HiveNode(
     )
     Box(
         modifier = Modifier
-            .size(width = 80.dp, height = 92.dp)
-            .scale(scale)
-            .alpha(alpha)
+            .size(width = 64.dp, height = 74.dp)
+            .scale(scale * entranceScale)
+            .alpha(alpha * entranceAlpha)
             .shadow(elevation = elevation.dp, shape = HexagonShape)
             .clip(HexagonShape)
             .background(
@@ -1773,6 +1902,28 @@ private fun HiveNode(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        if (running) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val path = Path().apply {
+                    for (corner in 0..5) {
+                        val angle = Math.toRadians(60.0 * corner - 90.0)
+                        val x = size.width / 2f +
+                            (size.width / 2f - breathInset) *
+                            kotlin.math.cos(angle).toFloat()
+                        val y = size.height / 2f +
+                            (size.height / 2f - breathInset) *
+                            kotlin.math.sin(angle).toFloat()
+                        if (corner == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
+                }
+                drawPath(
+                    path = path,
+                    color = HiveAccent.copy(alpha = breathAlpha),
+                    style = Stroke(width = 3.5f),
+                )
+            }
+        }
         if (ringAlpha > 0.01f) {
             Canvas(modifier = Modifier.matchParentSize()) {
                 val path = Path().apply {
@@ -1797,14 +1948,14 @@ private fun HiveNode(
             icon != null -> Image(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(32.dp),
                 colorFilter = ColorFilter.tint(
                     if (isDark) Color(0xFFDCE2FF) else Color(0xFF3B4A8F),
                 ),
             )
             kind != null -> Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(
                         if (kind == HiveAgentKind.CODEX) {
@@ -1817,7 +1968,7 @@ private fun HiveNode(
             ) {
                 Text(
                     text = if (kind == HiveAgentKind.CODEX) ">_" else "D",
-                    fontSize = 17.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
@@ -1827,9 +1978,9 @@ private fun HiveNode(
 }
 
 @Composable
-private fun ApprovalCard(approval: HiveApproval) {
+private fun ApprovalCard(approval: HiveApproval, modifier: Modifier = Modifier) {
     GlassCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -1871,11 +2022,21 @@ private fun ApprovalCard(approval: HiveApproval) {
 }
 
 @Composable
-private fun TaskCard(task: HiveTask, expanded: Boolean, onToggle: () -> Unit) {
+private fun TaskCard(
+    task: HiveTask,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
     GlassCard(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggle()
+            },
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             BasicComponent(

@@ -17,13 +17,15 @@ import io.github.mangi.eta.data.model.ProviderSetting
 import io.github.mangi.eta.data.provider.ProviderInferenceProbe
 import io.github.mangi.eta.data.provider.effectiveProtocol
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
-import io.github.mangi.eta.ui.components.GlassSpinnerPreference
+import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.basic.Text
 
 @Composable
@@ -42,12 +44,21 @@ internal fun ProviderInferenceProbeSection(provider: ProviderSetting) {
     val busy = job != null
 
     ProviderSection(title = stringResource(R.string.provider_inference_probe_title)) {
-        GlassSpinnerPreference(
+        // 上游已移除 GlassSpinnerPreference，改用现行 GlassDropdownPreference。
+        GlassDropdownPreference(
             title = stringResource(R.string.page_model_98fd0c),
-            items = models.map { DropdownItem(text = it.displayName, summary = it.modelId) },
-            selectedIndex = models.indexOf(model),
-            onSelectedIndexChange = { chosenModelId = models[it].id },
+            backdrop = currentGlassOverlayBackdrop(),
             enabled = !busy,
+            entry = DropdownEntry(
+                models.map { item ->
+                    DropdownItem(
+                        text = item.displayName,
+                        summary = item.modelId,
+                        selected = item.id == model.id,
+                        onClick = { chosenModelId = item.id },
+                    )
+                },
+            ),
         )
         BasicComponent(
             title = stringResource(

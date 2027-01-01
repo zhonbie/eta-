@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 
@@ -19,14 +20,15 @@ import io.github.mangi.eta.R
 internal fun EtaMascotLogo(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
+    logoWidth: Dp? = null,
 ) {
-    val logoWidth = if (compact) 116.dp else 156.dp
-    val logoHeight = if (compact) 45.dp else 61.dp
+    val width = logoWidth ?: if (compact) 116.dp else 156.dp
+    val logoHeight = if (logoWidth != null) width * 0.39f else if (compact) 45.dp else 61.dp
 
     Image(
         painter = painterResource(R.drawable.nanan_logo),
         contentDescription = "难安",
-        modifier = modifier.size(width = logoWidth, height = logoHeight),
+        modifier = modifier.size(width = width, height = logoHeight),
         contentScale = ContentScale.Crop,
     )
 }
