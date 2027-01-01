@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 @Entity(
     tableName = "conversations",
-    indices = [Index("project_id")],
+    indices = [Index("project_id"), Index("host_id")],
 )
 internal data class ConversationEntity(
     @PrimaryKey val id: String,
@@ -30,6 +30,8 @@ internal data class ConversationEntity(
     @ColumnInfo(name = "is_pinned", defaultValue = "0") val isPinned: Boolean = false,
     /** 所属项目 ID；null 表示独立历史对话。 */
     @ColumnInfo(name = "project_id") val projectId: String? = null,
+    /** 归属主机 ID（SshHost.id）；null 表示本机对话。 */
+    @ColumnInfo(name = "host_id") val hostId: String? = null,
 )
 
 internal data class ConversationMetadata(
@@ -45,6 +47,7 @@ internal data class ConversationMetadata(
     @ColumnInfo(name = "model_id") val modelId: String? = null,
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
     @ColumnInfo(name = "project_id") val projectId: String? = null,
+    @ColumnInfo(name = "host_id") val hostId: String? = null,
 )
 
 /** 会话侧栏只读取定长预览，不读取上下文、角色卡与修订正文。 */
@@ -62,6 +65,7 @@ internal data class ConversationIndexRow(
     @ColumnInfo(name = "has_roleplay") val hasRoleplay: Boolean,
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
     @ColumnInfo(name = "project_id") val projectId: String? = null,
+    @ColumnInfo(name = "host_id") val hostId: String? = null,
 )
 
 internal data class ConversationIdentity(
@@ -71,6 +75,7 @@ internal data class ConversationIdentity(
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
     @ColumnInfo(name = "project_id") val projectId: String? = null,
+    @ColumnInfo(name = "host_id") val hostId: String? = null,
 )
 
 internal data class ConversationMessageContent(val id: String, val content: String)

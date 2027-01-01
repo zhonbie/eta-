@@ -33,7 +33,7 @@ import androidx.room.migration.Migration
         MindSuppressionTombstoneEntity::class,
         MindProactiveDispatchEntity::class,
     ],
-    version = 40,
+    version = 41,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -94,6 +94,7 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_37_38,
                         MIGRATION_38_39,
                         MIGRATION_39_40,
+                        MIGRATION_40_41,
                     )
                     .addCallback(object : Callback() {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -328,6 +329,14 @@ internal abstract class EtaDatabase : RoomDatabase() {
 
         internal val MIGRATION_39_40 = Migration(39, 40) { database ->
             database.execSQL("ALTER TABLE model_providers ADD COLUMN model_catalog_url TEXT NOT NULL DEFAULT ''")
+        }
+
+        internal val MIGRATION_40_41 = Migration(40, 41) { database ->
+            // 对话归属主机：null = 本机，非 null = SshHost.id；旧对话全部归本机。
+            database.execSQL("ALTER TABLE conversations ADD COLUMN host_id TEXT")
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_conversations_host_id ON conversations (host_id)"
+            )
         }
 
         internal val MIGRATION_38_39 = Migration(38, 39) { database ->

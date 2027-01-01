@@ -9,6 +9,7 @@ import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.roleplay.RoleplayBinding
 import io.github.mangi.eta.agent.roleplay.RoleplayMessageState
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.ssh.SshHostStore
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.data.db.ChunkedTextDao
@@ -69,6 +70,8 @@ internal object AgentConversationStore {
         val updatedAt: Map<String, Long>,
         val pinnedIds: Set<String> = emptySet(),
         val projectIds: Map<String, String> = emptyMap(),
+        /** 对话归属主机（SshHost.id）；不在表内 = 本机对话。 */
+        val hostIds: Map<String, String> = emptyMap(),
         val projects: List<Project> = emptyList(),
         /**
          * 加载后列表下标与库中 sort_index 不一致的会话。流式占位等未入库消息会在排序中留下空洞，
@@ -107,8 +110,9 @@ internal object AgentConversationStore {
         updatedAt: Map<String, Long>,
         pinnedIds: Set<String> = emptySet(),
         projectIds: Map<String, String> = emptyMap(),
+        hostIds: Map<String, String> = emptyMap(),
     ) = AgentConversationPersistence().save(
-        context, Snapshot(selectedConversationId, conversationsById, titles, updatedAt, pinnedIds, projectIds),
+        context, Snapshot(selectedConversationId, conversationsById, titles, updatedAt, pinnedIds, projectIds, hostIds),
     )
 
     internal suspend fun saveChanges(
@@ -132,9 +136,12 @@ internal object AgentConversationStore {
                             if (!state.isConversationLoaded) {
                                 val row = stored[id] ?: continue
                                 if (row.title != state.title || row.updatedAt != state.updatedAt ||
-                                    row.isPinned != state.isPinned || row.projectId != state.projectId
+                                    row.isPinned != state.isPinned || row.projectId != state.projectId ||
+                                    row.hostId != state.hostId
                                 ) {
-                                    dao.updateConversationTitle(id, state.title, state.updatedAt, state.isPinned, state.projectId)
+                                    dao.updateConversationTitle(
+                                        id, state.title, state.updatedAt, state.isPinned, state.projectId, state.hostId,
+                                    )
                                 }
                                 continue
                             }
@@ -153,6 +160,7 @@ internal object AgentConversationStore {
                                     modelId = state.modelId,
                                     isPinned = state.isPinned,
                                     projectId = state.projectId,
+                                    hostId = state.hostId,
                                 )
                                 phase = "write_metadata"
                                 dao.insertConversations(listOf(row))
@@ -247,6 +255,11 @@ internal object AgentConversationStore {
         val dao = database.conversationDao()
         val projects = database.projectDao().projects().map { it.toDomain() }
         val validProjectIds = projects.mapTo(mutableSetOf()) { it.id }
+        // 归属主机已被删除的对话归回本机（仿项目校验）；主机清单读取失败时保留原归属，
+        // 避免一次解密/IO 失败把全部主机对话误清回本机并在下次保存时落盘。
+        val validHostIds: Set<String>? = runCatching {
+            SshHostStore(context).list().mapTo(mutableSetOf()) { it.id }
+        }.getOrNull()
         val conversations = dao.conversationIndex()
         if (conversations.isEmpty()) {
             return Snapshot(
@@ -263,6 +276,7 @@ internal object AgentConversationStore {
         val updatedAt = mutableMapOf<String, Long>()
         val pinnedIds = mutableSetOf<String>()
         val projectIds = mutableMapOf<String, String>()
+        val hostIds = mutableMapOf<String, String>()
         conversations.forEach { conversation ->
             val effort = ReasoningEffort.fromWireValue(conversation.reasoningEffort) ?: ReasoningEffort.DEFAULT
             val character = if (conversation.hasRoleplay) loadCharacterSummary(dao, conversation.id) else null
@@ -283,6 +297,9 @@ internal object AgentConversationStore {
             updatedAt[conversation.id] = conversation.updatedAt
             if (conversation.isPinned) pinnedIds += conversation.id
             conversation.projectId?.takeIf { it in validProjectIds }?.let { projectIds[conversation.id] = it }
+            conversation.hostId
+                ?.takeIf { validHostIds == null || it in validHostIds }
+                ?.let { hostIds[conversation.id] = it }
         }
 
         val selected = when (initialSelection) {
@@ -306,6 +323,7 @@ internal object AgentConversationStore {
             updatedAt = updatedAt,
             pinnedIds = pinnedIds,
             projectIds = projectIds,
+            hostIds = hostIds,
             projects = projects,
             unalignedConversationIds = unaligned,
         )

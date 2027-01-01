@@ -91,6 +91,7 @@ import io.github.mangi.eta.ui.model.QuietDeskFocusOverviewUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
 import io.github.mangi.eta.ui.state.composer.ComposerAutocompleteController
 import io.github.mangi.eta.ui.state.composer.ComposerBuiltinCommandIds
 import io.github.mangi.eta.ui.state.composer.ComposerDirectCommandIntent
@@ -191,12 +192,17 @@ internal class AgentAppState(
     private var conversationUpdatedAt: Map<String, Long> = initialConversations.updatedAt
     private var conversationPinnedIds: Set<String> = initialConversations.pinnedIds
     private var conversationProjectIds: Map<String, String> = initialConversations.projectIds
+    /** 对话归属主机（SshHost.id）；不在表内 = 本机对话。侧栏只显示当前主机的对话。 */
+    private var conversationHostIds: Map<String, String> = initialConversations.hostIds
 
     var projects by mutableStateOf<List<Project>>(initialConversations.projects)
         private set
 
     /** 尚未落盘的新建对话所归属的项目 ID（来自项目行新建按钮或项目内新建对话）。 */
     private var draftProjectId by mutableStateOf<String?>(null)
+
+    /** 尚未落盘的新建对话所归属的主机 ID；新建时捕获当前选中主机，首发时写入对话归属。 */
+    private var draftHostId by mutableStateOf<String?>(SshConnectionManager.selectedHostId.value)
 
     private var latestUnreadProactiveDispatches: List<ProactiveDispatchUi> = emptyList()
     private var latestFocusOverview: QuietDeskFocusOverviewUi = QuietDeskFocusOverviewUi()
@@ -332,6 +338,7 @@ internal class AgentAppState(
 
     init {
         refreshConversationSummaries()
+        observeSelectedHost()
         observeRuntimeSelection()
         observeDefaultReasoningPreferences()
         observeCharacterUpdates()
@@ -343,6 +350,38 @@ internal class AgentAppState(
                 importArchivedExternalRuns()
             } finally {
                 runtimeRecoveryInProgress.set(false)
+            }
+        }
+    }
+
+    /**
+     * 当前主机切换后侧栏只显示该主机的对话；当前对话不属该主机时切到该主机最近一条，
+     * 没有则进入新建草稿。停留在未落盘草稿时不跳走，只把草稿改绑到新主机。
+     * 首次发射同样处理：启动恢复的选中对话与持久化选中主机不一致时在此对齐。
+     */
+    private fun observeSelectedHost() {
+        scope.launch {
+            SshConnectionManager.selectedHostId.collect { hostId ->
+                withContext(Dispatchers.Main.immediate) {
+                    onSelectedHostChanged(hostId)
+                }
+            }
+        }
+    }
+
+    private fun onSelectedHostChanged(hostId: String?) {
+        val selected = selectedConversationId
+        when {
+            selected == null -> {
+                draftHostId = hostId
+                refreshConversationSummaries()
+            }
+            conversationHostIds[selected] == hostId -> refreshConversationSummaries()
+            else -> {
+                val nextId = conversationsById.keys
+                    .filter { conversationHostIds[it] == hostId }
+                    .maxByOrNull { conversationUpdatedAt[it] ?: Long.MIN_VALUE }
+                if (nextId != null) selectConversation(nextId) else createConversation()
             }
         }
     }
@@ -660,8 +699,10 @@ internal class AgentAppState(
             conversationUpdatedAt = snapshot.updatedAt
             conversationPinnedIds = snapshot.pinnedIds
             conversationProjectIds = snapshot.projectIds
+            conversationHostIds = snapshot.hostIds
             projects = snapshot.projects
             draftProjectId = null
+            draftHostId = null
             conversationPersistence = AgentConversationPersistence(snapshot)
             attachmentController.invalidatePendingOwner()
             currentDraftReasoningCustomized = false
@@ -676,7 +717,8 @@ internal class AgentAppState(
                 selectedConversationId = selectedConversationId,
                 searchQuery = "",
             )
-            refreshConversationSummaries()
+            // 导入的选中对话可能不属当前主机，按切主机规则对齐（最近一条或草稿）。
+            onSelectedHostChanged(SshConnectionManager.selectedHostId.value)
         }
     }
 
@@ -1174,6 +1216,7 @@ internal class AgentAppState(
         val archivedEffort = payload.reasoningEffort
             ?: payload.thinkingEnabled?.let(ReasoningEffort::fromLegacy)
             ?: defaultReasoningEffort(null)
+        val isNewConversation = conversationId !in conversationsById
         val existingState = conversationsById[conversationId] ?: emptyChatState(
             archivedEffort.enablesReasoning
         ).copy(reasoningEffort = archivedEffort)
@@ -1187,6 +1230,12 @@ internal class AgentAppState(
 
         if (conversationTitles[conversationId].isNullOrBlank()) {
             conversationTitles = conversationTitles + (conversationId to payload.title)
+        }
+        if (isNewConversation) {
+            // 新导入的外部/proactive 对话归当前选中主机；已有对话保持原归属。
+            SshConnectionManager.selectedHostId.value?.let { hostId ->
+                conversationHostIds = conversationHostIds + (conversationId to hostId)
+            }
         }
         if (runStore.activeRunId(conversationId) != null ||
             !runStore.register(runId, conversationId, observed = false)) return null
@@ -1330,6 +1379,7 @@ internal class AgentAppState(
         val state = conversationsById[conversationId] ?: return
         if (conversationId == selectedConversationId &&
             draftProjectId == null &&
+            draftHostId == null &&
             state.isConversationLoaded &&
             !conversationLoadFailed &&
             rawHomeState.value === state
@@ -1337,6 +1387,17 @@ internal class AgentAppState(
             return
         }
         draftProjectId = null
+        draftHostId = null
+        // 打开对话即切到其归属主机上下文（proactive 等跨主机入口），
+        // 避免选中对话不在侧栏列表内、且终端/工具仍指向另一台主机。不自动建连。
+        val conversationHostId = conversationHostIds[conversationId]
+        if (conversationHostId != SshConnectionManager.selectedHostId.value) {
+            if (conversationHostId == null) {
+                SshConnectionManager.selectLocal()
+            } else {
+                SshConnectionManager.selectHost(conversationHostId, connect = false)
+            }
+        }
         val selectionVersion = ++conversationSelectionVersion
         cancelHistoryPageLoad()
         conversationSelectionJob?.cancel()
@@ -1410,6 +1471,8 @@ internal class AgentAppState(
                     conversationId, restored, conversationTitles[conversationId].orEmpty(),
                     conversationUpdatedAt[conversationId] ?: 0L,
                     conversationId in conversationPinnedIds,
+                    projectId = conversationProjectIds[conversationId],
+                    hostId = conversationHostIds[conversationId],
                 )
                 val latest = conversationsById[conversationId] ?: return@withLock false
                 updateConversation(conversationId, restored.copy(
@@ -1563,6 +1626,8 @@ internal class AgentAppState(
                     conversationPersistence.adoptConversation(
                         conversationId, window, title, updatedAt,
                         conversationId in conversationPinnedIds,
+                        projectId = conversationProjectIds[conversationId],
+                        hostId = conversationHostIds[conversationId],
                     )
                     val latest = conversationsById[conversationId] ?: return@withLock
                     if (historyPageVersion != pageVersion || !latest.canReplaceMessageWindowOf(state)) return@withLock
@@ -1630,6 +1695,7 @@ internal class AgentAppState(
         currentDraftReasoningCustomized = false
         selectedConversationId = null
         draftProjectId = validProjectId
+        draftHostId = SshConnectionManager.selectedHostId.value
         homeState = decorateWithProactiveState(
             conversationId = null,
             state = emptyChatState(defaultReasoningEffort()),
@@ -1806,6 +1872,7 @@ internal class AgentAppState(
                                 title,
                                 now,
                                 projectId = conversationProjectIds[conversationId],
+                                hostId = conversationHostIds[conversationId],
                             )
                         }.also { persistenceJob = it }
                     }.await()
@@ -1814,6 +1881,9 @@ internal class AgentAppState(
                         conversationUpdatedAt = conversationUpdatedAt + (branchId to now)
                         conversationProjectIds[conversationId]?.let { projectId ->
                             conversationProjectIds = conversationProjectIds + (branchId to projectId)
+                        }
+                        conversationHostIds[conversationId]?.let { hostId ->
+                            conversationHostIds = conversationHostIds + (branchId to hostId)
                         }
                         updateConversation(branchId, created, updateTimestamp = false)
                         refreshConversationSummaries()
@@ -1859,6 +1929,11 @@ internal class AgentAppState(
             )),
         )
         conversationTitles = conversationTitles + (id to binding.characterName)
+        // 角色卡对话立即落盘为正式对话，归属取新建时捕获的当前主机。
+        draftHostId?.let { hostId ->
+            conversationHostIds = conversationHostIds + (id to hostId)
+        }
+        draftHostId = null
         updateConversation(id, homeState)
         conversationPaneState = conversationPaneState.copy(selectedConversationId = id, searchQuery = "")
         refreshConversationSummaries()
@@ -1924,6 +1999,7 @@ internal class AgentAppState(
         conversationUpdatedAt = conversationUpdatedAt - idSet
         conversationPinnedIds = conversationPinnedIds - idSet
         conversationProjectIds = conversationProjectIds - idSet
+        conversationHostIds = conversationHostIds - idSet
         if (wasSelected) {
             conversationSelectionVersion += 1
             cancelHistoryPageLoad()
@@ -1931,14 +2007,19 @@ internal class AgentAppState(
             isLoadingConversation = false
             conversationLoadFailed = false
             attachmentController.invalidatePendingOwner()
-            // 当前会话被删后切到最近更新的剩余会话（而非 Map 顺序的第一条）；无剩余则回空状态新对话。
-            val nextId = conversationsById.keys.maxByOrNull { conversationUpdatedAt[it] ?: Long.MIN_VALUE }
+            // 当前会话被删后切到当前主机最近更新的剩余会话（而非 Map 顺序的第一条）；
+            // 该主机无剩余则回空状态新对话，不跳到其他主机的对话。
+            val currentHostId = SshConnectionManager.selectedHostId.value
+            val nextId = conversationsById.keys
+                .filter { conversationHostIds[it] == currentHostId }
+                .maxByOrNull { conversationUpdatedAt[it] ?: Long.MIN_VALUE }
             if (nextId != null) {
                 selectedConversationId = nextId
                 homeState = conversationsById.getValue(nextId)
             } else {
                 currentDraftReasoningCustomized = false
                 draftProjectId = null
+                draftHostId = SshConnectionManager.selectedHostId.value
                 selectedConversationId = null
                 homeState = emptyChatState(defaultReasoningEffort())
             }
@@ -2264,6 +2345,10 @@ internal class AgentAppState(
                 }
             }
             draftProjectId = null
+            draftHostId?.let { hostId ->
+                conversationHostIds = conversationHostIds + (newId to hostId)
+            }
+            draftHostId = null
         }
         composerController.reset()
         dispatchMessageToConversation(
@@ -3367,6 +3452,7 @@ internal class AgentAppState(
     private fun moveCurrentDraftToNewConversation() {
         val draft = homeState
         selectedConversationId = null
+        draftHostId = SshConnectionManager.selectedHostId.value
         currentDraftReasoningCustomized = draft.reasoningEffort != defaultReasoningEffort()
         homeState = decorateWithProactiveState(
             conversationId = null,
@@ -3420,7 +3506,13 @@ internal class AgentAppState(
 
     private fun refreshConversationSummaries() {
         val projectNames = projects.associate { it.id to it.name }
-        val conversationCounts = conversationProjectIds.values.groupingBy { it }.eachCount()
+        // 侧栏只显示当前主机（本机 = null）的对话，项目计数也只算当前主机的对话。
+        val currentHostId = SshConnectionManager.selectedHostId.value
+        val hostConversations = conversationsById.filterKeys { conversationHostIds[it] == currentHostId }
+        val conversationCounts = conversationProjectIds.entries
+            .filter { (conversationId, _) -> conversationHostIds[conversationId] == currentHostId }
+            .groupingBy { it.value }
+            .eachCount()
         val projectSummaries = projects.map { project ->
             ProjectSummaryUi(
                 id = project.id,
@@ -3438,7 +3530,7 @@ internal class AgentAppState(
             onOpenProactiveDispatch = onOpenProactiveDispatchFromPane,
             onDismissProactiveDispatch = onDismissProactiveDispatchFromPane,
             conversations = summaryProjector.project(
-                conversationsById = conversationsById,
+                conversationsById = hostConversations,
                 titles = conversationTitles,
                 updatedAt = conversationUpdatedAt,
                 pinnedIds = conversationPinnedIds,
@@ -3446,6 +3538,7 @@ internal class AgentAppState(
                 persistedSearchMatches = persistedSearchMatches,
                 projectIds = conversationProjectIds,
                 projectNames = projectNames,
+                hostIds = conversationHostIds,
             ),
         )
     }
@@ -3710,6 +3803,9 @@ internal class AgentAppState(
                 )
                 conversationTitles = conversationTitles + (conversationId to entity.title)
                 conversationUpdatedAt = conversationUpdatedAt + (conversationId to entity.createdAt)
+                SshConnectionManager.selectedHostId.value?.let { hostId ->
+                    conversationHostIds = conversationHostIds + (conversationId to hostId)
+                }
                 updateConversation(conversationId, created, updateTimestamp = false)
                 refreshConversationSummaries()
                 persistConversations()
@@ -3912,6 +4008,7 @@ internal class AgentAppState(
         val timestamps = conversationUpdatedAt
         val pinned = conversationPinnedIds
         val projectIds = conversationProjectIds
+        val hostIds = conversationHostIds
         return synchronized(persistenceLock) {
             // 未保存会阻止结果回执和 write-ahead 运行，由导入后的重载或失败后的补写收尾。
             if (persistencePaused) return CompletableDeferred(false)
@@ -3922,7 +4019,7 @@ internal class AgentAppState(
                     previous?.join()
                     persistence.save(
                         appContext,
-                        AgentConversationStore.Snapshot(selected, conversations, titles, timestamps, pinned, projectIds),
+                        AgentConversationStore.Snapshot(selected, conversations, titles, timestamps, pinned, projectIds, hostIds),
                     )
                     onSaved?.invoke()
                     scope.launch(Dispatchers.Main.immediate) { releaseInactiveConversations(conversations) }

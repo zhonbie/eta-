@@ -74,6 +74,7 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_37_38,
                 EtaDatabase.MIGRATION_38_39,
                 EtaDatabase.MIGRATION_39_40,
+                EtaDatabase.MIGRATION_40_41,
             )
             .build()
         try {
@@ -138,6 +139,8 @@ class EtaDatabaseMigrationTest {
             assertEquals(null, conversations.first { it.id == "conv-1" }.modelId)
             assertEquals(false, conversations.first { it.id == "conv-1" }.isPinned)
             assertEquals(null, conversations.first { it.id == "conv-1" }.projectId)
+            // v41 新增 host_id：旧对话全部归本机（null）。
+            assertEquals(null, conversations.first { it.id == "conv-1" }.hostId)
 
             // 验证 v32 项目表与删除项目后仅解绑会话（保留历史对话）。
             runBlocking(Dispatchers.IO) {
@@ -158,6 +161,16 @@ class EtaDatabaseMigrationTest {
                 assertEquals(null, database.projectDao().projectById("proj-1"))
                 assertEquals(null, database.conversationDao().conversationProjectId("conv-1"))
                 assertEquals("conv-1", database.conversationDao().conversation("conv-1")?.id)
+                // updateConversationTitle 带 hostId 时写入归属，不带时清回本机（调用方必须传当前归属）。
+                val conv1 = database.conversationDao().conversation("conv-1")!!
+                database.conversationDao().updateConversationTitle(
+                    "conv-1", conv1.title, conv1.updatedAt, conv1.isPinned, conv1.projectId, hostId = "host-1",
+                )
+                assertEquals("host-1", database.conversationDao().conversation("conv-1")?.hostId)
+                assertEquals(
+                    "host-1",
+                    database.conversationDao().conversationIdentities().first { it.id == "conv-1" }.hostId,
+                )
             }
             assertEquals("default", conversations.first { it.id == "conv-enabled" }.reasoningEffort)
             assertEquals(null, runBlocking(Dispatchers.IO) { database.conversationDao().state() })

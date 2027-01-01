@@ -45,6 +45,7 @@ internal class ConversationSummaryProjector(
         persistedSearchMatches: Set<String>,
         projectIds: Map<String, String> = emptyMap(),
         projectNames: Map<String, String> = emptyMap(),
+        hostIds: Map<String, String> = emptyMap(),
     ): List<ConversationSummaryUi> {
         val summaries = conversationsById.entries
             .sortedWith(
@@ -101,6 +102,7 @@ internal class ConversationSummaryProjector(
                     characterAvatarPath = state.roleplay?.avatarPath ?: state.conversationCharacterAvatarPath,
                     projectId = projectIds[id],
                     projectName = projectIds[id]?.let(projectNames::get),
+                    hostId = hostIds[id],
                     isActiveRun = state.isStreaming,
                     runStatus = when (guiStatus(id)) {
                         GuiControlStatus.Waiting -> appContext.getString(R.string.run_waiting_for_gui)

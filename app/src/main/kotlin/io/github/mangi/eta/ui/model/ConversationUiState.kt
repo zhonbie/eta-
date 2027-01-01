@@ -38,6 +38,8 @@ data class ConversationSummaryUi(
     val characterAvatarPath: String? = null,
     val projectId: String? = null,
     val projectName: String? = null,
+    /** 归属主机 ID；null = 本机。侧栏已按当前主机过滤，此字段供后续标识/操作使用。 */
+    val hostId: String? = null,
 )
 
 @Immutable
