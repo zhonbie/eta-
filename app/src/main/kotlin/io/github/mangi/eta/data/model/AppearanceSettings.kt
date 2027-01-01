@@ -65,6 +65,9 @@ data class AppearanceSettings(
     val wallpaperAccentSeedArgb: Int? = null,
     // 桌面图标样式（activity-alias 切换），旧数据默认人物图。
     val launcherIconStyle: AppearanceLauncherIconStyle = AppearanceLauncherIconStyle.CHARACTER,
+    // 精简历史：对话里思考/工具的工作过程默认只显示一行摘要（进行中也不自动展开），
+    // 点开仍能看完整工具详情。旧数据无此字段时默认关。
+    val compactHistoryEnabled: Boolean = false,
 ) {
     /** 是否有可用的自选强调色种子（非系统强调色，或已提取到背景图主色）。 */
     val hasCustomAccentSeed: Boolean
@@ -113,7 +116,7 @@ val DEFAULT_SIMPLE_MODE_HIDDEN_MODULES: Set<SimpleModeModule> = setOf(
     SimpleModeModule.COMFYUI,
 )
 
-/** 桌面图标样式，与 AndroidManifest 里的三个 activity-alias 一一对应。 */
+/** 桌面图标样式，与 AndroidManifest 里的 activity-alias 一一对应。 */
 @Serializable
 enum class AppearanceLauncherIconStyle(val persistedValue: String) {
     CHARACTER("character"),

@@ -2,14 +2,19 @@ package io.github.mangi.eta.ui.screens.ssh
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -18,22 +23,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.ssh.SshAuthType
+import io.github.mangi.eta.agent.ssh.SshConnectError
+import io.github.mangi.eta.agent.ssh.SshConnectionMode
 import io.github.mangi.eta.agent.ssh.SshCredential
 import io.github.mangi.eta.agent.ssh.SshHost
 import io.github.mangi.eta.agent.ssh.SshHostInputError
 import io.github.mangi.eta.agent.ssh.SshHostStore
 import io.github.mangi.eta.agent.ssh.validateSshHostInput
+import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.SettingsTextField
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
- * SSH 主机列表：增删改远程主机，点主机进入终端连接。
- * 密码/私钥只进本机加密存储；编辑时凭据字段留空表示保留已存凭据，界面不回显已存凭据。
+ * 远程主机页：正在使用的主机卡片、SSH 主机列表（真实连接状态）、添加/编辑主机
+ * （连接方式、启动命令、工作目录、压缩、指纹状态、测试连接）、启动自动连接与
+ * 精简历史开关。密码/私钥只进本机 Keystore 加密存储；编辑时凭据字段留空表示
+ * 保留已存凭据，界面不回显已存凭据。
  */
 @Composable
 internal fun SshHostsScreen(
@@ -41,12 +54,20 @@ internal fun SshHostsScreen(
     onOpenTerminal: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { SshHostStore(context) }
     var hosts by remember { mutableStateOf(loadHosts(store)) }
     var loadFailed by remember { mutableStateOf(false) }
     var editingId by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deletingId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { SshConnectionManager.initialize(context) }
+    val selectedHostId by SshConnectionManager.selectedHostId.collectAsState()
+    val connectionStates by SshConnectionManager.states.collectAsState()
+    val hostsVersion by SshConnectionManager.hostsVersion.collectAsState()
+    val autoConnectLast by SshConnectionManager.autoConnectLast.collectAsState()
+    val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
 
     fun refresh() {
         runCatching { store.list() }
@@ -57,7 +78,76 @@ internal fun SshHostsScreen(
             .onFailure { loadFailed = true }
     }
 
+    LaunchedEffect(hostsVersion) {
+        if (hostsVersion > 0) refresh()
+    }
+
+    val currentHost = hosts.firstOrNull { it.id == selectedHostId }
+
     ScaffoldPage(title = stringResource(R.string.ssh_hosts_title), onBack = onBack) {
+        item(key = "ssh_current_title") {
+            SmallTitle(stringResource(R.string.ssh_current_host_title))
+        }
+        item(key = "ssh_current") {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                if (currentHost == null) {
+                    BasicComponent(
+                        title = stringResource(R.string.ssh_current_local),
+                        summary = stringResource(R.string.ssh_current_local_summary),
+                    )
+                } else {
+                    val state = connectionStates[currentHost.id]
+                        ?: SshHostConnectionState()
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                        BasicComponent(
+                            title = currentHost.name,
+                            summary = sshStatusText(state) + " · SSH " + currentHost.target,
+                            onClick = { onOpenTerminal(currentHost.id) },
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            BasicComponent(
+                                title = stringResource(R.string.ssh_open_terminal),
+                                onClick = { onOpenTerminal(currentHost.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (state.status == SshConnectionStatus.CONNECTED ||
+                                state.status == SshConnectionStatus.CONNECTING
+                            ) {
+                                BasicComponent(
+                                    title = stringResource(R.string.ssh_disconnect),
+                                    onClick = {
+                                        SshConnectionManager.disconnect(currentHost.id)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                BasicComponent(
+                                    title = stringResource(R.string.ssh_connect),
+                                    onClick = {
+                                        SshConnectionManager.ensureConnected(currentHost.id)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            BasicComponent(
+                                title = stringResource(R.string.ssh_switch_to_local),
+                                onClick = { SshConnectionManager.selectLocal() },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
         item(key = "ssh_hint") {
             Text(
                 text = stringResource(R.string.ssh_hosts_hint),
@@ -97,6 +187,8 @@ internal fun SshHostsScreen(
         }
         hosts.forEach { host ->
             item(key = host.id) {
+                val state = connectionStates[host.id] ?: SshHostConnectionState()
+                val isCurrent = host.id == selectedHostId
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -104,15 +196,23 @@ internal fun SshHostsScreen(
                 ) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         BasicComponent(
-                            title = host.name,
-                            summary = host.target + " · " + stringResource(
-                                if (host.authType == SshAuthType.PASSWORD) {
-                                    R.string.ssh_auth_password
-                                } else {
-                                    R.string.ssh_auth_private_key
-                                },
-                            ),
-                            onClick = { onOpenTerminal(host.id) },
+                            title = host.name + if (isCurrent) {
+                                " · " + stringResource(R.string.ssh_selected_current)
+                            } else {
+                                ""
+                            },
+                            summary = sshStatusText(state) + " · " + host.target + " · " +
+                                stringResource(
+                                    if (host.authType == SshAuthType.PASSWORD) {
+                                        R.string.ssh_auth_password
+                                    } else {
+                                        R.string.ssh_auth_private_key
+                                    },
+                                ),
+                            onClick = {
+                                SshConnectionManager.selectHost(host.id, connect = false)
+                                onOpenTerminal(host.id)
+                            },
                         )
                         if (!host.knownHostFingerprint.isNullOrBlank()) {
                             Text(
@@ -132,8 +232,17 @@ internal fun SshHostsScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             BasicComponent(
-                                title = stringResource(R.string.ssh_connect),
-                                onClick = { onOpenTerminal(host.id) },
+                                title = stringResource(
+                                    if (state.status == SshConnectionStatus.CONNECTED) {
+                                        R.string.ssh_open_terminal
+                                    } else {
+                                        R.string.ssh_connect
+                                    },
+                                ),
+                                onClick = {
+                                    SshConnectionManager.selectHost(host.id, connect = false)
+                                    onOpenTerminal(host.id)
+                                },
                                 modifier = Modifier.weight(1f),
                             )
                             BasicComponent(
@@ -161,6 +270,7 @@ internal fun SshHostsScreen(
                                 onClick = {
                                     runCatching { store.delete(host.id) }
                                         .onFailure { loadFailed = true }
+                                        .onSuccess { SshConnectionManager.onHostDeleted(host.id) }
                                     deletingId = null
                                     refresh()
                                 },
@@ -170,11 +280,13 @@ internal fun SshHostsScreen(
                             key(host.id, "edit") {
                                 SshHostForm(
                                     initial = host,
+                                    store = store,
                                     onCancel = { editingId = null },
                                     onSave = { draft ->
                                         saveHost(store, host.id, draft)
                                             .onSuccess {
                                                 editingId = null
+                                                SshConnectionManager.notifyHostsChanged()
                                                 refresh()
                                             }
                                             .onFailure { loadFailed = true }
@@ -199,11 +311,13 @@ internal fun SshHostsScreen(
                     key("new-host") {
                         SshHostForm(
                             initial = null,
+                            store = store,
                             onCancel = { adding = false },
                             onSave = { draft ->
                                 saveHost(store, null, draft)
                                     .onSuccess {
                                         adding = false
+                                        SshConnectionManager.notifyHostsChanged()
                                         refresh()
                                     }
                                     .onFailure { loadFailed = true }
@@ -223,7 +337,47 @@ internal fun SshHostsScreen(
                 }
             }
         }
+        item(key = "ssh_options") {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Column {
+                    SwitchPreference(
+                        title = stringResource(R.string.ssh_auto_connect_last),
+                        summary = stringResource(R.string.ssh_auto_connect_last_summary),
+                        checked = autoConnectLast,
+                        onCheckedChange = { enabled ->
+                            SshConnectionManager.setAutoConnectLast(enabled)
+                        },
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.ssh_compact_history),
+                        summary = stringResource(R.string.ssh_compact_history_summary),
+                        checked = compactHistory,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                AppearanceSettingsRepository.update { current ->
+                                    current.copy(compactHistoryEnabled = enabled)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
+}
+
+/** 连接状态的本地化短文案（真实状态，失败时带分类原因）。 */
+@Composable
+internal fun sshStatusText(state: SshHostConnectionState): String = when (state.status) {
+    SshConnectionStatus.DISCONNECTED -> stringResource(R.string.ssh_status_not_connected)
+    SshConnectionStatus.CONNECTING -> stringResource(R.string.ssh_status_connecting)
+    SshConnectionStatus.CONNECTED -> stringResource(R.string.ssh_status_connected_plain)
+    SshConnectionStatus.FAILED -> stringResource(R.string.ssh_status_failed) +
+        (state.error?.let { "：" + stringResource(it.messageRes()) } ?: "")
 }
 
 private fun loadHosts(store: SshHostStore): List<SshHost> =
@@ -236,7 +390,13 @@ private data class SshHostDraft(
     val username: String,
     val authType: SshAuthType,
     val credential: SshCredential?,
+    val connectionMode: SshConnectionMode,
+    val startupCommand: String,
+    val workingDirectory: String,
+    val compressionEnabled: Boolean,
     val clearFingerprint: Boolean,
+    /** 测试连接时用户已确认的指纹，保存后一并落盘，避免保存后还要再确认一次。 */
+    val testedFingerprint: Pair<String?, String>?,
 )
 
 private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Result<String> =
@@ -249,14 +409,26 @@ private fun saveHost(store: SshHostStore, id: String?, draft: SshHostDraft): Res
             username = draft.username,
             authType = draft.authType,
             credential = draft.credential,
+            connectionMode = draft.connectionMode,
+            startupCommand = draft.startupCommand,
+            workingDirectory = draft.workingDirectory,
+            compressionEnabled = draft.compressionEnabled,
         )
-        if (draft.clearFingerprint) store.clearKnownHostKey(savedId)
+        if (draft.clearFingerprint) {
+            store.clearKnownHostKey(savedId)
+        } else {
+            draft.testedFingerprint?.let { (keyType, fingerprint) ->
+                store.updateKnownHostKey(savedId, keyType, fingerprint)
+            }
+        }
         savedId
     }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SshHostForm(
     initial: SshHost?,
+    store: SshHostStore,
     onCancel: () -> Unit,
     onSave: (SshHostDraft) -> Unit,
 ) {
@@ -265,13 +437,50 @@ private fun SshHostForm(
     var portText by remember { mutableStateOf((initial?.port ?: 22).toString()) }
     var username by remember { mutableStateOf(initial?.username.orEmpty()) }
     var authType by remember { mutableStateOf(initial?.authType ?: SshAuthType.PASSWORD) }
+    var connectionMode by remember {
+        mutableStateOf(initial?.connectionMode ?: SshConnectionMode.TERMINAL_ONLY)
+    }
+    var startupCommand by remember { mutableStateOf(initial?.startupCommand.orEmpty()) }
+    var workingDirectory by remember { mutableStateOf(initial?.workingDirectory.orEmpty()) }
+    var compressionEnabled by remember { mutableStateOf(initial?.compressionEnabled ?: false) }
     // 凭据字段永远从空开始：已存凭据不回显，留空保存即保留。
     var password by remember { mutableStateOf("") }
     var privateKey by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf("") }
     var clearFingerprint by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<SshHostInputError?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var testSucceeded by remember { mutableStateOf(false) }
+    var testError by remember { mutableStateOf<SshConnectError?>(null) }
+    var testedFingerprint by remember { mutableStateOf<Pair<String?, String>?>(null) }
     val hasStoredCredential = initial != null
+
+    fun buildCredential(): SshCredential? = when (authType) {
+        SshAuthType.PASSWORD ->
+            password.takeIf { it.isNotEmpty() }?.let { SshCredential(password = it) }
+        SshAuthType.PRIVATE_KEY ->
+            privateKey.trim().takeIf { it.isNotEmpty() }?.let {
+                SshCredential(
+                    privateKey = it,
+                    passphrase = passphrase.takeIf { value -> value.isNotEmpty() },
+                )
+            }
+    }
+
+    fun validate(): Boolean {
+        val validation = validateSshHostInput(
+            name = name,
+            host = host,
+            portText = portText,
+            username = username,
+            authType = authType,
+            password = password,
+            privateKey = privateKey,
+            hasStoredCredential = hasStoredCredential,
+        )
+        error = validation
+        return validation == null
+    }
 
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -288,14 +497,14 @@ private fun SshHostForm(
             onChange = { host = it },
         )
         SettingsTextField(
-            label = stringResource(R.string.ssh_field_port),
-            value = portText,
-            onChange = { portText = it.filter(Char::isDigit).take(5) },
-        )
-        SettingsTextField(
             label = stringResource(R.string.ssh_field_username),
             value = username,
             onChange = { username = it },
+        )
+        SettingsTextField(
+            label = stringResource(R.string.ssh_field_port),
+            value = portText,
+            onChange = { portText = it.filter(Char::isDigit).take(5) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChoiceChip(
@@ -342,7 +551,83 @@ private fun SshHostForm(
                 )
             }
         }
-        if (initial != null && !initial.knownHostFingerprint.isNullOrBlank()) {
+        Text(
+            text = stringResource(R.string.ssh_credential_encryption_note),
+            fontSize = 12.sp,
+        )
+        Text(
+            text = stringResource(R.string.ssh_connection_mode),
+            fontSize = 13.sp,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ChoiceChip(
+                text = stringResource(R.string.ssh_mode_terminal_only),
+                selected = connectionMode == SshConnectionMode.TERMINAL_ONLY,
+                onClick = { connectionMode = SshConnectionMode.TERMINAL_ONLY },
+            )
+            ChoiceChip(
+                text = stringResource(R.string.ssh_mode_startup_command),
+                selected = connectionMode == SshConnectionMode.STARTUP_COMMAND,
+                onClick = { connectionMode = SshConnectionMode.STARTUP_COMMAND },
+            )
+            ChoiceChip(
+                text = stringResource(R.string.ssh_mode_existing_session),
+                selected = connectionMode == SshConnectionMode.EXISTING_SESSION,
+                onClick = { connectionMode = SshConnectionMode.EXISTING_SESSION },
+            )
+        }
+        Text(
+            text = stringResource(
+                when (connectionMode) {
+                    SshConnectionMode.TERMINAL_ONLY -> R.string.ssh_mode_terminal_only_summary
+                    SshConnectionMode.STARTUP_COMMAND -> R.string.ssh_mode_startup_summary
+                    SshConnectionMode.EXISTING_SESSION -> R.string.ssh_mode_existing_summary
+                },
+            ),
+            fontSize = 12.sp,
+        )
+        if (connectionMode != SshConnectionMode.TERMINAL_ONLY) {
+            SettingsTextField(
+                label = stringResource(
+                    if (connectionMode == SshConnectionMode.EXISTING_SESSION) {
+                        R.string.ssh_field_session_name
+                    } else {
+                        R.string.ssh_field_startup_command
+                    },
+                ),
+                value = startupCommand,
+                singleLine = connectionMode == SshConnectionMode.EXISTING_SESSION,
+                inputTransformation = null,
+                onChange = { startupCommand = it },
+            )
+        }
+        SettingsTextField(
+            label = stringResource(R.string.ssh_field_working_directory),
+            value = workingDirectory,
+            inputTransformation = null,
+            onChange = { workingDirectory = it },
+        )
+        SwitchPreference(
+            title = stringResource(R.string.ssh_compression),
+            summary = stringResource(R.string.ssh_compression_summary),
+            checked = compressionEnabled,
+            onCheckedChange = { compressionEnabled = it },
+        )
+        // 主机指纹状态：已信任的显示出来，未确认的说明首次连接核对。
+        val knownFingerprint = initial?.knownHostFingerprint?.takeIf { it.isNotBlank() }
+        Text(
+            text = stringResource(R.string.ssh_fingerprint_status_title) + "：" +
+                if (knownFingerprint != null) {
+                    (initial?.knownHostKeyType.orEmpty() + " " + knownFingerprint).trim()
+                } else {
+                    stringResource(R.string.ssh_fingerprint_not_confirmed)
+                },
+            fontSize = 12.sp,
+        )
+        if (initial != null && knownFingerprint != null) {
             BasicComponent(
                 title = stringResource(R.string.ssh_clear_fingerprint),
                 summary = stringResource(
@@ -361,6 +646,21 @@ private fun SshHostForm(
                 fontSize = 13.sp,
             )
         }
+        if (testSucceeded) {
+            Text(
+                text = stringResource(R.string.ssh_test_success),
+                fontSize = 13.sp,
+            )
+        }
+        testError?.let { failure ->
+            Text(
+                text = stringResource(
+                    R.string.ssh_test_failed,
+                    stringResource(failure.messageRes()),
+                ),
+                fontSize = 13.sp,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -371,45 +671,89 @@ private fun SshHostForm(
                 modifier = Modifier.weight(1f),
             )
             BasicComponent(
+                title = stringResource(
+                    if (testing) R.string.ssh_test_testing else R.string.ssh_test_connection,
+                ),
+                onClick = {
+                    if (testing || !validate()) return@BasicComponent
+                    testing = true
+                    testSucceeded = false
+                    testError = null
+                    // 编辑时凭据留空：用已存凭据测试（不回显、不出本机）。
+                    val stored = initial?.let {
+                        runCatching { store.get(it.id)?.second }.getOrNull()
+                    }
+                    val entered = buildCredential()
+                    val credential = when {
+                        entered != null -> entered
+                        stored != null -> stored
+                        else -> SshCredential()
+                    }
+                    val targetUnchanged = initial != null &&
+                        initial.host == host.trim() &&
+                        initial.port == portText.trim().toIntOrNull()
+                    val draftHost = SshHost(
+                        id = initial?.id ?: "test-connection",
+                        name = name.trim(),
+                        host = host.trim(),
+                        port = portText.trim().toInt(),
+                        username = username.trim(),
+                        authType = authType,
+                        connectionMode = connectionMode,
+                        startupCommand = startupCommand,
+                        workingDirectory = workingDirectory,
+                        compressionEnabled = compressionEnabled,
+                        knownHostKeyType = if (targetUnchanged) {
+                            initial?.knownHostKeyType
+                        } else {
+                            null
+                        },
+                        knownHostFingerprint = if (targetUnchanged) {
+                            initial?.knownHostFingerprint
+                        } else {
+                            null
+                        },
+                    )
+                    SshConnectionManager.testConnection(
+                        host = draftHost,
+                        credential = credential,
+                        onFingerprintAccepted = { keyType, fingerprint ->
+                            testedFingerprint = keyType to fingerprint
+                        },
+                    ) { failure: SshConnectError? ->
+                        testing = false
+                        testSucceeded = failure == null
+                        testError = failure
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            BasicComponent(
                 title = stringResource(R.string.ssh_save),
                 onClick = {
-                    val validation = validateSshHostInput(
-                        name = name,
-                        host = host,
-                        portText = portText,
-                        username = username,
-                        authType = authType,
-                        password = password,
-                        privateKey = privateKey,
-                        hasStoredCredential = hasStoredCredential,
+                    if (!validate()) return@BasicComponent
+                    onSave(
+                        SshHostDraft(
+                            name = name,
+                            host = host,
+                            port = portText.trim().toInt(),
+                            username = username,
+                            authType = authType,
+                            credential = buildCredential(),
+                            connectionMode = connectionMode,
+                            startupCommand = if (
+                                connectionMode == SshConnectionMode.TERMINAL_ONLY
+                            ) {
+                                initial?.startupCommand.orEmpty()
+                            } else {
+                                startupCommand
+                            },
+                            workingDirectory = workingDirectory,
+                            compressionEnabled = compressionEnabled,
+                            clearFingerprint = clearFingerprint,
+                            testedFingerprint = testedFingerprint,
+                        ),
                     )
-                    if (validation != null) {
-                        error = validation
-                    } else {
-                        error = null
-                        val credential = when (authType) {
-                            SshAuthType.PASSWORD ->
-                                password.takeIf { it.isNotEmpty() }?.let { SshCredential(password = it) }
-                            SshAuthType.PRIVATE_KEY ->
-                                privateKey.trim().takeIf { it.isNotEmpty() }?.let {
-                                    SshCredential(
-                                        privateKey = it,
-                                        passphrase = passphrase.takeIf { value -> value.isNotEmpty() },
-                                    )
-                                }
-                        }
-                        onSave(
-                            SshHostDraft(
-                                name = name,
-                                host = host,
-                                port = portText.trim().toInt(),
-                                username = username,
-                                authType = authType,
-                                credential = credential,
-                                clearFingerprint = clearFingerprint,
-                            ),
-                        )
-                    }
                 },
                 modifier = Modifier.weight(1f),
             )
