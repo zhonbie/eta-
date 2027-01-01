@@ -87,6 +87,7 @@ import io.github.mangi.eta.ui.components.chat.ChatActionIcons
 import io.github.mangi.eta.ui.components.chat.GeneratedImageMessageCard
 import io.github.mangi.eta.ui.components.chat.ToolImageMessageCard
 import io.github.mangi.eta.ui.components.chat.MessageSourcesPill
+import io.github.mangi.eta.ui.components.chat.PresentedFileCard
 import io.github.mangi.eta.ui.components.chat.rememberModelRetryStatusText
 import io.github.mangi.eta.ui.components.chat.toTimelineEntries
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
@@ -820,6 +821,13 @@ private fun AssistantReplyScrollBody(
                             payload = entry.payload,
                             assistantOverlay = true,
                             onAttachImage = null,
+                        )
+                    }
+                    is AgentTimelineEntry.ToolFile -> {
+                        PresentedFileCard(
+                            messageId = entry.message.id,
+                            payload = entry.payload,
+                            assistantOverlay = true,
                         )
                     }
                     is AgentTimelineEntry.Message -> {
