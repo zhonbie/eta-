@@ -83,6 +83,8 @@ import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
 import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
 import io.github.mangi.eta.ui.screens.ssh.SshHostsScreen
+import io.github.mangi.eta.ui.screens.ssh.SshConnectionManager
+import io.github.mangi.eta.ui.screens.ssh.SshHostKeyPromptDialog
 import io.github.mangi.eta.ui.screens.ssh.SshTerminalScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskDetailScreen
 import io.github.mangi.eta.ui.screens.scheduled.ScheduledTaskEditorScreen
@@ -237,6 +239,10 @@ fun AgentAppRoot(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    // SSH：恢复当前主机选择；开了「连接上次使用的主机」时启动自动连接。
+    LaunchedEffect(Unit) {
+        SshConnectionManager.initializeAndAutoConnect(context)
+    }
     val uiScope = rememberCoroutineScope()
     val backStack = rememberNavBackStack<AppRoute>(AppRoute.Home)
     val settingsDetailStack = rememberNavBackStack<AppRoute>()
@@ -678,6 +684,8 @@ fun AgentAppRoot(
             },
             onNewConversation = { if (showCodex) newCodexChat() else createConversation() },
             onOpenTerminal = { openTerminal(currentProject) },
+            onOpenSshTerminal = { hostId -> pushRoute(AppRoute.SshTerminal(hostId)) },
+            onOpenSshHosts = { pushRoute(AppRoute.SshHosts) },
             onOpenBrowser = { openConversationBrowser() },
             onSelectConversation = { conversationId -> selectConversation(conversationId) },
             onConversationTogglePin = { conversation ->
@@ -2074,6 +2082,9 @@ fun AgentAppRoot(
             },
         )
     }
+
+    // SSH 主机指纹确认：全局一份，侧边栏切换/自动连接/测试连接都能弹出。
+    SshHostKeyPromptDialog()
 }
 
 private val CorePermissionAttentionIds = setOf(

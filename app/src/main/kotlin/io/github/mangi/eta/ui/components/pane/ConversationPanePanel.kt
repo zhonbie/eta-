@@ -180,6 +180,8 @@ internal fun ConversationPanePanel(
     onSelectCodex: ((Boolean) -> Unit)? = null,
     codexHistory: (LazyListScope.() -> Unit)? = null,
     onOpenTerminal: () -> Unit = {},
+    onOpenSshTerminal: (String) -> Unit = {},
+    onOpenSshHosts: () -> Unit = {},
     onConversationMoveToProject: (ConversationSummaryUi) -> Unit = {},
     onConversationRemoveFromProject: (ConversationSummaryUi) -> Unit = {},
     onConversationsMoveToProject: (List<ConversationSummaryUi>, () -> Unit) -> Unit = { _, _ -> },
@@ -716,6 +718,16 @@ internal fun ConversationPanePanel(
                             }
                         }
                     }
+                    if (codexHistory == null) {
+                        PaneHostSwitcher(
+                            containerColor = containerColor,
+                            onOpenLocalTerminal = onOpenTerminal,
+                            onOpenSshTerminal = onOpenSshTerminal,
+                            onManageHosts = onOpenSshHosts,
+                        )
+                    } else {
+                        Box(Modifier.size(0.dp))
+                    }
                     ConversationPaneBottomDock(
                         query = state.searchQuery,
                         isRevealed = isRevealed,
@@ -738,15 +750,21 @@ internal fun ConversationPanePanel(
             ) { measurables, constraints ->
                 val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
                 val topBar = measurables[1].measure(looseConstraints)
-                val bottomDock = measurables[2].measure(looseConstraints)
+                val hostSwitcher = measurables[2].measure(looseConstraints)
+                val bottomDock = measurables[3].measure(looseConstraints)
                 val topDp = topBar.height.toDp()
-                val bottomDp = bottomDock.height.toDp()
+                // 列表底部内边距要让开主机切换区 + 底栏，避免最后一行被遮住。
+                val bottomDp = (hostSwitcher.height + bottomDock.height).toDp()
                 if (barInsets.top != topDp) barInsets.top = topDp
                 if (barInsets.bottom != bottomDp) barInsets.bottom = bottomDp
                 val body = measurables[0].measure(constraints)
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     body.placeRelative(0, 0)
                     topBar.placeRelative(0, 0)
+                    hostSwitcher.placeRelative(
+                        0,
+                        constraints.maxHeight - bottomDock.height - hostSwitcher.height,
+                    )
                     bottomDock.placeRelative(0, constraints.maxHeight - bottomDock.height)
                 }
             }
