@@ -785,7 +785,7 @@ internal class AgentRunMessageProjector(
 
         return messages.mapIndexed { index, message ->
             if (index == targetIndex && message is ToolActivityMessageUi) {
-                val nextCommand = if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
+                val nextCommand = if (message.toolName in AgentSubagentToolCatalog.names) {
                     val incoming = event.command
                     when {
                         incoming == null -> message.command
@@ -795,7 +795,7 @@ internal class AgentRunMessageProjector(
                 } else {
                     event.command ?: message.command
                 }
-                val incomingSnapshot = if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
+                val incomingSnapshot = if (message.toolName in AgentSubagentToolCatalog.names) {
                     SubagentActivitySnapshot.decode(event.command)
                 } else null
                 val currentSnapshot = if (incomingSnapshot != null) {
@@ -814,6 +814,7 @@ internal class AgentRunMessageProjector(
                 }
                 message.copy(
                     status = nextStatus,
+                    toolName = if (activeSnapshot != null) AgentSubagentToolCatalog.TOOL_NAME else message.toolName,
                     command = if (preserveCurrent) message.command else nextCommand,
                     resultSummary = event.resultSummary,
                     imageCount = event.imageCount,
@@ -845,7 +846,7 @@ internal class AgentRunMessageProjector(
         }
         return messages.mapIndexed { index, message ->
             if (index == targetIndex && message is ToolActivityMessageUi) {
-                message.copy(command = event.snapshotJson, status = status)
+                message.copy(command = event.snapshotJson, status = status, toolName = AgentSubagentToolCatalog.TOOL_NAME)
             } else {
                 message
             }

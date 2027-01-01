@@ -470,6 +470,7 @@ internal class AgentRuntimeRunExecutor(
             val mailbox = SubagentMailbox(runController)
             subagentMailbox = mailbox
             val backgroundOrigins = java.util.concurrent.ConcurrentHashMap<String, AgentModelClient.ToolCall>()
+            val subagentSnapshots = java.util.concurrent.ConcurrentHashMap<String, SubagentActivitySnapshot>()
             val backgroundCalls = java.util.concurrent.ConcurrentHashMap<String, AgentModelClient.ToolCall>()
             val subagentExecutor = SubagentExecutor(
                 appContext = appContext,
@@ -563,6 +564,9 @@ internal class AgentRuntimeRunExecutor(
                 forkHistoryProvider = { forkHistoryProviderRef.get().invoke() },
                 executionContext = executor.terminalExecutionContext,
                 onProgress = { progressEvent ->
+                    SubagentActivitySnapshot.decode(progressEvent.snapshotJson)?.let {
+                        subagentSnapshots[it.subagentId] = it
+                    }
                     val origin = backgroundOrigins[progressEvent.toolCallId]
                     val visibleEvent = if (origin == null) progressEvent else progressEvent.copy(
                         round = origin.round, toolCallId = origin.id,
@@ -584,6 +588,32 @@ internal class AgentRuntimeRunExecutor(
                     ))
                 }
                 if (call.name in AgentSubagentToolCatalog.controls) {
+                    val tree = linkedMapOf<String, SubagentActivitySnapshot>()
+                    fun visit(prefix: String, node: SubagentActivitySnapshot) {
+                        val path = prefix + node.subagentId
+                        tree[path] = node
+                        node.children.forEach { visit("$path/", it) }
+                    }
+                    subagentSnapshots.values.forEach { visit("", it) }
+                    if (call.name == "list_agents") {
+                        return AgentModelClient.ToolResult(JSONObject().put("ok", true).put("agents", JSONArray(
+                            tree.map { (path, node) -> JSONObject().put("name", path).put("status", node.status)
+                                .put("description", node.description).put("model", node.model)
+                                .put("depth", node.depth).put("rounds", node.rounds).put("max_steps", node.maxSteps)
+                            },
+                        )).toString())
+                    }
+                    val agentName = args.optString("agent", args.optString("name")).trim()
+                    val target = tree[agentName]
+                    if ('/' in agentName && target?.isActive == true && call.name in setOf("send_message", "interrupt_agent")) {
+                        val message = args.optString("message").trim()
+                        require(call.name != "send_message" || (message.isNotEmpty() && message.length <= 8000)) { "补充指令长度应在 1–8000 字符内" }
+                        val accepted = if (call.name == "send_message") {
+                            SubagentSessionStore.steerSubagent(request.runId, target.parentToolCallId, message)
+                        } else SubagentSessionStore.cancelSubagentByUser(request.runId, target.parentToolCallId, target.subagentId)
+                        if (accepted) return AgentModelClient.ToolResult(JSONObject().put("ok", true)
+                            .put("agent", agentName).put("accepted", true).toString())
+                    }
                     val control = mailbox.control(call.name, args)
                     if (call.name != "send_message" || JSONObject(control).optString("code") != "AGENT_IDLE") {
                         return AgentModelClient.ToolResult(control)
@@ -596,7 +626,7 @@ internal class AgentRuntimeRunExecutor(
                     next.remove("model")
                     next.remove("reasoning_effort")
                     next.put("resume", name).put("prompt", args.optString("message"))
-                    return dispatchSubagent(previous.copy(id = java.util.UUID.randomUUID().toString(),
+                    return dispatchSubagent(previous.copy(id = call.id,
                         round = call.round, name = AgentSubagentToolCatalog.TOOL_NAME, argumentsJson = next.toString()))
                 }
                 if (!args.optBoolean("background")) return subagentExecutor.execute(call.round, call)
@@ -617,9 +647,11 @@ internal class AgentRuntimeRunExecutor(
                     .copy(subagentId = name, parentRunId = request.runId, parentToolCallId = childCall.id,
                         sessionScopeKey = browserKey, status = SubagentActivitySnapshot.STATUS_QUEUED)
                 backgroundOrigins[childCall.id] = call
-                var pendingBinding: AutoCloseable? = null
+                val previousSnapshot = subagentSnapshots.put(name, queued)
+                var pendingBinding: SubagentSessionStore.PendingRegistration? = null
                 val result = mailbox.start(name, resume = resumeId.isNotEmpty(), onAdmitted = { controller ->
                     pendingBinding = SubagentSessionStore.registerPending(request.runId, childCall.id, name, browserKey, controller)
+                    controller.register { pendingBinding?.close() }
                 }) { controller ->
                     val completed = try {
                         subagentExecutor.execute(call.round, childCall, controller, forkSeed)
@@ -629,18 +661,32 @@ internal class AgentRuntimeRunExecutor(
                             .put("message", e.message ?: "子任务未能启动").toString())
                     }
                     val payload = JSONObject(completed.content)
+                    val userStopped = pendingBinding?.handle?.userCancelled?.get() == true
+                    if (userStopped) {
+                        payload.put("ok", false).put("code", "SUBAGENT_STOPPED_BY_USER")
+                            .put("stop_reason", SubagentActivitySnapshot.STOP_USER_CANCELLED)
+                            .put("next_step", "用户已停止此子任务，请结合已有结果回复，未经用户再次要求不要自动重启。")
+                    }
                     val terminal = SubagentActivitySnapshot.decode(completed.command)
                         ?: queued.copy(status = if (controller.isCancelled) SubagentActivitySnapshot.STATUS_CANCELLED
-                            else SubagentActivitySnapshot.STATUS_FAILED, error = payload.optString("message"))
-                    // Background progress has its own event identity. The original call only acknowledges admission.
-                    acceptEvent(session, AgentEvent.SubagentProgress(call.round, call.id, name,
-                        terminal.subagentType, terminal.encodeForWire()), archivedEvents, entrySurfaceGuard, checkpointRecorder)
+                            else SubagentActivitySnapshot.STATUS_FAILED, error = payload.optString("message"),
+                            stopReason = if (userStopped) SubagentActivitySnapshot.STOP_USER_CANCELLED else "")
+                    subagentSnapshots[name] = terminal
+                    // Progress is transient in recovery archives. Persist the final snapshot as a tool completion.
+                    acceptEvent(session, AgentEvent.ToolFinished(
+                        round = call.round, toolCallId = call.id, name = AgentSubagentToolCatalog.TOOL_NAME,
+                        resultSummary = if (payload.optBoolean("ok")) "子任务已完成"
+                            else payload.optString("message").ifBlank { payload.optString("code") },
+                        imageCount = 0, imageBytes = 0, success = payload.optBoolean("ok"),
+                        command = terminal.encodeForWire(),
+                    ), archivedEvents, entrySurfaceGuard, checkpointRecorder)
                     backgroundOrigins.remove(childCall.id)
                     pendingBinding?.close()
-                    completed.content
+                    payload.toString()
                 }
                 if (!JSONObject(result).optBoolean("ok")) {
                     backgroundOrigins.remove(childCall.id)
+                    subagentSnapshots.compute(name) { _, current -> if (current === queued) previousSnapshot else current }
                     return AgentModelClient.ToolResult(result)
                 }
                 backgroundCalls[name] = call.copy(argumentsJson = args.toString())

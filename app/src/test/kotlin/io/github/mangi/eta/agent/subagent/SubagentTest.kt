@@ -1283,6 +1283,160 @@ class SubagentTest {
         }
     }
 
+    @Test(timeout = 10_000)
+    fun nestedDelegationInheritsReadonlyEvenWhenChildRequestsWriteAccess() {
+        val scopeKey = "test-nested-readonly-${System.nanoTime()}"
+        val outerRounds = AtomicInteger()
+        val innerRounds = AtomicInteger()
+        val delegatedWrites = AtomicInteger()
+        val deniedWrite = AtomicReference<String>()
+        val nestedResult = AtomicReference<String>()
+        val settings = SubagentSettings(maxDepth = 2, maxConcurrent = 2)
+        val provider = object : AgentProviderClient {
+            override val id = "nested-readonly-provider"
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, toolResultImages = false)
+            override fun complete(
+                request: ProviderRequest,
+                runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit,
+            ): ProviderResponse {
+                val nested = request.messages.filterIsInstance<AgentMessage.User>().first().plainText()
+                    .contains("delegation_depth: 2/2")
+                val turn = if (nested) innerRounds.incrementAndGet() else outerRounds.incrementAndGet()
+                if (turn == 1) {
+                    val call = if (nested) {
+                        AgentModelClient.ToolCall("attempt-write", "write_file", """{"path":"/tmp/readonly.txt","content":"forbidden"}""")
+                    } else {
+                        AgentModelClient.ToolCall("delegate", "subagent", JSONObject()
+                            .put("name", "checker").put("description", "核对子任务")
+                            .put("prompt", "检查权限继承").put("readonly", false).toString())
+                    }
+                    return ProviderResponse(AgentMessage.assistant(
+                        toolCalls = listOf(call), stopReason = AssistantStopReason.TOOL_USE, rawStopReason = "tool_calls",
+                    ))
+                }
+                val result = request.messages.filterIsInstance<AgentMessage.ToolResult>().last().content
+                if (nested) deniedWrite.set(result) else nestedResult.set(result)
+                return ProviderResponse(AgentMessage.assistant(content = "检查完成", rawStopReason = "stop"))
+            }
+        }
+        try {
+            val executor = SubagentExecutor(
+                sessionScopeKey = scopeKey, parentController = AgentRunController(), settingsProvider = { settings },
+                configProvider = { testModelConfig() }, providerFactory = { provider },
+                capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor {
+                    delegatedWrites.incrementAndGet()
+                    AgentModelClient.ToolResult("""{"ok":true}""")
+                } },
+                skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
+                additionalToolsProvider = { JSONArray().put(AgentSubagentToolCatalog.schema(settings)) },
+                executionContext = null, onProgress = {}, concurrencyPool = SubagentExecutor.SubagentConcurrencyPool(),
+            )
+            val result = executor.execute(1, AgentModelClient.ToolCall("parent", "subagent", JSONObject()
+                .put("name", "reviewer").put("description", "只读检查").put("prompt", "派发核查")
+                .put("readonly", true).toString()))
+            assertTrue(JSONObject(result.content).getBoolean("ok"))
+            assertEquals("SUBAGENT_READONLY_LOCKED", JSONObject(deniedWrite.get()).getString("code"))
+            assertTrue(JSONObject(nestedResult.get()).getBoolean("readonly"))
+            assertEquals(0, delegatedWrites.get())
+            assertEquals(2, outerRounds.get())
+            assertEquals(2, innerRounds.get())
+            val nested = SubagentActivitySnapshot.decode(result.command)!!.children.single()
+            assertEquals(2, nested.depth)
+            assertTrue(nested.readonly)
+            assertEquals("$scopeKey/child/reviewer", nested.sessionScopeKey)
+        } finally {
+            SubagentSessionStore.clearConversation(scopeKey)
+        }
+    }
+
+    @Test(timeout = 10_000)
+    fun nestedDelegationReturnsCapacityImmediatelyWhenParentHoldsTheOnlyPermit() {
+        val scopeKey = "test-nested-capacity-${System.nanoTime()}"
+        val requests = AtomicInteger()
+        val childResult = AtomicReference<String>()
+        val settings = SubagentSettings(maxDepth = 2, maxConcurrent = 1)
+        val provider = object : AgentProviderClient {
+            override val id = "nested-capacity-provider"
+            override val capabilities = ProviderCapabilities(EndpointKind.CHAT_COMPLETIONS, toolResultImages = false)
+            override fun complete(
+                request: ProviderRequest,
+                runController: AgentRunController,
+                onEvent: (ProviderEvent) -> Unit,
+            ): ProviderResponse {
+                if (requests.incrementAndGet() == 1) {
+                    return ProviderResponse(AgentMessage.assistant(
+                        toolCalls = listOf(AgentModelClient.ToolCall("nested", "subagent", JSONObject()
+                            .put("description", "尝试委派").put("prompt", "执行下级任务").toString())),
+                        stopReason = AssistantStopReason.TOOL_USE, rawStopReason = "tool_calls",
+                    ))
+                }
+                childResult.set(request.messages.filterIsInstance<AgentMessage.ToolResult>().last().content)
+                return ProviderResponse(AgentMessage.assistant(content = "由当前代理直接处理", rawStopReason = "stop"))
+            }
+        }
+        try {
+            val executor = SubagentExecutor(
+                sessionScopeKey = scopeKey, parentController = AgentRunController(), settingsProvider = { settings },
+                configProvider = { testModelConfig() }, providerFactory = { provider },
+                capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unexpected local tool") } },
+                skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
+                additionalToolsProvider = { JSONArray().put(AgentSubagentToolCatalog.schema(settings)) },
+                executionContext = null, onProgress = {}, concurrencyPool = SubagentExecutor.SubagentConcurrencyPool(),
+            )
+            val result = executor.execute(1, AgentModelClient.ToolCall("parent", "subagent", JSONObject()
+                .put("description", "受限并发检查").put("prompt", "派发子任务").toString()))
+            assertTrue(JSONObject(result.content).getBoolean("ok"))
+            assertEquals("SUBAGENT_CAPACITY", JSONObject(childResult.get()).getString("code"))
+            assertEquals(2, requests.get())
+        } finally {
+            SubagentSessionStore.clearConversation(scopeKey)
+        }
+    }
+
+    @Test
+    fun resumedExecutorRestoresOriginalRouteAfterDefaultModelChanges() {
+        val scopeKey = "test-restored-model-${System.nanoTime()}"
+        val original = testModelConfig(model = "original-model").copy(providerId = "original-provider")
+        val currentDefault = AtomicReference(original)
+        val defaultLookups = AtomicInteger()
+        val restoreArguments = mutableListOf<List<Any?>>()
+        val usedModels = mutableListOf<Pair<String, String>>()
+        try {
+            val executor = SubagentExecutor(
+                sessionScopeKey = scopeKey, parentController = AgentRunController(),
+                configProvider = { defaultLookups.incrementAndGet(); currentDefault.get() },
+                restoreConfigProvider = { provider, model, effort, explicit ->
+                    restoreArguments += listOf(provider, model, effort, explicit)
+                    original
+                },
+                providerFactory = { config ->
+                    usedModels += config.providerId to config.model
+                    singleTurnTextProvider { "完成本轮" }
+                },
+                capabilitiesProvider = { AgentToolCapabilities(rootAvailable = false) },
+                scopedToolsFactory = { _, _, _ -> AgentModelClient.ToolExecutor { error("unexpected tool") } },
+                skillContext = SkillContext.EMPTY, memoryContext = AgentMemoryContext.DISABLED,
+                additionalToolsProvider = { JSONArray() }, executionContext = null, onProgress = {},
+            )
+            val initial = executor.execute(1, AgentModelClient.ToolCall("first", "subagent", JSONObject()
+                .put("name", "pinned-worker").put("description", "首次执行").put("prompt", "保留上下文").toString()))
+            assertTrue(JSONObject(initial.content).getBoolean("ok"))
+            currentDefault.set(testModelConfig(model = "new-model").copy(providerId = "new-provider"))
+            val resumed = executor.execute(2, AgentModelClient.ToolCall("second", "subagent", JSONObject()
+                .put("resume", "pinned-worker").put("description", "继续执行").put("prompt", "继续上轮").toString()))
+            assertTrue(JSONObject(resumed.content).getBoolean("ok"))
+            assertEquals(1, defaultLookups.get())
+            assertEquals(listOf(listOf("original-provider", "original-model", original.effectiveReasoningEffort.wireValue, false)), restoreArguments)
+            assertEquals(listOf("original-provider" to "original-model", "original-provider" to "original-model"), usedModels)
+            assertEquals("original-model", SubagentActivitySnapshot.decode(resumed.command)!!.modelId)
+        } finally {
+            SubagentSessionStore.clearConversation(scopeKey)
+        }
+    }
+
     private fun testModelConfig(
         model: String = "test-model",
         modelDisplayName: String = "Test Model",

@@ -108,14 +108,20 @@ internal object SubagentSessionStore {
     private val activeHandles = LinkedHashMap<String, ActiveHandle>()
     private val pendingHandles = LinkedHashMap<String, ActiveHandle>()
 
+    class PendingRegistration internal constructor(
+        val handle: ActiveHandle,
+        private val release: () -> Unit,
+    ) : AutoCloseable {
+        override fun close() = release()
+    }
+
     fun registerPending(
         parentRunId: String, toolCallId: String, subagentId: String,
         scope: String, controller: AgentRunController,
-    ): AutoCloseable {
-        synchronized(lock) {
-            pendingHandles[toolCallId] = ActiveHandle(parentRunId, toolCallId, scope, subagentId, controller)
-        }
-        return AutoCloseable { synchronized(lock) { pendingHandles.remove(toolCallId) } }
+    ): PendingRegistration {
+        val handle = ActiveHandle(parentRunId, toolCallId, scope, subagentId, controller)
+        synchronized(lock) { pendingHandles[toolCallId] = handle }
+        return PendingRegistration(handle) { synchronized(lock) { pendingHandles.remove(toolCallId) } }
     }
     private val memoryBuckets = object : LinkedHashMap<String, MemoryBucket>(8, 0.75f, true) {
         override fun removeEldestEntry(
@@ -400,6 +406,15 @@ internal object SubagentSessionStore {
         target.userCancelled.set(true)
         target.controller.cancel()
         return true
+    }
+
+    fun steerSubagent(parentRunId: String, toolCallId: String, text: String): Boolean {
+        val target = synchronized(lock) {
+            (activeHandles.values + pendingHandles.values).firstOrNull {
+                it.parentRunId == parentRunId && it.parentToolCallId == toolCallId
+            }
+        } ?: return false
+        return target.controller.steer(text)
     }
 
     fun getInMemoryForTest(sessionScopeKey: String, subagentId: String): SessionRecord? = synchronized(lock) {
