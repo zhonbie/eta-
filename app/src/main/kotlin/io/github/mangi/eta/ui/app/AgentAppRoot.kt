@@ -1512,6 +1512,7 @@ fun AgentAppRoot(
                                         historyLoadState = agentState.historyLoadState,
                                         isDrawerOpen = !isHomeDockedMode &&
                                             (conversationPaneController.isOpen || conversationPaneController.isRevealed),
+                                        onOpenSshHosts = { pushRoute(AppRoute.SshHosts) },
                                         onBrowserCompanionVisibilityChanged = { visible ->
                                             // 840–1180dp 宽屏打开伴随浏览器时自动礼让折叠左侧会话栏，避免三栏过度挤压聊天区。
                                             if (visible && isHomeDockedMode && windowWidthDp < 1180.dp) {

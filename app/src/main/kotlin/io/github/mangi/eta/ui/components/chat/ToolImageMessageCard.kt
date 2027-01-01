@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageStore
 import io.github.mangi.eta.agent.media.ToolImageActivityPayload
 import io.github.mangi.eta.agent.media.ToolImageStore
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.components.ChatImagePreviewer
 import io.github.mangi.eta.ui.components.LightImageCanvasColor
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -161,6 +163,9 @@ internal fun ToolImageMessageCard(
     val windowHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
     val previewer = LocalChatImagePreviewer.current.takeUnless { assistantOverlay }
     val images = payload.images
+    // 精简历史：工具图片卡默认折叠为一行摘要，点开恢复完整拼图与预览入口。
+    val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
+    var manualExpanded by rememberSaveable(messageId) { mutableStateOf(false) }
     if (images.isEmpty()) return
 
     // 校验所有路径归属受管目录，防止备份篡改载荷读取应用私有文件。
@@ -235,6 +240,21 @@ internal fun ToolImageMessageCard(
     val sourceLabel = remember(payload.sourceKind, payload.serverName, payload.toolName, payload.toolTitle) {
         payload.displaySourceLabel()
     }
+    val compactLabel = (if (sourceLabel.isBlank()) {
+        stringResource(R.string.tool_image_card_desc)
+    } else {
+        sourceLabel
+    }) + if (images.size > 1) " · " + images.size else ""
+    if (compactHistory && !manualExpanded) {
+        CompactImageCardRow(
+            label = compactLabel,
+            expanded = false,
+            horizontalPad = horizontalPad,
+            onToggle = { manualExpanded = true },
+            modifier = modifier,
+        )
+        return
+    }
     val sourceIcon = if (payload.sourceKind == ToolImageActivityPayload.SOURCE_LOCAL) {
         MiuixIcons.Symbol.Image
     } else {
@@ -247,6 +267,14 @@ internal fun ToolImageMessageCard(
             .padding(horizontal = horizontalPad, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (compactHistory) {
+            CompactImageCardRow(
+                label = compactLabel,
+                expanded = true,
+                horizontalPad = 0.dp,
+                onToggle = { manualExpanded = false },
+            )
+        }
         when (images.size) {
             1 -> {
                 val item = images[0]

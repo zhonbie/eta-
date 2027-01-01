@@ -37,6 +37,10 @@ import io.github.mangi.eta.agent.terminal.CodingAgentBackend
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.runCodingAgent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
+import io.github.mangi.eta.agent.ssh.SshAgentTools
+import io.github.mangi.eta.agent.ssh.SshHostStore
+import io.github.mangi.eta.agent.ssh.buildSshRemoteSystemContext
+import io.github.mangi.eta.config.ChatPermissionMode
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
@@ -458,9 +462,52 @@ internal class AgentRuntimeRunExecutor(
                     else -> null
                 }
             val deviceProfile = AgentDeviceProfile.current()
+            // 远程执行位置：当前对话归属主机时注入稳定段落，默认走 ssh_exec 并钉死 host_id。
+            // 对话行已存在时以其 host_id 为准（null = 本机，不注入）；行尚不存在
+            // （新建草稿首发、归属还没落盘）或无对话上下文时，用当前选中主机
+            // selected_host_id 兜底。定时任务与 Mind Pulse 不兜底，避免串到远程。
+            val sshRemoteContext = if (isMindPulseRun) {
+                null
+            } else {
+                runCatching {
+                    val dao = EtaDatabase.get(appContext).conversationDao()
+                    val conversationHostId = conversationId?.let { id ->
+                        runBlocking {
+                            if (dao.conversationExists(id)) {
+                                ConversationHostResolution.Stored(dao.conversationHostId(id))
+                            } else {
+                                ConversationHostResolution.Unstored
+                            }
+                        }
+                    } ?: ConversationHostResolution.Unstored
+                    val hostId = when (conversationHostId) {
+                        is ConversationHostResolution.Stored -> conversationHostId.hostId
+                        ConversationHostResolution.Unstored ->
+                            if (scheduledRunContext == null) {
+                                SshAgentTools.selectedHostId(appContext)
+                            } else {
+                                null
+                            }
+                    }
+                    hostId?.let { id ->
+                        SshHostStore(appContext).list().firstOrNull { it.id == id }?.let { host ->
+                            buildSshRemoteSystemContext(
+                                host = host,
+                                fullAccess = Prefs.chatPermissionMode() == ChatPermissionMode.FULL,
+                            )
+                        }
+                    }
+                }.getOrElse { error ->
+                    AndroidAgentLogger.warn(
+                        "Agent SSH remote context skipped: type=${error.safeLogType()}"
+                    )
+                    null
+                }
+            }
             val extraSystemContext = listOfNotNull(
                 projectContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
                 scheduledRunContext?.buildSystemGuidance()?.takeIf { it.isNotBlank() },
+                sshRemoteContext,
             ).joinToString("\n\n")
 
             val forkHistoryProviderRef = AtomicReference<() -> List<AgentModelClient.ConversationMessage>> {
@@ -1369,4 +1416,10 @@ internal class AgentRuntimeRunExecutor(
             }
         }
     }
+}
+
+/** 对话归属主机的解析结果：已落盘（hostId 可为 null=本机）与尚未落盘需兜底。 */
+private sealed interface ConversationHostResolution {
+    data class Stored(val hostId: String?) : ConversationHostResolution
+    data object Unstored : ConversationHostResolution
 }

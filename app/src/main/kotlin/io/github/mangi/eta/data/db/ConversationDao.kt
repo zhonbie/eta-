@@ -29,6 +29,13 @@ internal interface ConversationDao : ChunkedTextDao {
     @Query("SELECT project_id FROM conversations WHERE id = :conversationId")
     suspend fun conversationProjectId(conversationId: String): String?
 
+    /** 对话归属主机 ID；null 表示本机对话（行不存在时同样为 null，调用方需先判存在）。 */
+    @Query("SELECT host_id FROM conversations WHERE id = :conversationId")
+    suspend fun conversationHostId(conversationId: String): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM conversations WHERE id = :conversationId)")
+    suspend fun conversationExists(conversationId: String): Boolean
+
     @Query("UPDATE conversations SET title = :title, updated_at = :updatedAt, is_pinned = :isPinned, project_id = :projectId, host_id = :hostId WHERE id = :conversationId")
     suspend fun updateConversationTitle(
         conversationId: String,

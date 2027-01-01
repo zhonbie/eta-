@@ -1,5 +1,7 @@
 package io.github.mangi.eta.ui.screens.home
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -9,6 +11,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
+import io.github.mangi.eta.ui.components.chat.SshHostBar
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
 import io.github.mangi.eta.ui.components.chat.LocalCompactionHistorySummaries
 import io.github.mangi.eta.ui.components.chat.extractCompactionHistoryIndex
@@ -41,6 +44,8 @@ internal fun AgentHomeScreen(
     isBranching: Boolean = false,
     topInset: Dp = 0.dp,
     onBrowserCompanionVisibilityChanged: (Boolean) -> Unit = {},
+    /** 点击对话页主机条时跳远程主机页；为空时主机条只显示不点击。 */
+    onOpenSshHosts: (() -> Unit)? = null,
     emptyContent: (@Composable (Modifier) -> Unit)? = null,
     inputPlaceholderOverride: String? = null,
     modifier: Modifier = Modifier,
@@ -72,71 +77,79 @@ internal fun AgentHomeScreen(
             LocalAgentBrowserSession provides browser,
             LocalCompactionHistorySummaries provides compactionHistorySummaries,
         ) {
-            AgentChatBody(
-                conversationKey = conversationKey,
-                messages = state.messages,
-                modelPickerState = modelPickerState,
-                topInset = topInset,
-                isCompacting = state.isCompacting,
-                isBranching = isBranching,
-                input = state.input,
-                isStreaming = state.isStreaming,
-                reasoningEffort = state.reasoningEffort,
-                availableReasoningEfforts = state.availableReasoningEfforts,
-                pendingImages = state.pendingImages,
-                pendingFileReferences = state.pendingFileReferences,
-                queuedMessages = state.queuedMessages,
-                inputSyncVersion = state.inputSyncVersion,
-                focusInputOnSync = state.focusInputOnSync,
-                messageEdit = state.messageEdit,
-                onReasoningEffortChange = { onAction(AgentHomeAction.ReasoningEffortChanged(it)) },
-                onCompactContext = { onAction(AgentHomeAction.CompactContext) },
-                canCompactContext = state.canCompactContext,
-                onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },
-                onSubmit = { text -> onAction(AgentHomeAction.SubmitMessage(text)) },
-                onInterruptAndSubmit = { text -> onAction(AgentHomeAction.InterruptAndSubmitMessage(text)) },
-                onSteerQueuedMessage = { id -> onAction(AgentHomeAction.SteerQueuedMessage(id)) },
-                onRecallQueuedMessage = { id, draft -> onAction(AgentHomeAction.RecallQueuedMessage(id, draft)) },
-                onRemoveQueuedMessage = { id -> onAction(AgentHomeAction.RemoveQueuedMessage(id)) },
-                onStop = { onAction(AgentHomeAction.StopRun) },
-                onAttachImage = { uri -> onAction(AgentHomeAction.ImageAttached(uri)) },
-                onRemoveImage = { id -> onAction(AgentHomeAction.RemoveImage(id)) },
-                onAttachFiles = { uris -> onAction(AgentHomeAction.FilesAttached(uris)) },
-                onAttachFolder = { uri -> onAction(AgentHomeAction.FolderAttached(uri)) },
-                onAttachFilePath = { path -> onAction(AgentHomeAction.FilePathAttached(path)) },
-                onRemoveFileReference = { id -> onAction(AgentHomeAction.RemoveFileReference(id)) },
-                onEditMessage = { id -> onAction(AgentHomeAction.EditMessage(id)) },
-                onCancelMessageEdit = { onAction(AgentHomeAction.CancelMessageEdit) },
-                onDeleteMessage = { id -> onAction(AgentHomeAction.DeleteMessage(id)) },
-                onRegenerateMessage = { id -> onAction(AgentHomeAction.RegenerateMessage(id)) },
-                onBranchMessage = { id ->
-                    conversationKey?.let { onAction(AgentHomeAction.BranchConversation(it, id)) }
-                },
-                onSelectReplyCandidate = { id, index -> onAction(AgentHomeAction.SelectReplyCandidate(id, index)) },
-                onSuggestionClick = { prompt ->
-                    onAction(AgentHomeAction.SubmitMessage(prompt))
-                },
-                onRunTraceClick = { onAction(AgentHomeAction.ExpandRunTrace) },
-                onOpenBrowser = { onAction(AgentHomeAction.OpenBrowser) },
-                onBrowserCompanionVisibilityChanged = onBrowserCompanionVisibilityChanged,
-                hasEarlierMessages = state.hasEarlierMessages,
-                messageStartIndex = state.messageStartIndex,
-                earlierStatsPrefix = state.earlierStatsPrefix,
-                liveTurnUsage = state.liveTurnUsage,
-                historyLoadState = historyLoadState,
-                onLoadEarlierMessages = { onAction(AgentHomeAction.LoadEarlierMessages) },
-                onHistoryViewportChanged = { onAction(AgentHomeAction.HistoryViewportChanged(it)) },
-                proactiveLead = state.proactiveLead,
-                quietDeskDispatches = state.quietDeskDispatches,
-                focusOverview = state.focusOverview,
-                proactiveCallbacks = state.proactiveCallbacks,
-                isDrawerOpen = isDrawerOpen,
-                emptyContent = emptyContent,
-                inputPlaceholderOverride = resolvedPlaceholder,
-                composerState = state.composerState,
-                composerCallbacks = state.composerCallbacks,
-                modifier = modifier,
-            )
+            Column(modifier = modifier.fillMaxSize()) {
+                // 远程主机条仅选中远程时显示并承接 topInset；本机时不占位，
+                // topInset 仍交给聊天主体，布局与原来一致。
+                val hostBarVisible = SshHostBar(
+                    onOpenSshHosts = onOpenSshHosts,
+                    topInset = topInset,
+                )
+                AgentChatBody(
+                    conversationKey = conversationKey,
+                    messages = state.messages,
+                    modelPickerState = modelPickerState,
+                    topInset = if (hostBarVisible) 0.dp else topInset,
+                    isCompacting = state.isCompacting,
+                    isBranching = isBranching,
+                    input = state.input,
+                    isStreaming = state.isStreaming,
+                    reasoningEffort = state.reasoningEffort,
+                    availableReasoningEfforts = state.availableReasoningEfforts,
+                    pendingImages = state.pendingImages,
+                    pendingFileReferences = state.pendingFileReferences,
+                    queuedMessages = state.queuedMessages,
+                    inputSyncVersion = state.inputSyncVersion,
+                    focusInputOnSync = state.focusInputOnSync,
+                    messageEdit = state.messageEdit,
+                    onReasoningEffortChange = { onAction(AgentHomeAction.ReasoningEffortChanged(it)) },
+                    onCompactContext = { onAction(AgentHomeAction.CompactContext) },
+                    canCompactContext = state.canCompactContext,
+                    onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },
+                    onSubmit = { text -> onAction(AgentHomeAction.SubmitMessage(text)) },
+                    onInterruptAndSubmit = { text -> onAction(AgentHomeAction.InterruptAndSubmitMessage(text)) },
+                    onSteerQueuedMessage = { id -> onAction(AgentHomeAction.SteerQueuedMessage(id)) },
+                    onRecallQueuedMessage = { id, draft -> onAction(AgentHomeAction.RecallQueuedMessage(id, draft)) },
+                    onRemoveQueuedMessage = { id -> onAction(AgentHomeAction.RemoveQueuedMessage(id)) },
+                    onStop = { onAction(AgentHomeAction.StopRun) },
+                    onAttachImage = { uri -> onAction(AgentHomeAction.ImageAttached(uri)) },
+                    onRemoveImage = { id -> onAction(AgentHomeAction.RemoveImage(id)) },
+                    onAttachFiles = { uris -> onAction(AgentHomeAction.FilesAttached(uris)) },
+                    onAttachFolder = { uri -> onAction(AgentHomeAction.FolderAttached(uri)) },
+                    onAttachFilePath = { path -> onAction(AgentHomeAction.FilePathAttached(path)) },
+                    onRemoveFileReference = { id -> onAction(AgentHomeAction.RemoveFileReference(id)) },
+                    onEditMessage = { id -> onAction(AgentHomeAction.EditMessage(id)) },
+                    onCancelMessageEdit = { onAction(AgentHomeAction.CancelMessageEdit) },
+                    onDeleteMessage = { id -> onAction(AgentHomeAction.DeleteMessage(id)) },
+                    onRegenerateMessage = { id -> onAction(AgentHomeAction.RegenerateMessage(id)) },
+                    onBranchMessage = { id ->
+                        conversationKey?.let { onAction(AgentHomeAction.BranchConversation(it, id)) }
+                    },
+                    onSelectReplyCandidate = { id, index -> onAction(AgentHomeAction.SelectReplyCandidate(id, index)) },
+                    onSuggestionClick = { prompt ->
+                        onAction(AgentHomeAction.SubmitMessage(prompt))
+                    },
+                    onRunTraceClick = { onAction(AgentHomeAction.ExpandRunTrace) },
+                    onOpenBrowser = { onAction(AgentHomeAction.OpenBrowser) },
+                    onBrowserCompanionVisibilityChanged = onBrowserCompanionVisibilityChanged,
+                    hasEarlierMessages = state.hasEarlierMessages,
+                    messageStartIndex = state.messageStartIndex,
+                    earlierStatsPrefix = state.earlierStatsPrefix,
+                    liveTurnUsage = state.liveTurnUsage,
+                    historyLoadState = historyLoadState,
+                    onLoadEarlierMessages = { onAction(AgentHomeAction.LoadEarlierMessages) },
+                    onHistoryViewportChanged = { onAction(AgentHomeAction.HistoryViewportChanged(it)) },
+                    proactiveLead = state.proactiveLead,
+                    quietDeskDispatches = state.quietDeskDispatches,
+                    focusOverview = state.focusOverview,
+                    proactiveCallbacks = state.proactiveCallbacks,
+                    isDrawerOpen = isDrawerOpen,
+                    emptyContent = emptyContent,
+                    inputPlaceholderOverride = resolvedPlaceholder,
+                    composerState = state.composerState,
+                    composerCallbacks = state.composerCallbacks,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

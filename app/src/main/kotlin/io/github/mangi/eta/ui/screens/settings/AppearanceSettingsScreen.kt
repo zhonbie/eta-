@@ -447,6 +447,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                     },
                 )
                 SwitchPreference(
+                    title = stringResource(R.string.ssh_compact_history),
+                    summary = stringResource(R.string.ssh_compact_history_summary),
+                    checked = appearance.compactHistoryEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(compactHistoryEnabled = enabled) }
+                    },
+                )
+                SwitchPreference(
                     title = stringResource(R.string.appearance_glass_ui),
                     summary = stringResource(R.string.appearance_glass_ui_summary),
                     checked = appearance.glassUiEnabled,

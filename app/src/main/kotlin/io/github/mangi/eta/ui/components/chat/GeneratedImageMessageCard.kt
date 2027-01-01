@@ -48,11 +48,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
 import io.github.mangi.eta.agent.imagegen.GeneratedImageStore
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import java.io.File
@@ -100,12 +102,47 @@ internal fun GeneratedImageMessageCard(
 ) {
     val payload = remember(message.command) { GeneratedImageActivityPayload.decode(message.command) }
     val horizontalPad = if (assistantOverlay) 14.dp else 20.dp
+    // 精简历史：图片卡默认折叠为一行摘要，点开恢复完整卡片（含保存/分享/改图）。
+    val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
+    var manualExpanded by rememberSaveable(message.id) { mutableStateOf(false) }
+    val compactLabel = when (message.status) {
+        ToolActivityStatusUi.Running -> stringResource(R.string.imagegen_card_generating)
+        ToolActivityStatusUi.Success -> {
+            val count = payload?.images?.size ?: 0
+            if (count > 1) {
+                stringResource(R.string.imagegen_card_completed) + " · " + count
+            } else {
+                stringResource(R.string.imagegen_card_completed)
+            }
+        }
+        ToolActivityStatusUi.Failed, ToolActivityStatusUi.Unknown ->
+            stringResource(R.string.imagegen_card_failed)
+    }
+    if (compactHistory && !manualExpanded) {
+        CompactImageCardRow(
+            label = compactLabel,
+            expanded = false,
+            horizontalPad = horizontalPad,
+            onToggle = { manualExpanded = true },
+            modifier = modifier,
+        )
+        return
+    }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPad, vertical = 6.dp),
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (compactHistory) {
+            CompactImageCardRow(
+                label = compactLabel,
+                expanded = true,
+                horizontalPad = horizontalPad,
+                onToggle = { manualExpanded = false },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPad, vertical = 6.dp),
+        ) {
         when (message.status) {
             ToolActivityStatusUi.Running -> {
                 GeneratingPlaceholderCard(
@@ -148,6 +185,50 @@ internal fun GeneratedImageMessageCard(
                 )
             }
         }
+        }
+    }
+}
+
+/** 精简历史下图片卡的一行摘要行：图标 + 标签 + 展开箭头，点按展开/收起完整卡片。 */
+@Composable
+internal fun CompactImageCardRow(
+    label: String,
+    expanded: Boolean,
+    horizontalPad: Dp,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPad, vertical = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onToggle() }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Image),
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        ExpandChevron(
+            expanded = expanded,
+            contentDescription = stringResource(
+                if (expanded) R.string.tool_details_collapse else R.string.tool_details_expand,
+            ),
+            modifier = Modifier.padding(start = 6.dp, end = 4.dp),
+        )
     }
 }
 

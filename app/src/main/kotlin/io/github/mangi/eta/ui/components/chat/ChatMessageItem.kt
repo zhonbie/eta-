@@ -1337,7 +1337,9 @@ internal fun ThinkingRow(
     val completedDocument = streamingState?.snapshot?.completedDocumentFor(message.content)
     // 展开态必须在组合期同步推导：若经 LaunchedEffect 晚一帧收起，思考结束的那一帧尾部窗口
     // 已解除而正文仍展开，会以全文高度闪现一帧，再从该高度执行收起动画。
-    val expanded = manualExpanded ?: message.isStreaming
+    // 精简历史时流式思考也不自动展开，只留一行摘要，用户点开仍看全文。
+    val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
+    val expanded = manualExpanded ?: (message.isStreaming && !compactHistory)
     // 自动模式下高度上限覆盖到收起动画结束，退出过程不会先撑开再收拢。
     val tailWindow = manualExpanded == null
 

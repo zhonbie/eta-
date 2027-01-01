@@ -48,6 +48,7 @@ import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.terminal.files.FileActivityPayload
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import kotlinx.coroutines.Dispatchers
@@ -194,7 +195,8 @@ internal fun ToolActivityRow(
         }
         else -> message.argumentsSummary.ifBlank { toolDisplayName(message.toolName) }
     }
-    val subtitle = when {
+    val compactHistory = LocalAppearanceSettings.current.compactHistoryEnabled
+    val rawSubtitle = when {
         browserLine != null -> browserLine
         filePresentation != null -> filePresentation.subtitle
         terminalExitCode != null -> terminalFailureDetailLine(message.resultSummary)
@@ -217,6 +219,9 @@ internal fun ToolActivityRow(
             resultDetail != null ||
             showBrowserShortcut
     }
+    // 精简历史：独立工具条目只留一行标题摘要，结论行收起（失败原因保留），点开看详情；
+    // 无可展开详情时保留结论行，避免信息被藏到无处可看。
+    val subtitle = if (compactHistory && !failed && !expanded && hasDetail) null else rawSubtitle
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(

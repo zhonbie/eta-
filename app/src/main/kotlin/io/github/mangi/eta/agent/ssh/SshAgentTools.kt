@@ -25,7 +25,8 @@ internal object SshAgentTools {
         else -> error("UNKNOWN_TOOL", "未知 SSH 工具：$name")
     }
 
-    private fun selectedHostId(context: Context): String? =
+    /** 当前选中的远程主机 id（与界面共用同一选择状态）；运行期注入远程段落时兜底用。 */
+    internal fun selectedHostId(context: Context): String? =
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_SELECTED_HOST_ID, null)
