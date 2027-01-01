@@ -107,6 +107,8 @@ import io.github.mangi.eta.agent.hive.HiveAgentKind
 import io.github.mangi.eta.agent.hive.HiveApproval
 import io.github.mangi.eta.agent.hive.HiveApprovalReason
 import io.github.mangi.eta.agent.hive.HiveApprovalStatus
+import io.github.mangi.eta.agent.hive.HiveController
+import io.github.mangi.eta.agent.hive.HiveIntent
 import io.github.mangi.eta.agent.hive.HiveManager
 import io.github.mangi.eta.agent.hive.HiveMember
 import io.github.mangi.eta.agent.hive.HiveMode
@@ -171,10 +173,12 @@ internal fun HiveScreen(
     }
     val connectionStates by SshConnectionManager.states.collectAsState()
     val hostsVersion by SshConnectionManager.hostsVersion.collectAsState()
-    val tasks by HiveManager.tasks.collectAsState()
-    val approvals by HiveManager.approvals.collectAsState()
-    val seatConfigs by HiveManager.seatConfigs.collectAsState()
-    val members by HiveManager.members.collectAsState()
+    // 蜂巢状态经 HiveController 单一 StateFlow 进入界面（候选1）；意图走 HiveIntent。
+    val hiveState by HiveController.state.collectAsState()
+    val tasks = hiveState.tasks
+    val approvals = hiveState.approvals
+    val seatConfigs = hiveState.seatConfigs
+    val members = hiveState.members
     val pairedDevices by PairedDeviceManager.devices.collectAsState()
     val providers by remember { ProviderRepository.providersFlow() }
         .collectAsState(initial = emptyList())
@@ -662,7 +666,7 @@ internal fun HiveScreen(
                                             Color.White
                                         },
                                     )
-                                    .clickable { HiveManager.clearFinished() }
+                                    .clickable { HiveController.onIntent(HiveIntent.ClearFinished) }
                                     .padding(horizontal = 18.dp, vertical = 14.dp),
                             ) {
                                 Text(
@@ -2911,7 +2915,7 @@ private fun ApprovalCard(approval: HiveApproval, modifier: Modifier = Modifier) 
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
                     .background(HiveAccent)
-                    .clickable { HiveManager.approve(approval.id) }
+                    .clickable { HiveController.onIntent(HiveIntent.Approve(approval.id)) }
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -2926,7 +2930,7 @@ private fun ApprovalCard(approval: HiveApproval, modifier: Modifier = Modifier) 
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
                     .background(if (isDark) Color(0xFF39427A) else Color(0xFFEDF0FA))
-                    .clickable { HiveManager.reject(approval.id) }
+                    .clickable { HiveController.onIntent(HiveIntent.Reject(approval.id)) }
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center,
             ) {

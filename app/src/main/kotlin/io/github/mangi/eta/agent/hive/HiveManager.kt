@@ -1,10 +1,7 @@
 package io.github.mangi.eta.agent.hive
 
 import android.content.Context
-import io.github.mangi.eta.agent.ssh.SshAgentTools
-import java.io.InputStream
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 /**
  * 蜂巢调度器（进程内单例）：任务分发、并行执行、审批队列、状态持久化。
@@ -349,117 +345,14 @@ internal object HiveManager {
         }
     }
 
-    private data class SeatExecResult(
-        val ok: Boolean,
-        val exitCode: Int?,
-        val stdout: String,
-        val stderr: String,
-        val error: String,
-    )
+    private val localSeatExecutor: HiveSeatExecutor = HiveLocalSeatExecutor()
+    private val remoteSeatExecutor: HiveSeatExecutor =
+        HiveRemoteSeatExecutor(contextProvider = { appContext })
 
-    private fun executeOnSeat(subtask: HiveSubtask): SeatExecResult {
-        val context = appContext
-            ?: return SeatExecResult(false, null, "", "", "蜂巢未初始化")
-        return if (subtask.seatId == HIVE_LOCAL_SEAT_ID) {
-            executeLocal(subtask.command)
-        } else {
-            executeRemote(context, subtask)
-        }
-    }
-
-    /** 远程席位：复用现有 ssh_exec 通道（含指纹/凭据校验），不新开连接逻辑。 */
-    private fun executeRemote(context: Context, subtask: HiveSubtask): SeatExecResult {
-        val raw = runCatching {
-            SshAgentTools.execute(
-                context,
-                "ssh_exec",
-                JSONObject()
-                    .put("host_id", subtask.seatId)
-                    .put("command", subtask.command)
-                    .put("timeout_seconds", EXEC_TIMEOUT_SECONDS),
-            )
-        }.getOrElse {
-            return SeatExecResult(false, null, "", "", "SSH 执行失败")
-        }
-        val json = runCatching { JSONObject(raw) }.getOrNull()
-            ?: return SeatExecResult(false, null, "", "", "SSH 执行失败")
-        if (!json.optBoolean("ok", false) && !json.has("exit_code")) {
-            return SeatExecResult(
-                ok = false,
-                exitCode = null,
-                stdout = "",
-                stderr = "",
-                error = json.optString("message").ifEmpty { "SSH 执行失败" },
-            )
-        }
-        val exitCode = if (json.isNull("exit_code")) null else json.optInt("exit_code")
-        val timedOut = json.optBoolean("timed_out", false)
-        return SeatExecResult(
-            ok = !timedOut && (exitCode == null || exitCode == 0),
-            exitCode = exitCode,
-            stdout = json.optString("stdout"),
-            stderr = json.optString("stderr"),
-            error = when {
-                timedOut -> "执行超时"
-                exitCode != null && exitCode != 0 -> "退出码 $exitCode"
-                else -> ""
-            },
-        )
-    }
-
-    /** 本机席位：应用沙盒 shell（无 root），超时强杀，输出限量读取防堵死。 */
-    private fun executeLocal(command: String): SeatExecResult {
-        val process = runCatching {
-            ProcessBuilder("/system/bin/sh", "-c", command).start()
-        }.getOrElse {
-            return SeatExecResult(false, null, "", "", "本机 shell 启动失败")
-        }
-        val stdout = BoundedReader(process.inputStream)
-        val stderr = BoundedReader(process.errorStream)
-        val outThread = Thread(stdout).apply { isDaemon = true; start() }
-        val errThread = Thread(stderr).apply { isDaemon = true; start() }
-        val finished = runCatching {
-            process.waitFor(EXEC_TIMEOUT_SECONDS.toLong(), TimeUnit.SECONDS)
-        }.getOrDefault(false)
-        if (!finished) {
-            process.destroyForcibly()
-        }
-        runCatching { outThread.join(2_000) }
-        runCatching { errThread.join(2_000) }
-        val exitCode = if (finished) runCatching { process.exitValue() }.getOrNull() else null
-        return SeatExecResult(
-            ok = finished && exitCode == 0,
-            exitCode = exitCode,
-            stdout = stdout.text(),
-            stderr = stderr.text(),
-            error = when {
-                !finished -> "执行超时"
-                exitCode != null && exitCode != 0 -> "退出码 $exitCode"
-                else -> ""
-            },
-        )
-    }
-
-    private class BoundedReader(private val input: InputStream) : Runnable {
-        private val buffer = StringBuilder()
-
-        override fun run() {
-            runCatching {
-                val chunk = ByteArray(4096)
-                while (true) {
-                    val count = input.read(chunk)
-                    if (count < 0) break
-                    synchronized(buffer) {
-                        if (buffer.length < MAX_CAPTURE_CHARS) {
-                            buffer.append(String(chunk, 0, count, Charsets.UTF_8))
-                        }
-                    }
-                }
-            }
-        }
-
-        fun text(): String = synchronized(buffer) { buffer.toString() }
-    }
+    /** 执行 seam：按席位选本机/远程 adapter，调度逻辑不感知通道细节。 */
+    private fun executeOnSeat(subtask: HiveSubtask): HiveSeatExecResult =
+        hiveSeatExecutorFor(subtask.seatId, localSeatExecutor, remoteSeatExecutor)
+            .execute(subtask)
 
     /** 须在 lock 内调用：更新子任务并重算任务状态，发布+落盘。 */
     private fun updateSubtaskLocked(
@@ -495,6 +388,4 @@ internal object HiveManager {
         runCatching { hiveStore.save(state) }
     }
 
-    private const val EXEC_TIMEOUT_SECONDS = 120
-    private const val MAX_CAPTURE_CHARS = 64_000
 }
