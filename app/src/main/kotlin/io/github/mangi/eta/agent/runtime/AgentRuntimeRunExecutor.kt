@@ -40,6 +40,10 @@ import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolCatalog
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskToolExecutor
 import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
+import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
+import io.github.mangi.eta.agent.subagent.SubagentMailbox
+import io.github.mangi.eta.agent.subagent.SubagentRoute
+import io.github.mangi.eta.data.model.SubagentSettings
 import io.github.mangi.eta.agent.subagent.SubagentExecutor
 import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
@@ -120,6 +124,7 @@ internal class AgentRuntimeRunExecutor(
         val archivedEvents = AgentRunArchiveStore.createEventBuffer(request.handoff)
         var entrySurfaceGuard: EntrySurfaceGuard? = null
         var toolExecutor: AutoCloseable? = null
+        var subagentMailbox: SubagentMailbox? = null
         var toolsBinding: AgentRunController.ResourceBinding? = null
         var guiRun: GuiControlCoordinator.RunControl? = null
         var browserBinding: AutoCloseable? = null
@@ -434,6 +439,7 @@ internal class AgentRuntimeRunExecutor(
                     supportsHistoryTool(request.operation),
                 includeScheduledSelfRunTools = !isMindPulseRun && scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
+                subagentSettings = runBlocking { RuntimeConfigRepository.subagentSettings() },
             )
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 when {
@@ -461,6 +467,10 @@ internal class AgentRuntimeRunExecutor(
                 request.history
             }
 
+            val mailbox = SubagentMailbox(runController)
+            subagentMailbox = mailbox
+            val backgroundOrigins = java.util.concurrent.ConcurrentHashMap<String, AgentModelClient.ToolCall>()
+            val backgroundCalls = java.util.concurrent.ConcurrentHashMap<String, AgentModelClient.ToolCall>()
             val subagentExecutor = SubagentExecutor(
                 appContext = appContext,
                 parentRunId = request.runId,
@@ -478,6 +488,20 @@ internal class AgentRuntimeRunExecutor(
                         )
                     }
                     AgentRuntimePolicy.constrain(rawSubagentConfig, currentPermissions())
+                },
+                restoreConfigProvider = { provider, model, effort, authorized ->
+                    val rawConfig = runBlocking {
+                        RuntimeConfigRepository.restoredSubagentRuntimeConfig(request.config, provider, model, effort, authorized)
+                    }
+                    AgentRuntimePolicy.constrain(rawConfig, currentPermissions())
+                },
+                delegationAllowed = subagentAllowed,
+                routesProvider = { runBlocking { RuntimeConfigRepository.subagentRoutes() } },
+                routeConfigProvider = { route, effort ->
+                    val rawConfig = runBlocking {
+                        RuntimeConfigRepository.subagentRuntimeConfig(request.config, route = route, effort = effort)
+                    }
+                    AgentRuntimePolicy.constrain(rawConfig, currentPermissions())
                 },
                 capabilitiesProvider = { AgentToolCapabilities.capture(appContext) },
                 scopedToolsFactory = { subagentId, childController, resourceScope ->
@@ -539,15 +563,90 @@ internal class AgentRuntimeRunExecutor(
                 forkHistoryProvider = { forkHistoryProviderRef.get().invoke() },
                 executionContext = executor.terminalExecutionContext,
                 onProgress = { progressEvent ->
+                    val origin = backgroundOrigins[progressEvent.toolCallId]
+                    val visibleEvent = if (origin == null) progressEvent else progressEvent.copy(
+                        round = origin.round, toolCallId = origin.id,
+                    )
                     acceptEvent(
                         session,
-                        progressEvent,
+                        visibleEvent,
                         archivedEvents,
                         entrySurfaceGuard,
                         checkpointRecorder,
                     )
                 },
             )
+            fun dispatchSubagent(call: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
+                val args = JSONObject(call.argumentsJson)
+                if (call.name == AgentSubagentToolCatalog.LIST_MODELS) {
+                    return AgentModelClient.ToolResult(SubagentRoute.list(
+                        runBlocking { RuntimeConfigRepository.subagentRoutes() }, args,
+                    ))
+                }
+                if (call.name in AgentSubagentToolCatalog.controls) {
+                    val control = mailbox.control(call.name, args)
+                    if (call.name != "send_message" || JSONObject(control).optString("code") != "AGENT_IDLE") {
+                        return AgentModelClient.ToolResult(control)
+                    }
+                    val name = args.optString("agent", args.optString("name")).trim()
+                    val previous = backgroundCalls[name] ?: return AgentModelClient.ToolResult(control)
+                    val next = JSONObject(previous.argumentsJson)
+                    next.remove("fork")
+                    next.remove("provider")
+                    next.remove("model")
+                    next.remove("reasoning_effort")
+                    next.put("resume", name).put("prompt", args.optString("message"))
+                    return dispatchSubagent(previous.copy(id = java.util.UUID.randomUUID().toString(),
+                        round = call.round, name = AgentSubagentToolCatalog.TOOL_NAME, argumentsJson = next.toString()))
+                }
+                if (!args.optBoolean("background")) return subagentExecutor.execute(call.round, call)
+                val resumeId = args.optString("resume").trim()
+                val name = resumeId.ifEmpty {
+                    args.optString("name").trim().ifEmpty {
+                        "bg-" + java.util.UUID.randomUUID().toString().take(20)
+                    }
+                }
+                if (args.optString("prompt").isBlank() || args.optString("description").isBlank()) {
+                    return AgentModelClient.ToolResult(JSONObject().put("ok", false)
+                        .put("code", "INVALID_ARGUMENTS").put("message", "prompt 和 description 不能为空").toString())
+                }
+                args.put("name", name)
+                val childCall = call.copy(id = java.util.UUID.randomUUID().toString(), argumentsJson = args.toString())
+                val forkSeed = if (args.optBoolean("fork")) forkHistoryProviderRef.get().invoke() else null
+                val queued = (SubagentActivitySnapshot.initialFromArguments(args.toString()) ?: SubagentActivitySnapshot())
+                    .copy(subagentId = name, parentRunId = request.runId, parentToolCallId = childCall.id,
+                        sessionScopeKey = browserKey, status = SubagentActivitySnapshot.STATUS_QUEUED)
+                backgroundOrigins[childCall.id] = call
+                var pendingBinding: AutoCloseable? = null
+                val result = mailbox.start(name, resume = resumeId.isNotEmpty(), onAdmitted = { controller ->
+                    pendingBinding = SubagentSessionStore.registerPending(request.runId, childCall.id, name, browserKey, controller)
+                }) { controller ->
+                    val completed = try {
+                        subagentExecutor.execute(call.round, childCall, controller, forkSeed)
+                    } catch (e: Exception) {
+                        AgentModelClient.ToolResult(JSONObject().put("ok", false)
+                            .put("code", if (controller.isCancelled) "SUBAGENT_CANCELLED" else "SUBAGENT_FAILED")
+                            .put("message", e.message ?: "子任务未能启动").toString())
+                    }
+                    val payload = JSONObject(completed.content)
+                    val terminal = SubagentActivitySnapshot.decode(completed.command)
+                        ?: queued.copy(status = if (controller.isCancelled) SubagentActivitySnapshot.STATUS_CANCELLED
+                            else SubagentActivitySnapshot.STATUS_FAILED, error = payload.optString("message"))
+                    // Background progress has its own event identity. The original call only acknowledges admission.
+                    acceptEvent(session, AgentEvent.SubagentProgress(call.round, call.id, name,
+                        terminal.subagentType, terminal.encodeForWire()), archivedEvents, entrySurfaceGuard, checkpointRecorder)
+                    backgroundOrigins.remove(childCall.id)
+                    pendingBinding?.close()
+                    completed.content
+                }
+                if (!JSONObject(result).optBoolean("ok")) {
+                    backgroundOrigins.remove(childCall.id)
+                    return AgentModelClient.ToolResult(result)
+                }
+                backgroundCalls[name] = call.copy(argumentsJson = args.toString())
+                return AgentModelClient.ToolResult(result, command = queued.encodeForWire())
+            }
+
             val baseRunToolExecutor = AgentModelClient.ToolExecutor { call ->
                 if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
@@ -586,7 +685,7 @@ internal class AgentRuntimeRunExecutor(
                                 .toString(),
                         )
                     } else {
-                        subagentExecutor.execute(call.round, call)
+                        dispatchSubagent(call)
                     }
                 } else if (call.name == AgentConversationToolCatalog.READ_HISTORY && historyTool != null) {
                     historyTool.execute(call)
@@ -690,6 +789,7 @@ internal class AgentRuntimeRunExecutor(
                 subagentsDigestProvider = {
                     SubagentSessionStore.formatCompactionDigest(appContext, browserKey)
                 },
+                backgroundResultsProvider = { waitForAll -> mailbox.drain(waitForAll) },
                 onForkHistoryProviderReady = { provider ->
                     forkHistoryProviderRef.set(provider)
                 },
@@ -776,6 +876,7 @@ internal class AgentRuntimeRunExecutor(
             } catch (_: Exception) {
                 // 收尾标记失败不影响后续资源释放。
             }
+            runCatching { subagentMailbox?.close() }
             runCatching { toolsBinding?.close() }
             runCatching { toolExecutor?.close() }
             runCatching { guiRun?.close() }
@@ -1203,8 +1304,9 @@ internal class AgentRuntimeRunExecutor(
             includeScheduledManageTool: Boolean = false,
             includeScheduledSelfRunTools: Boolean = false,
             includeImageGenTool: Boolean = false,
+            subagentSettings: SubagentSettings = SubagentSettings(),
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
-            if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools)
+            if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools, subagentSettings)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)
             if (includeScheduledSelfRunTools) ScheduledTaskToolCatalog.appendSelfRunTools(tools)

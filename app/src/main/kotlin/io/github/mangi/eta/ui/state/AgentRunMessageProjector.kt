@@ -795,9 +795,26 @@ internal class AgentRunMessageProjector(
                 } else {
                     event.command ?: message.command
                 }
+                val incomingSnapshot = if (message.toolName == AgentSubagentToolCatalog.TOOL_NAME) {
+                    SubagentActivitySnapshot.decode(event.command)
+                } else null
+                val currentSnapshot = if (incomingSnapshot != null) {
+                    SubagentActivitySnapshot.decode(message.command)
+                } else null
+                // 后台激活先完成工具调用。任务继续运行，完成进度可能早于这条回执抵达。
+                val preserveCurrent = incomingSnapshot?.isActive == true && currentSnapshot != null &&
+                    (currentSnapshot.subagentId == incomingSnapshot.subagentId || !currentSnapshot.isActive)
+                val activeSnapshot = if (preserveCurrent) currentSnapshot else incomingSnapshot
+                val nextStatus = when {
+                    activeSnapshot == null -> status
+                    activeSnapshot.isActive && event.success != false -> ToolActivityStatusUi.Running
+                    activeSnapshot.status == SubagentActivitySnapshot.STATUS_FAILED -> ToolActivityStatusUi.Failed
+                    activeSnapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED -> ToolActivityStatusUi.Unknown
+                    else -> status
+                }
                 message.copy(
-                    status = status,
-                    command = nextCommand,
+                    status = nextStatus,
+                    command = if (preserveCurrent) message.command else nextCommand,
                     resultSummary = event.resultSummary,
                     imageCount = event.imageCount,
                 )
@@ -819,10 +836,16 @@ internal class AgentRunMessageProjector(
         // 忽略终态后迟到进度、重复进度与损坏快照，避免把正常详情覆盖回退态。
         if (target.status != ToolActivityStatusUi.Running) return messages
         if (target.command == event.snapshotJson) return messages
-        if (SubagentActivitySnapshot.decode(event.snapshotJson) == null) return messages
+        val snapshot = SubagentActivitySnapshot.decode(event.snapshotJson) ?: return messages
+        val status = when (snapshot.status) {
+            SubagentActivitySnapshot.STATUS_COMPLETED -> ToolActivityStatusUi.Success
+            SubagentActivitySnapshot.STATUS_FAILED -> ToolActivityStatusUi.Failed
+            SubagentActivitySnapshot.STATUS_CANCELLED -> ToolActivityStatusUi.Unknown
+            else -> ToolActivityStatusUi.Running
+        }
         return messages.mapIndexed { index, message ->
             if (index == targetIndex && message is ToolActivityMessageUi) {
-                message.copy(command = event.snapshotJson)
+                message.copy(command = event.snapshotJson, status = status)
             } else {
                 message
             }

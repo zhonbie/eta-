@@ -94,6 +94,7 @@ import io.github.mangi.eta.ui.screens.settings.SettingsScreen
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
+import io.github.mangi.eta.ui.components.chat.SubagentHeader
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.glassSurface
 import io.github.mangi.eta.ui.components.TopBarActionButton
@@ -778,6 +779,14 @@ fun AgentAppRoot(
                             .glassSurface().clickable { pushRoute(AppRoute.CodexChannels) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else null,
+            homeSubagents = if (isHome && !showCodex) {
+                {
+                    val conversationId = agentState.conversationPaneState.selectedConversationId
+                    key(conversationId) {
+                        SubagentHeader(conversationId, agentState.homeState)
                     }
                 }
             } else null,

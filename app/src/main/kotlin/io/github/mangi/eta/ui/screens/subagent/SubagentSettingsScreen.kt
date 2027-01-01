@@ -1,12 +1,14 @@
 package io.github.mangi.eta.ui.screens.subagent
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,6 +27,7 @@ import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.OptionalModelPickerContent
+import io.github.mangi.eta.ui.components.PreferenceGroupItem
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
@@ -33,6 +36,8 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
@@ -131,6 +136,33 @@ internal fun SubagentSettingsScreen(
 
     var showModelSheet by remember { mutableStateOf(false) }
 
+    // 尚未选中可用模型时先展开选项，首次勾选时再把开关与模型一起写入。
+    var pendingSelection by rememberSaveable(subagentSettings.allowModelSelection) { mutableStateOf(false) }
+    val showAllowedModels = subagentSettings.allowModelSelection || pendingSelection
+    val availableIds = remember(pickerState.providerGroups) {
+        pickerState.providerGroups.flatMap { group -> group.models.map { it.id } }.toSet()
+    }
+    val allowedIds = subagentSettings.allowedModelIds.toSet()
+    val availableSelection = allowedIds.intersect(availableIds)
+    val unavailableIds = (allowedIds - availableIds).toList()
+
+    fun updateSettings(transform: (SubagentSettings) -> SubagentSettings) {
+        scope.launch { RuntimeConfigRepository.updateSubagentSettings(transform) }
+    }
+
+    fun selectAllowedModel(id: String, checked: Boolean) {
+        updateSettings { current ->
+            val ids = current.allowedModelIds.toSet()
+            val next = if (checked) ids + id else ids - id
+            when {
+                next.isEmpty() -> current
+                next.any { it in availableIds } -> current.copy(allowModelSelection = true, allowedModelIds = next.toList())
+                ids.any { it in availableIds } -> current
+                else -> current.copy(allowedModelIds = next.toList())
+            }
+        }
+    }
+
     fun toggleAgentSwitch(key: String, checked: Boolean, apply: (Boolean) -> Unit) {
         val targetPrefs = agentPrefs
         if (targetPrefs != null && targetPrefs.edit().putBoolean(key, checked).commit()) {
@@ -153,22 +185,10 @@ internal fun SubagentSettingsScreen(
         val newCapabilities = target?.let { (provider, model) ->
             RuntimeConfigRepository.reasoningCapabilities(provider, model)
         }
-        val currentEffort = subagentSettings.resolvedReasoningEffort
-        val compatibleEffort = if (
-            currentEffort != null &&
-            newCapabilities?.selectableEfforts?.contains(currentEffort) == true
-        ) {
-            currentEffort.wireValue
-        } else {
-            null
-        }
-        scope.launch {
-            RuntimeConfigRepository.setSubagentSettings(
-                subagentSettings.copy(
-                    modelId = modelId,
-                    reasoningEffort = compatibleEffort,
-                ),
-            )
+        updateSettings { current ->
+            val compatibleEffort = current.resolvedReasoningEffort
+                ?.takeIf { newCapabilities?.selectableEfforts?.contains(it) == true }
+            current.copy(modelId = modelId, reasoningEffort = compatibleEffort?.wireValue)
         }
     }
 
@@ -249,11 +269,7 @@ internal fun SubagentSettingsScreen(
                         enabled = subagentEnabled,
                         onSelectedIndexChange = { index ->
                             val chosen = effortOptions.getOrNull(index)
-                            scope.launch {
-                                RuntimeConfigRepository.setSubagentSettings(
-                                    subagentSettings.copy(reasoningEffort = chosen?.wireValue),
-                                )
-                            }
+                            updateSettings { it.copy(reasoningEffort = chosen?.wireValue) }
                         },
                     )
                 }
@@ -269,6 +285,17 @@ internal fun SubagentSettingsScreen(
                     .padding(bottom = 12.dp),
             ) {
                 GlassDropdownPreference(
+                    title = stringResource(R.string.subagent_settings_depth),
+                    summary = stringResource(R.string.subagent_settings_depth_hint),
+                    items = (1..3).map { stringResource(R.string.subagent_settings_depth_item, it) },
+                    selectedIndex = subagentSettings.effectiveMaxDepth - 1,
+                    backdrop = dropdownBackdrop,
+                    enabled = subagentEnabled,
+                    onSelectedIndexChange = { index ->
+                        updateSettings { it.copy(maxDepth = index + 1) }
+                    },
+                )
+                GlassDropdownPreference(
                     title = stringResource(R.string.subagent_settings_max_concurrent),
                     items = concurrentLabels,
                     selectedIndex = selectedConcurrentIndex,
@@ -276,12 +303,15 @@ internal fun SubagentSettingsScreen(
                     enabled = subagentEnabled,
                     onSelectedIndexChange = { index ->
                         val chosen = concurrentOptions.getOrNull(index) ?: SubagentSettings.DEFAULT_MAX_CONCURRENT
-                        scope.launch {
-                            RuntimeConfigRepository.setSubagentSettings(
-                                subagentSettings.copy(maxConcurrent = chosen),
-                            )
-                        }
+                        updateSettings { it.copy(maxConcurrent = chosen) }
                     },
+                )
+                SwitchPreference(
+                    title = stringResource(R.string.subagent_settings_auto_steps),
+                    summary = stringResource(R.string.subagent_settings_auto_steps_hint),
+                    checked = subagentSettings.autoSteps,
+                    enabled = subagentEnabled,
+                    onCheckedChange = { checked -> updateSettings { it.copy(autoSteps = checked) } },
                 )
                 GlassDropdownPreference(
                     title = stringResource(R.string.subagent_settings_max_steps),
@@ -291,15 +321,82 @@ internal fun SubagentSettingsScreen(
                     enabled = subagentEnabled,
                     onSelectedIndexChange = { index ->
                         val chosen = maxStepsOptions.getOrNull(index) ?: SubagentSettings.DEFAULT_MAX_STEPS
-                        scope.launch {
-                            RuntimeConfigRepository.setSubagentSettings(
-                                subagentSettings.copy(maxSteps = chosen),
-                            )
-                        }
+                        updateSettings { it.copy(maxSteps = chosen) }
                     },
                 )
             }
             FooterHint(text = stringResource(R.string.subagent_settings_footer_hint))
+        }
+
+        item(key = "allowed_models") {
+            SmallTitle(stringResource(R.string.subagent_settings_allowed_models))
+            GlassCard(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                SwitchPreference(
+                    title = stringResource(R.string.subagent_settings_choose_model),
+                    summary = stringResource(R.string.subagent_settings_choose_model_hint),
+                    checked = showAllowedModels,
+                    enabled = subagentEnabled,
+                    onCheckedChange = { checked ->
+                        pendingSelection = checked && availableSelection.isEmpty()
+                        if (!pendingSelection) {
+                            updateSettings { it.copy(allowModelSelection = checked) }
+                        }
+                    },
+                )
+            }
+            if (showAllowedModels && subagentEnabled) {
+                FooterHint(
+                    text = when {
+                        availableIds.isEmpty() -> stringResource(R.string.subagent_settings_no_models)
+                        availableSelection.isEmpty() -> stringResource(R.string.subagent_settings_pick_first)
+                        else -> stringResource(R.string.subagent_settings_picked_count, availableSelection.size)
+                    },
+                )
+            }
+        }
+        if (showAllowedModels && subagentEnabled) {
+            pickerState.providerGroups.forEach { group ->
+                item(key = "provider:${group.providerId}") {
+                    val title = BuiltinProviders.defaultNameRes(group.providerId, group.providerName)
+                        ?.let { stringResource(it) } ?: group.providerName
+                    SmallTitle(title)
+                }
+                itemsIndexed(group.models, key = { _, model -> "allowed:${group.providerId}:${model.id}" }) { index, model ->
+                    PreferenceGroupItem(isFirst = index == 0, isLast = index == group.models.lastIndex) {
+                        CheckboxPreference(
+                            title = model.displayName,
+                            summary = model.modelId.takeUnless { it == model.displayName },
+                            checked = model.id in allowedIds,
+                            enabled = model.id != availableSelection.singleOrNull(),
+                            checkboxLocation = CheckboxLocation.End,
+                            onCheckedChange = { selectAllowedModel(model.id, it) },
+                        )
+                    }
+                }
+            }
+            if (unavailableIds.isNotEmpty()) {
+                item(key = "unavailable_models") {
+                    SmallTitle(stringResource(R.string.subagent_settings_unavailable))
+                }
+                itemsIndexed(unavailableIds, key = { _, id -> "unavailable:$id" }) { index, id ->
+                    PreferenceGroupItem(isFirst = index == 0, isLast = index == unavailableIds.lastIndex) {
+                        val savedName = remember(providers, id) {
+                            providers.firstNotNullOfOrNull { provider ->
+                                provider.models.firstOrNull { it.id == id }?.let { model ->
+                                    "${provider.name} / ${model.displayName.ifBlank { model.modelId }}"
+                                }
+                            }
+                        }
+                        CheckboxPreference(
+                            title = savedName ?: id,
+                            checked = true,
+                            enabled = allowedIds.size > 1,
+                            checkboxLocation = CheckboxLocation.End,
+                            onCheckedChange = { selectAllowedModel(id, it) },
+                        )
+                    }
+                }
+            }
         }
     }
 }

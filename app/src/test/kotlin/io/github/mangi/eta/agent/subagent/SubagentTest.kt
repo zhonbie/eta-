@@ -787,6 +787,67 @@ class SubagentTest {
     }
 
     @Test
+    fun backgroundResultsAreCollectedBeforeFinalReplyAndKeepSteeringOpen() {
+        val controller = AgentRunController()
+        val requests = mutableListOf<List<String>>()
+        var delivered = false
+        val loop = AgentLoop(
+            config = testModelConfig(),
+            messages = mutableListOf(AgentMessage.userText("检查配置")),
+            tools = emptyList(),
+            provider = singleTurnTextProvider { request ->
+                requests += request.messages.filterIsInstance<AgentMessage.User>().map { it.plainText() }
+                if (requests.size == 1) "先查看子任务结果" else "配置检查完成，已包含补充范围"
+            },
+            toolExecutor = AgentModelClient.ToolExecutor { error("No tool expected") },
+            runController = controller,
+            traceFormatter = AgentTraceFormatter(),
+            onEvent = {},
+            backgroundResultsProvider = { waitForAll ->
+                if (waitForAll && !delivered) {
+                    delivered = true
+                    assertTrue("Waiting for a child must keep user steering open", controller.steer("还要检查超时配置"))
+                    "{\"results\":[{\"name\":\"checker\",\"result\":{\"summary\":\"配置已核查\"}}]}"
+                } else null
+            },
+        )
+        assertEquals("配置检查完成，已包含补充范围", loop.run().content)
+        assertEquals(2, requests.size)
+        assertTrue(requests.last().any { it.contains("配置已核查") && it.contains("子任务结果") })
+        assertTrue(requests.last().last().contains("还要检查超时配置"))
+        assertFalse("A completed parent seals its steering queue", controller.steer("已结束后的消息"))
+    }
+
+    @Test
+    fun backgroundWaitInterruptedByUserSteeringContinuesTheParent() {
+        val controller = AgentRunController()
+        var waits = 0
+        var calls = 0
+        val loop = AgentLoop(
+            config = testModelConfig(),
+            messages = mutableListOf(AgentMessage.userText("检查配置")),
+            tools = emptyList(),
+            provider = singleTurnTextProvider { request ->
+                calls++
+                if (calls == 2) {
+                    assertTrue(request.messages.filterIsInstance<AgentMessage.User>().last().plainText().contains("先停止扫描"))
+                }
+                "已处理"
+            },
+            toolExecutor = AgentModelClient.ToolExecutor { error("No tool expected") },
+            runController = controller,
+            traceFormatter = AgentTraceFormatter(),
+            onEvent = {},
+            backgroundResultsProvider = { waitForAll ->
+                if (waitForAll && waits++ == 0) assertTrue(controller.steer("先停止扫描"))
+                null
+            },
+        )
+        assertEquals("已处理", loop.run().content)
+        assertEquals(2, calls)
+    }
+
+    @Test
     fun agentLoopExecutesMultipleSubagentCallsInParallelAndPreservesOrder() {
         val startedLatch = CountDownLatch(2)
         val events = mutableListOf<AgentEvent>()

@@ -2,6 +2,7 @@ package io.github.mangi.eta.ui.state
 
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
+import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.CompactionOutcome
@@ -878,6 +879,48 @@ class AgentRunMessageProjectorTest {
         val settled = messages.filterIsInstance<ThinkingMessageUi>()
         assertEquals(4, settled[0].elapsedSeconds)
         assertEquals(15, settled[1].elapsedSeconds)
+    }
+
+    @Test
+    fun backgroundActivationRemainsRunningUntilTerminalProgressAndRejectsLateQueuedReceipt() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        val queued = SubagentActivitySnapshot(subagentId = "checker", status = SubagentActivitySnapshot.STATUS_QUEUED)
+        val completed = queued.copy(status = SubagentActivitySnapshot.STATUS_COMPLETED, output = "已核查")
+        val started = projector.startTool(
+            "background-run",
+            AgentEvent.ToolStarted(1, "child-call", "subagent", "核查配置", queued.encodeForWire()),
+            emptyList(),
+        )
+        val receipt = AgentEvent.ToolFinished(1, "child-call", "subagent", "已启动", 0, 0, true, queued.encodeForWire())
+        val activated = projector.finishTool("background-run", receipt, started)
+        assertEquals(ToolActivityStatusUi.Running, (activated.single() as ToolActivityMessageUi).status)
+        val finished = projector.updateSubagentProgress(
+            "background-run",
+            AgentEvent.SubagentProgress(1, "child-call", "checker", "subagent", completed.encodeForWire()),
+            activated,
+        )
+        assertEquals(ToolActivityStatusUi.Success, (finished.single() as ToolActivityMessageUi).status)
+        val lateReceipt = projector.finishTool("background-run", receipt, finished).single() as ToolActivityMessageUi
+        assertEquals(ToolActivityStatusUi.Success, lateReceipt.status)
+        assertEquals(completed.encodeForWire(), lateReceipt.command)
+        val lateProgress = AgentEvent.SubagentProgress(1, "child-call", "checker", "subagent", queued.encodeForWire())
+        assertSame(finished, projector.updateSubagentProgress("background-run", lateProgress, finished))
+    }
+
+    @Test
+    fun backgroundFailureAndCancellationSetTerminalMessageStatus() {
+        val projector = AgentRunMessageProjector { 1_000L }
+        for ((terminal, expected) in listOf(
+            SubagentActivitySnapshot.STATUS_FAILED to ToolActivityStatusUi.Failed,
+            SubagentActivitySnapshot.STATUS_CANCELLED to ToolActivityStatusUi.Unknown,
+        )) {
+            val snapshot = SubagentActivitySnapshot(subagentId = "checker")
+            val started = projector.startTool("run", AgentEvent.ToolStarted(1, "call", "subagent", "", snapshot.encodeForWire()), emptyList())
+            val finished = projector.updateSubagentProgress(
+                "run", AgentEvent.SubagentProgress(1, "call", "checker", "subagent", snapshot.copy(status = terminal).encodeForWire()), started,
+            )
+            assertEquals(expected, (finished.single() as ToolActivityMessageUi).status)
+        }
     }
 
     @Test

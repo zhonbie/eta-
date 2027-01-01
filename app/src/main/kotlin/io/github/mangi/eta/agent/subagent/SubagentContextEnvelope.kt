@@ -25,12 +25,17 @@ internal object SubagentContextEnvelope {
         rootAvailable: Boolean,
         terminalToolsEnabled: Boolean,
         executionContext: TerminalExecutionContext?,
+        depth: Int = 1,
+        maxDepth: Int = 1,
+        maxSteps: Int = 24,
         now: ZonedDateTime = ZonedDateTime.now(ZoneId.systemDefault()),
     ): String = buildString(prompt.length + 768) {
         appendLine("<subagent_context>")
         append("subagent_id: ").appendLine(subagentId)
         append("task_title: ").appendLine(description)
-        appendLine("delegation_depth: 1/1 (do not call `subagent` again; execute directly)")
+        append("delegation_depth: $depth/$maxDepth")
+        appendLine(if (depth >= maxDepth) " (do not call `subagent` again; execute directly)" else " (仅可同步派发，继承只读限制)")
+        appendLine("max_steps: $maxSteps (including the final report)")
         append("context_mode: ").appendLine(if (forked) "fork (seeded with parent completed turns)" else "fresh (clean history)")
         append("access_mode: ").appendLine(if (readonly) "readonly" else "full")
         append("device_time: ").append(now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
@@ -58,7 +63,7 @@ internal object SubagentContextEnvelope {
         if (readonly) {
             append("当前处于只读取证锁（readonly=true）：文件写入/编辑、终端命令执行、设备与个人数据写操作、网页表单输入及屏幕 GUI 手势均已在执行器边界锁定拒绝，请仅调用只读检索与读取工具高效取证。")
         } else {
-            append("当前处于可执行模式：不可嵌套调用 subagent，也不可修改长期记忆（memory_write）、安装技能、创建持久守护进程（terminal_daemon）或管理定时任务。")
+            append("当前处于可执行模式：不可修改长期记忆（memory_write）、安装技能、创建持久守护进程（terminal_daemon）或管理定时任务。")
             append("离屏浏览器（browser_use）已自动隔离至当前子分身专属会话；屏幕 GUI 工具受全局互斥锁排队保护，仅在确需操作无接口第三方应用时优先于后台虚拟屏执行，严禁替用户完成支付、密码输入或不可逆外发确认。")
         }
         appendLine()

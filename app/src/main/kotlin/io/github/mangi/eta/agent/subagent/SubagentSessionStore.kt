@@ -9,6 +9,9 @@ import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.SubagentSessionEntity
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -33,6 +36,26 @@ internal object SubagentSessionStore {
     fun isValidSubagentName(name: String): Boolean =
         name != RESERVED_ROOT_NAME && SUBAGENT_NAME_REGEX.matches(name)
 
+    // 旧版 steps_json 为数组，新版同时保存本次调用元数据，沿用 Room 的分块存储。
+    @Serializable
+    data class ActivityArchive(
+        val steps: List<SubagentStepSnapshot> = emptyList(),
+        val children: List<SubagentActivitySnapshot> = emptyList(),
+        val depth: Int = 1,
+        val maxSteps: Int = 0,
+        val rounds: Int = 0,
+        val routeId: String? = null,
+        val effort: String? = null,
+        val configProviderId: String = "",
+        val configModel: String = "",
+    )
+
+    private val archiveJson = Json { ignoreUnknownKeys = true }
+
+    private fun archive(raw: String): ActivityArchive =
+        if (raw.trimStart().startsWith("[")) ActivityArchive(steps = SubagentActivitySnapshot.decodeSteps(raw))
+        else archiveJson.decodeFromString<ActivityArchive>(raw)
+
     data class SessionRecord(
         val subagentId: String,
         val sessionScopeKey: String,
@@ -40,6 +63,10 @@ internal object SubagentSessionStore {
         val readonly: Boolean,
         val forked: Boolean,
         val modelId: String = "",
+        val routeId: String? = null,
+        val effort: String? = null,
+        val configProviderId: String = "",
+        val configModel: String = "",
         val modelDisplayName: String = "",
         val history: List<AgentModelClient.ConversationMessage> = emptyList(),
         val hasSensitiveReads: Boolean = false,
@@ -79,6 +106,17 @@ internal object SubagentSessionStore {
 
     private val lock = Any()
     private val activeHandles = LinkedHashMap<String, ActiveHandle>()
+    private val pendingHandles = LinkedHashMap<String, ActiveHandle>()
+
+    fun registerPending(
+        parentRunId: String, toolCallId: String, subagentId: String,
+        scope: String, controller: AgentRunController,
+    ): AutoCloseable {
+        synchronized(lock) {
+            pendingHandles[toolCallId] = ActiveHandle(parentRunId, toolCallId, scope, subagentId, controller)
+        }
+        return AutoCloseable { synchronized(lock) { pendingHandles.remove(toolCallId) } }
+    }
     private val memoryBuckets = object : LinkedHashMap<String, MemoryBucket>(8, 0.75f, true) {
         override fun removeEldestEntry(
             eldest: MutableMap.MutableEntry<String, MemoryBucket>?,
@@ -228,7 +266,13 @@ internal object SubagentSessionStore {
         synchronized(lock) {
             if (activeHandles.containsKey(key)) return AcquireResumeOutcome.AlreadyRunning
             val restoredRecord = if (dbEntity != null) {
+                val stored = runCatching { archive(dbEntity.stepsJson) }.getOrNull()
+                    ?: return AcquireResumeOutcome.NotFound
                 SessionRecord(
+                    routeId = stored.routeId,
+                    effort = stored.effort,
+                    configProviderId = stored.configProviderId,
+                    configModel = stored.configModel,
                     subagentId = dbEntity.subagentId,
                     sessionScopeKey = dbEntity.sessionScopeKey,
                     conversationId = dbEntity.conversationId,
@@ -267,7 +311,7 @@ internal object SubagentSessionStore {
         status: String,
         stopReason: String,
         updatedHistory: List<AgentModelClient.ConversationMessage>?,
-        fullSteps: List<SubagentStepSnapshot>,
+        activity: ActivityArchive,
         outputText: String,
         errorText: String?,
         usage: SubagentUsageSnapshot?,
@@ -279,7 +323,7 @@ internal object SubagentSessionStore {
         val now = System.currentTimeMillis()
 
         synchronized(lock) {
-            activeHandles.remove(composeKey(record.sessionScopeKey, record.subagentId))
+            // 保留运行句柄至 finally，避免续接读取尚未落盘的旧历史。
             val bucket = memoryBuckets.getOrPut(record.sessionScopeKey) { MemoryBucket() }
             if (context == null) {
                 bucket.records[record.subagentId] = record.copy(
@@ -297,7 +341,7 @@ internal object SubagentSessionStore {
         if (context != null) {
             val snapshotShell = SubagentActivitySnapshot(
                 subagentId = record.subagentId,
-                steps = fullSteps,
+                steps = activity.steps,
                 usage = usage,
             )
             persistToRoom(
@@ -317,7 +361,7 @@ internal object SubagentSessionStore {
                     status = status,
                     stopReason = stopReason,
                     transcriptJson = AgentConversationCodec.encodeTranscriptForStorage(boundedHistory),
-                    stepsJson = snapshotShell.encodeSteps(),
+                    stepsJson = archiveJson.encodeToString(activity),
                     outputText = outputText,
                     errorText = errorText,
                     usageJson = snapshotShell.encodeUsage(),
@@ -346,12 +390,11 @@ internal object SubagentSessionStore {
         subagentId: String,
     ): Boolean {
         val target = synchronized(lock) {
-            activeHandles.values.firstOrNull { handle ->
+            (activeHandles.values + pendingHandles.values).firstOrNull { handle ->
                 (parentRunId.isBlank() || handle.parentRunId == parentRunId) &&
-                    (
-                        (toolCallId.isNotBlank() && handle.parentToolCallId == toolCallId) ||
-                            (subagentId.isNotBlank() && handle.subagentId == subagentId)
-                        )
+                    (toolCallId.isNotBlank() || subagentId.isNotBlank()) &&
+                    (toolCallId.isBlank() || handle.parentToolCallId == toolCallId) &&
+                    (subagentId.isBlank() || handle.subagentId == subagentId)
             }
         } ?: return false
         target.userCancelled.set(true)
@@ -366,9 +409,13 @@ internal object SubagentSessionStore {
     fun clearConversation(sessionScopeKey: String, context: Context? = null) {
         if (sessionScopeKey.isBlank()) return
         val handlesToStop = synchronized(lock) {
-            memoryBuckets.remove(sessionScopeKey)
-            val matched = activeHandles.values.filter { it.sessionScopeKey == sessionScopeKey }
-            matched.forEach { activeHandles.remove(composeKey(it.sessionScopeKey, it.subagentId)) }
+            fun matches(scope: String) = scope == sessionScopeKey || scope.startsWith("$sessionScopeKey/child/")
+            memoryBuckets.keys.removeAll { matches(it) }
+            val matched = (activeHandles.values + pendingHandles.values).filter { matches(it.sessionScopeKey) }
+            matched.forEach {
+                activeHandles.remove(composeKey(it.sessionScopeKey, it.subagentId))
+                pendingHandles.remove(it.parentToolCallId)
+            }
             matched
         }
         handlesToStop.forEach { handle ->
@@ -399,7 +446,8 @@ internal object SubagentSessionStore {
         val row = runCatching {
             EtaDatabase.get(context).subagentSessionDao().findSession(sessionScopeKey, subagentId)
         }.getOrNull() ?: return@withContext null
-        val steps = SubagentActivitySnapshot.decodeSteps(row.stepsJson)
+        val stored = runCatching { archive(row.stepsJson) }.getOrDefault(ActivityArchive())
+        val steps = stored.steps
         val usage = SubagentActivitySnapshot.decodeUsage(row.usageJson)
         SubagentActivitySnapshot(
             subagentId = row.subagentId,
@@ -410,6 +458,11 @@ internal object SubagentSessionStore {
             description = row.description,
             prompt = row.prompt,
             model = row.modelDisplayName.ifBlank { row.modelId },
+            modelId = row.modelId,
+            children = stored.children,
+            depth = stored.depth,
+            maxSteps = stored.maxSteps,
+            rounds = stored.rounds,
             readonly = row.readonlyMode,
             forked = row.forkedContext,
             status = row.status,

@@ -24,6 +24,8 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.SubagentSettings
 import java.util.ArrayDeque
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -63,12 +65,44 @@ internal class SubagentExecutor(
     private val onProgress: (AgentEvent.SubagentProgress) -> Unit,
     private val concurrencyPool: SubagentConcurrencyPool = GLOBAL_CONCURRENCY_POOL,
     private val nanoTime: () -> Long = System::nanoTime,
+    private val routesProvider: () -> List<SubagentRoute> = { emptyList() },
+    private val routeConfigProvider: ((SubagentRoute, String?) -> AgentModelClient.ModelConfig)? = null,
+    private val restoreConfigProvider: ((String, String, String?, Boolean) -> AgentModelClient.ModelConfig)? = null,
+    private val delegationAllowed: () -> Boolean = { true },
+    private val depth: Int = 1,
+    private val inheritedReadonly: Boolean = false,
+    private val path: String = "",
 ) {
     fun execute(
         parentRound: Int,
         toolCall: AgentModelClient.ToolCall,
+        childController: AgentRunController = AgentRunController(),
+        forkSeed: List<AgentModelClient.ConversationMessage>? = null,
     ): AgentModelClient.ToolResult {
         parentController.throwIfCancelled()
+        childController.throwIfCancelled()
+        if (!delegationAllowed()) return errorResult("SUBAGENT_DISABLED", "子智能体权限已关闭")
+        val settings = settingsProvider()
+        if (depth > settings.effectiveMaxDepth) return errorResult("SUBAGENT_DEPTH_EXCEEDED", "已达委派层级上限")
+        // A parent waits synchronously and holds its permit. Descendants must never queue behind it.
+        val nestedPermit = if (depth == 1) null else {
+            concurrencyPool.tryAcquire(settings.effectiveMaxConcurrent)
+                ?: return errorResult("SUBAGENT_CAPACITY", "当前并发已满，请直接完成，不要重复派发")
+        }
+        return try {
+            runChild(parentRound, toolCall, childController, settings, forkSeed)
+        } finally {
+            nestedPermit?.close()
+        }
+    }
+
+    private fun runChild(
+        parentRound: Int,
+        toolCall: AgentModelClient.ToolCall,
+        childController: AgentRunController,
+        settings: SubagentSettings,
+        forkSeed: List<AgentModelClient.ConversationMessage>?,
+    ): AgentModelClient.ToolResult {
         val args = runCatching { JSONObject(toolCall.argumentsJson) }.getOrNull()
             ?: return errorResult("INVALID_ARGUMENTS", "subagent 参数必须是合法的 JSON 对象")
 
@@ -86,7 +120,7 @@ internal class SubagentExecutor(
         val resumeId = args.optString("resume").trim()
         val requestedName = args.optString("name").trim()
         val requestedFork = args.optBoolean("fork", false)
-        val requestedReadonly = args.optBoolean("readonly", false)
+        val requestedReadonly = inheritedReadonly || args.optBoolean("readonly", false)
         val isResume = resumeId.isNotEmpty()
 
         if (isResume && requestedFork) {
@@ -102,7 +136,27 @@ internal class SubagentExecutor(
             )
         }
 
-        val childController = AgentRunController()
+        if (depth > 1 && args.optBoolean("background")) {
+            return errorResult("MAIN_AGENT_ONLY", "仅主会话可派发后台任务，子任务请直接同步执行")
+        }
+        if (isResume && !SubagentSessionStore.isValidSubagentName(resumeId) &&
+            !Regex("sub_[0-9]+").matches(resumeId)
+        ) return errorResult("INVALID_SUBAGENT_NAME", "只能续接当前层级的子任务")
+        val effort = args.optString("reasoning_effort").trim().ifEmpty { null }
+        val route = try {
+            val routes = if (settings.allowModelSelection && args.has("provider")) routesProvider() else emptyList()
+            SubagentRoute.select(routes, args)
+        } catch (e: Exception) {
+            return errorResult("SUBAGENT_ROUTE_ERROR", e.message.orEmpty())
+        }
+        fun config(forked: Boolean, selected: SubagentRoute?, reasoning: String?): AgentModelClient.ModelConfig =
+            if (selected == null) configProvider(forked)
+            else requireNotNull(routeConfigProvider).invoke(selected, reasoning)
+        val initialConfig = try {
+            if (isResume) null else config(requestedFork, route, effort)
+        } catch (e: Exception) {
+            return errorResult("SUBAGENT_CONFIG_ERROR", e.message.orEmpty())
+        }
         val controllerBinding = parentController.register(childController::cancel)
 
         val record: SubagentSessionStore.SessionRecord
@@ -139,7 +193,7 @@ internal class SubagentExecutor(
                     }
                 }
             } else {
-                val seedHistory = if (requestedFork) forkHistoryProvider() else emptyList()
+                val seedHistory = if (requestedFork) forkSeed ?: forkHistoryProvider() else emptyList()
                 when (
                     val created = SubagentSessionStore.createNew(
                         context = appContext,
@@ -157,7 +211,7 @@ internal class SubagentExecutor(
                     )
                 ) {
                     is SubagentSessionStore.CreateOutcome.Created -> {
-                        record = created.record
+                        record = created.record.copy(routeId = route?.id, effort = effort)
                         activeHandle = created.handle
                     }
                     is SubagentSessionStore.CreateOutcome.InvalidName -> {
@@ -184,7 +238,7 @@ internal class SubagentExecutor(
         }
 
         val subagentId = record.subagentId
-        val effectiveReadonly = if (isResume && args.has("readonly")) {
+        val effectiveReadonly = if (isResume && (inheritedReadonly || args.has("readonly"))) {
             // 续接时只允许收紧为只读，不允许将原本只读实例中途提权为可写。
             record.readonly || requestedReadonly
         } else {
@@ -196,17 +250,28 @@ internal class SubagentExecutor(
             forked = effectiveForked,
         )
 
-        val settings = runCatching { settingsProvider() }.getOrDefault(SubagentSettings())
+        val maxSteps = settings.stepBudget(args.opt("max_steps")?.toString()?.toIntOrNull(), effectiveReadonly, rawPrompt)
         val resolvedConfig = runCatching {
-            configProvider(effectiveForked)
+            initialConfig ?: if (restoreConfigProvider != null && record.configProviderId.isNotEmpty() && record.configModel.isNotEmpty()) {
+                restoreConfigProvider.invoke(record.configProviderId, record.configModel, record.effort, record.routeId != null)
+            } else config(effectiveForked, record.routeId?.let { id ->
+                require(settings.allowModelSelection) { "模型选择已关闭，不能续接此路由" }
+                routesProvider().singleOrNull { it.id == id } ?: error("原子任务模型已不可用或未授权")
+            }, record.effort)
         }.getOrElse { throwable ->
             SubagentSessionStore.releaseActive(sessionScopeKey, subagentId)
             controllerBinding.close()
             return errorResult("SUBAGENT_CONFIG_ERROR", throwable.message ?: "无法加载子智能体模型配置")
         }
 
+        val pinnedRecord = record.copy(
+            configProviderId = resolvedConfig.providerId, configModel = resolvedConfig.model,
+            effort = resolvedConfig.effectiveReasoningEffort.wireValue,
+        )
         val modelLabel = resolvedConfig.modelDisplayName.ifBlank { resolvedConfig.model }
         val tracker = StepTracker(
+            depth = depth,
+            maxSteps = maxSteps,
             subagentId = subagentId,
             modeLabel = modeLabel,
             description = description,
@@ -223,7 +288,8 @@ internal class SubagentExecutor(
 
         var lastEmitNanos = 0L
         var lastEmittedJson: String? = null
-        fun publishSnapshot(force: Boolean): String {
+        val publishLock = Any()
+        fun publishSnapshot(force: Boolean): String = synchronized(publishLock) {
             val now = nanoTime()
             if (!force && lastEmittedJson != null && now - lastEmitNanos < PROGRESS_THROTTLE_NANOS) {
                 return lastEmittedJson.orEmpty()
@@ -243,22 +309,23 @@ internal class SubagentExecutor(
                     snapshotJson = encoded,
                 ),
             )
-            return encoded
+            encoded
         }
 
-        publishSnapshot(force = true)
+        val childPath = path + subagentId
 
         val resourceScope = SubagentResourceScope(
             parentBrowserKey = sessionScopeKey,
             parentRunId = parentRunId.ifBlank { sessionScopeKey },
-            subagentId = subagentId,
+            subagentId = childPath,
             isCancelled = { childController.isCancelled || parentController.isCancelled },
         )
         val resourceCancelBinding = childController.register(resourceScope::close)
 
         var permit: AutoCloseable? = null
         return try {
-            permit = concurrencyPool.acquire(
+            publishSnapshot(force = true)
+            if (depth == 1) permit = concurrencyPool.acquire(
                 maxConcurrent = settings.effectiveMaxConcurrent,
                 isCancelled = { childController.isCancelled || parentController.isCancelled },
                 onQueued = {
@@ -279,15 +346,51 @@ internal class SubagentExecutor(
                     prompt = rawPrompt,
                     readonly = effectiveReadonly,
                     forked = effectiveForked,
+                    depth = depth,
+                    maxDepth = settings.effectiveMaxDepth,
+                    maxSteps = maxSteps,
                     rootAvailable = capabilitiesSnapshot.rootAvailable,
                     terminalToolsEnabled = resolvedConfig.terminalTools,
                     executionContext = executionContext,
                 )
             }
 
-            val scopedDelegate = scopedToolsFactory(subagentId, childController, resourceScope)
+            val scopedDelegate = scopedToolsFactory(childPath, childController, resourceScope)
+            val historyRef = AtomicReference<() -> List<AgentModelClient.ConversationMessage>> { record.history }
+            val nested by lazy {
+                SubagentExecutor(
+                    appContext = appContext, parentRunId = parentRunId,
+                    sessionScopeKey = "$sessionScopeKey/child/$subagentId", conversationId = conversationId,
+                    parentController = childController, settingsProvider = settingsProvider,
+                    configProvider = { fork ->
+                        if (fork) resolvedConfig else configProvider(false)
+                    },
+                    providerFactory = providerFactory, capabilitiesProvider = capabilitiesProvider,
+                    scopedToolsFactory = scopedToolsFactory, skillContext = skillContext, memoryContext = memoryContext,
+                    roleplayContext = if (effectiveForked) roleplayContext else null,
+                    extraSystemContext = extraSystemContext, deviceProfile = deviceProfile,
+                    additionalToolsProvider = additionalToolsProvider, parentToolFilter = parentToolFilter,
+                    forkHistoryProvider = { historyRef.get().invoke() }, executionContext = executionContext,
+                    onProgress = { event ->
+                        SubagentActivitySnapshot.decode(event.snapshotJson)?.let { snapshot ->
+                            tracker.updateDescendant(snapshot)
+                            publishSnapshot(force = !snapshot.isActive)
+                        }
+                    },
+                    concurrencyPool = concurrencyPool, routesProvider = routesProvider,
+                    routeConfigProvider = routeConfigProvider, restoreConfigProvider = restoreConfigProvider, delegationAllowed = delegationAllowed,
+                    depth = depth + 1, inheritedReadonly = effectiveReadonly, path = "$childPath/",
+                )
+            }
             val guardedToolExecutor = AgentModelClient.ToolExecutor { subCall ->
                 childController.throwIfCancelled()
+                if (subCall.name == AgentSubagentToolCatalog.TOOL_NAME && depth < settings.effectiveMaxDepth) {
+                    // Provider call ids may repeat across branches. A local id uniquely targets cancellation.
+                    return@ToolExecutor nested.execute(subCall.round, subCall.copy(id = UUID.randomUUID().toString()))
+                }
+                if (subCall.name == AgentSubagentToolCatalog.LIST_MODELS && depth < settings.effectiveMaxDepth) {
+                    return@ToolExecutor AgentModelClient.ToolResult(SubagentRoute.list(routesProvider(), JSONObject(subCall.argumentsJson)))
+                }
                 when (
                     val decision = SubagentToolGuard.evaluate(
                         toolName = subCall.name,
@@ -326,7 +429,8 @@ internal class SubagentExecutor(
                 extraSystemContext = extraSystemContext,
                 deviceProfile = deviceProfile,
                 toolFilter = parentToolFilter,
-                maxRounds = settings.effectiveMaxSteps,
+                maxRounds = maxSteps,
+                onForkHistoryProviderReady = { historyRef.set(it) },
                 repeatToolBreakerEnabled = true,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
@@ -341,7 +445,7 @@ internal class SubagentExecutor(
             tracker.markCompleted(response.content, stopReason)
             SubagentSessionStore.settle(
                 context = appContext,
-                record = record.copy(readonly = effectiveReadonly),
+                record = pinnedRecord.copy(readonly = effectiveReadonly),
                 parentToolCallId = toolCall.id,
                 description = description,
                 prompt = rawPrompt,
@@ -350,7 +454,7 @@ internal class SubagentExecutor(
                 status = SubagentActivitySnapshot.STATUS_COMPLETED,
                 stopReason = stopReason,
                 updatedHistory = updatedHistory,
-                fullSteps = tracker.fullSteps(),
+                activity = tracker.archive(pinnedRecord),
                 outputText = response.content,
                 errorText = null,
                 usage = tracker.currentUsage(),
@@ -412,7 +516,7 @@ internal class SubagentExecutor(
 
             SubagentSessionStore.settle(
                 context = appContext,
-                record = record.copy(readonly = effectiveReadonly),
+                record = pinnedRecord.copy(readonly = effectiveReadonly),
                 parentToolCallId = toolCall.id,
                 description = description,
                 prompt = rawPrompt,
@@ -425,7 +529,7 @@ internal class SubagentExecutor(
                 },
                 stopReason = stopReason,
                 updatedHistory = updatedHistory,
-                fullSteps = tracker.fullSteps(),
+                activity = tracker.archive(pinnedRecord),
                 outputText = partialText,
                 errorText = errorMessage,
                 usage = tracker.currentUsage(),
@@ -639,6 +743,12 @@ internal class SubagentExecutor(
         private val waiters = ArrayDeque<Any>()
         private var activeCount = 0
 
+        fun tryAcquire(maxConcurrent: Int): AutoCloseable? = lock.withLock {
+            if (activeCount >= maxConcurrent || waiters.isNotEmpty()) return null
+            activeCount++
+            PermitRelease()
+        }
+
         fun acquire(
             maxConcurrent: Int,
             isCancelled: () -> Boolean,
@@ -723,7 +833,11 @@ internal class SubagentExecutor(
         private val parentRunId: String,
         private val parentToolCallId: String,
         private val sessionScopeKey: String,
+        private val depth: Int,
+        private val maxSteps: Int,
     ) {
+        private val children = linkedMapOf<String, SubagentActivitySnapshot>()
+        private var rounds = 0
         private val lock = Any()
         private val steps = mutableListOf<SubagentStepSnapshot>()
         private var totalToolSteps = 0
@@ -758,6 +872,7 @@ internal class SubagentExecutor(
             when (event) {
                 is AgentEvent.RoundStarted -> {
                     status = SubagentActivitySnapshot.STATUS_RUNNING
+                    rounds = event.round
                     pendingStepUsage = null
                     currentAction = if (event.round <= 1) {
                         AppStrings.get(R.string.subagent_i18n_action_thinking, "正在思考…")
@@ -976,7 +1091,16 @@ internal class SubagentExecutor(
 
         fun toolCount(): Int = synchronized(lock) { totalToolSteps }
 
-        fun fullSteps(): List<SubagentStepSnapshot> = synchronized(lock) { steps.toList() }
+        fun updateDescendant(child: SubagentActivitySnapshot) = synchronized(lock) {
+            children[child.parentToolCallId] = child.summary()
+        }
+
+        fun archive(record: SubagentSessionStore.SessionRecord) = synchronized(lock) {
+            SubagentSessionStore.ActivityArchive(
+                steps.toList(), children.values.toList(), depth, maxSteps, rounds, record.routeId, record.effort,
+                record.configProviderId, record.configModel,
+            )
+        }
 
         fun currentUsage(): SubagentUsageSnapshot? = synchronized(lock) { buildUsageSnapshotLocked() }
 
@@ -1001,6 +1125,8 @@ internal class SubagentExecutor(
                 stopReason = stopReason,
                 currentAction = currentAction,
                 steps = retainedSteps,
+                children = children.values.toList(),
+                depth = depth, maxSteps = maxSteps, rounds = rounds,
                 output = liveOutput,
                 error = errorText,
                 usage = buildUsageSnapshotLocked(),
@@ -1020,14 +1146,15 @@ internal class SubagentExecutor(
         }
 
         private fun buildUsageSnapshotLocked(): SubagentUsageSnapshot? {
+            val descendants = children.values.mapNotNull { it.usage }
             val settled = latestTurnUsage
             val pending = pendingStepUsage
-            val totalInput = (settled?.inputTokens ?: 0) + (pending?.inputTokens ?: 0) + compactionInputTokens
-            val totalCached = (settled?.cachedTokens ?: 0) + (pending?.cachedTokens ?: 0) + compactionCachedTokens
-            val totalCacheWrite = (settled?.cacheWriteTokens ?: 0) + (pending?.cacheWriteTokens ?: 0) + compactionCacheWriteTokens
-            val totalOutput = (settled?.outputTokens ?: 0) + (pending?.outputTokens ?: 0) + compactionOutputTokens
-            val totalReasoning = (settled?.reasoningTokens ?: 0) + (pending?.reasoningTokens ?: 0) + compactionReasoningTokens
-            val totalLlmMs = (settled?.llmMs ?: 0L) + (pending?.llmMs ?: 0L) + compactionLlmMs
+            val totalInput = (settled?.inputTokens ?: 0) + (pending?.inputTokens ?: 0) + compactionInputTokens + descendants.sumOf { it.inputTokens }
+            val totalCached = (settled?.cachedTokens ?: 0) + (pending?.cachedTokens ?: 0) + compactionCachedTokens + descendants.sumOf { it.cachedTokens }
+            val totalCacheWrite = (settled?.cacheWriteTokens ?: 0) + (pending?.cacheWriteTokens ?: 0) + compactionCacheWriteTokens + descendants.sumOf { it.cacheWriteTokens }
+            val totalOutput = (settled?.outputTokens ?: 0) + (pending?.outputTokens ?: 0) + compactionOutputTokens + descendants.sumOf { it.outputTokens }
+            val totalReasoning = (settled?.reasoningTokens ?: 0) + (pending?.reasoningTokens ?: 0) + compactionReasoningTokens + descendants.sumOf { it.reasoningTokens }
+            val totalLlmMs = (settled?.llmMs ?: 0L) + (pending?.llmMs ?: 0L) + compactionLlmMs + descendants.sumOf { it.llmMs }
             return if (
                 totalInput > 0 || totalCached > 0 || totalCacheWrite > 0 || totalOutput > 0 || totalLlmMs > 0L
             ) {

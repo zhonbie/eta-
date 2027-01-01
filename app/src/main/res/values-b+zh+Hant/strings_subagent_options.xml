@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subagent_settings_depth">最大委派層數</string>
+    <string name="subagent_settings_depth_hint">1 層時只有主智能體能分派任務。每增加一層，子智能體就能再向下分派一次。</string>
+    <string name="subagent_settings_depth_item">%1$d 層</string>
+    <string name="subagent_settings_auto_steps">依任務自動分配步數</string>
+    <string name="subagent_settings_auto_steps_hint">上層智能體依任務難度分配步數，不超過下方上限。關閉後，每個任務都使用相同的步數上限。</string>
+    <string name="subagent_settings_allowed_models">可選模型</string>
+    <string name="subagent_settings_choose_model">允許智能體選擇模型</string>
+    <string name="subagent_settings_choose_model_hint">分派新的獨立任務時，上層智能體可從你勾選的模型中選擇。</string>
+    <string name="subagent_settings_no_models">請先在服務商設定中新增或啟用模型。</string>
+    <string name="subagent_settings_pick_first">請至少勾選一個可用模型，勾選後設定才會生效。</string>
+    <string name="subagent_settings_picked_count">已選 %1$d 個可用模型，至少保留一個。</string>
+    <string name="subagent_settings_unavailable">已儲存但暫時無法使用</string>
+</resources>

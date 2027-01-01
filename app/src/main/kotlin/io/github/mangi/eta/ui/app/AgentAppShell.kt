@@ -97,7 +97,7 @@ import androidx.compose.runtime.setValue
  * Agent App 统一壳层。
  *
  * - 负责全局 Scaffold、状态栏/横向安全边距、顶层工具栏。
- * - 首页工具栏只保留历史入口与溢出菜单，保持聊天舞台干净。
+ * - 首页工具栏按当前会话显示子智能体入口。
  * - 非首页子路由统一提供返回按钮与标题，避免每个页面各自像独立设置页。
  * - Settings 由标准二级页骨架自己提供 TopAppBar，壳层在此路由不重复绘制。
  */
@@ -136,6 +136,7 @@ internal fun AgentAppShell(
     modifier: Modifier = Modifier,
     homeTitle: String? = null,
     homeHeader: (@Composable () -> Unit)? = null,
+    homeSubagents: (@Composable () -> Unit)? = null,
     homeActions: (@Composable () -> Unit)? = null,
     homeCharacter: RoleplayChatUi? = null,
     homeModelPickerState: AgentModelPickerUiState? = null,
@@ -210,6 +211,7 @@ internal fun AgentAppShell(
                         onOpenBrowser = onOpenBrowser,
                         homeTitle = homeTitle,
                         homeHeader = homeHeader,
+                        homeSubagents = homeSubagents,
                         homeActions = homeActions,
                         homeCharacter = homeCharacter,
                         homeModelPickerState = homeModelPickerState,
@@ -304,6 +306,7 @@ private fun AgentTopBar(
     onOpenBrowser: () -> Unit,
     homeTitle: String?,
     homeHeader: (@Composable () -> Unit)?,
+    homeSubagents: (@Composable () -> Unit)?,
     homeActions: (@Composable () -> Unit)?,
     homeCharacter: RoleplayChatUi?,
     homeModelPickerState: AgentModelPickerUiState?,
@@ -324,6 +327,7 @@ private fun AgentTopBar(
             onOpenTerminal = onOpenTerminal,
             onOpenBrowser = onOpenBrowser,
             onEditCurrentProject = onEditCurrentProject,
+            subagents = homeSubagents,
             actions = homeActions,
             compactNavigation = homeHeader != null,
         ) { topBarBackdrop ->
@@ -362,6 +366,7 @@ private fun HomeTopBar(
     onOpenTerminal: () -> Unit,
     onOpenBrowser: () -> Unit,
     onEditCurrentProject: (() -> Unit)? = null,
+    subagents: (@Composable () -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     compactNavigation: Boolean = false,
     centerContent: @Composable (Backdrop?) -> Unit,
@@ -454,6 +459,7 @@ private fun HomeTopBar(
             ) {
                 centerContent(buttonBackdrop)
             }
+            subagents?.invoke()
             if (actions != null) actions()
             else TopBarOverflowMenu(
                 backdrop = buttonBackdrop,

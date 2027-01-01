@@ -68,12 +68,12 @@ internal object SubagentToolGuard {
                 message = "工具名称不能为空",
             )
         }
-        if (normalized == AgentSubagentToolCatalog.TOOL_NAME ||
+        if (normalized in AgentSubagentToolCatalog.names ||
             normalized == AgentSubagentToolCatalog.LEGACY_PROFILE_TOOL_NAME
         ) {
             return ToolExecutionDecision.Reject(
                 code = "SUBAGENT_DEPTH_EXCEEDED",
-                message = "当前已处于子智能体层级（depth=1/1），禁止嵌套派发 subagent；请直接使用基础工具完成当前子任务。",
+                message = "当前已达到委派层级上限或请求了主会话专用的代理控制工具；请直接使用基础工具完成当前子任务。",
             )
         }
         if (normalized in ROOT_EXCLUSIVE_TOOLS) {

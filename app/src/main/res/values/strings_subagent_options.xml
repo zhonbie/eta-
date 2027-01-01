@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subagent_settings_depth">Delegation depth</string>
+    <string name="subagent_settings_depth_hint">At level 1, only the main agent can delegate. Each extra level lets subagents delegate one level further.</string>
+    <string name="subagent_settings_depth_item">Level %1$d</string>
+    <string name="subagent_settings_auto_steps">Assign steps automatically</string>
+    <string name="subagent_settings_auto_steps_hint">The parent agent sets a step limit for each task within the maximum below. Turn this off to use the same limit for every task.</string>
+    <string name="subagent_settings_allowed_models">Allowed models</string>
+    <string name="subagent_settings_choose_model">Let agents choose a model</string>
+    <string name="subagent_settings_choose_model_hint">When delegating a new independent task, the parent agent can choose from the models you select below.</string>
+    <string name="subagent_settings_no_models">Add or enable a model in provider settings first.</string>
+    <string name="subagent_settings_pick_first">Select at least one available model to enable model selection.</string>
+    <string name="subagent_settings_picked_count">Selected and available (%1$d). Keep at least one model selected.</string>
+    <string name="subagent_settings_unavailable">Saved but unavailable</string>
+</resources>

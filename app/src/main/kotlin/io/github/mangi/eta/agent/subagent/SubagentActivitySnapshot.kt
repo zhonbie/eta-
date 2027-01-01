@@ -72,12 +72,24 @@ internal data class SubagentActivitySnapshot(
     val parentToolCallId: String = "",
     /** 会话持久化作用域键，供面板从本地 Room 懒加载未折叠完整记录。 */
     val sessionScopeKey: String = "",
+    val depth: Int = 1,
+    val maxSteps: Int = 0,
+    val rounds: Int = 0,
+    val children: List<SubagentActivitySnapshot> = emptyList(),
 ) {
     val toolStepCount: Int
         get() = maxOf(totalToolSteps, steps.count { it.kind == SubagentStepSnapshot.KIND_TOOL })
 
     val isActive: Boolean
         get() = status == STATUS_RUNNING || status == STATUS_QUEUED
+
+    /** Room 保存完整详情，跨进程的后代仅发送可定位的轻量摘要。 */
+    fun summary(): SubagentActivitySnapshot = copy(
+        prompt = "", steps = emptyList(), output = "", error = error?.truncateWithEllipsis(96),
+        omittedSteps = omittedSteps + steps.size, currentAction = currentAction.truncateWithEllipsis(80),
+        model = model.takeUtf16Safe(120), modelId = modelId.takeUtf16Safe(120),
+        children = children.map { it.summary() },
+    )
 
     fun encode(): String = json.encodeToString(this)
 
@@ -86,7 +98,9 @@ internal data class SubagentActivitySnapshot(
     fun encodeUsage(): String = usage?.let { json.encodeToString(it) }.orEmpty()
 
     fun encodeForWire(maxChars: Int = WIRE_BUDGET_CHARS): String =
-        boundedForWire(maxChars).encode()
+        boundedForWire(maxChars).encodeWire()
+
+    private fun encodeWire(): String = wireJson.encodeToString(this)
 
     /**
      * 按真实序列化长度将快照收敛到 [maxChars] 个 UTF-16 单元内，同时保持 JSON 合法。
@@ -100,9 +114,11 @@ internal data class SubagentActivitySnapshot(
         } else {
             this
         }
-        if (normalizedBase.encode().length <= budget) return normalizedBase
+        if (normalizedBase.encodeWire().length <= budget) return normalizedBase
 
         var candidate = normalizedBase.copy(
+            children = children.map { it.summary() },
+            modelId = modelId.takeUtf16Safe(MAX_MODEL_CHARS),
             subagentId = normalizedBase.subagentId.takeUtf16Safe(MAX_ID_CHARS),
             subagentType = normalizedBase.subagentType.takeUtf16Safe(MAX_TYPE_CHARS),
             description = normalizedBase.description.truncateWithEllipsis(MAX_DESCRIPTION_CHARS),
@@ -117,7 +133,22 @@ internal data class SubagentActivitySnapshot(
             sessionScopeKey = normalizedBase.sessionScopeKey.takeUtf16Safe(MAX_SCOPE_CHARS),
             totalToolSteps = preservedToolSteps,
         )
-        if (candidate.encode().length <= budget) return candidate
+        if (candidate.encodeWire().length <= budget) return candidate
+
+        if (candidate.children.isNotEmpty()) {
+            val prioritized = candidate.children.sortedByDescending { it.isActive }
+            var left = budget * 2 / 3
+            val retained = mutableListOf<SubagentActivitySnapshot>()
+            for (child in prioritized) {
+                val compact = if (child.encodeWire().length <= left) child else child.copy(children = emptyList())
+                val cost = compact.encodeWire().length + 1
+                if (cost <= left) {
+                    retained += compact
+                    left -= cost
+                }
+            }
+            candidate = candidate.copy(children = retained)
+        }
 
         // 第一级：先压缩长汇报与提示词，保留完整步骤时间线。
         val textTiers = listOf(
@@ -131,7 +162,7 @@ internal data class SubagentActivitySnapshot(
                 output = candidate.output.truncateWithEllipsis(outputLimit),
                 prompt = candidate.prompt.truncateWithEllipsis(promptLimit),
             )
-            if (candidate.encode().length <= budget) return candidate
+            if (candidate.encodeWire().length <= budget) return candidate
         }
 
         // 第二级：优先保留最近步骤的详情，压缩早期步骤详情。
@@ -155,7 +186,7 @@ internal data class SubagentActivitySnapshot(
                         )
                     },
                 )
-                if (candidate.encode().length <= budget) return candidate
+                if (candidate.encodeWire().length <= budget) return candidate
             }
         }
 
@@ -170,7 +201,7 @@ internal data class SubagentActivitySnapshot(
                     steps = remaining,
                     omittedSteps = baseOmitted + dropCount,
                 )
-                if (shrunk.encode().length <= budget) return shrunk
+                if (shrunk.encodeWire().length <= budget) return shrunk
                 val step = ((allSteps.size - dropCount) / 3).coerceAtLeast(1)
                 dropCount = if (dropCount == allSteps.size) {
                     allSteps.size + 1
@@ -182,7 +213,7 @@ internal data class SubagentActivitySnapshot(
                 steps = emptyList(),
                 omittedSteps = baseOmitted + allSteps.size,
             )
-            if (candidate.encode().length <= budget) return candidate
+            if (candidate.encodeWire().length <= budget) return candidate
         }
 
         // 第四级：极端转义元数据兜底，清空正文并逐步收紧各元数据长度，确保永不超限。
@@ -190,12 +221,13 @@ internal data class SubagentActivitySnapshot(
             prompt = "",
             output = "",
             steps = emptyList(),
+            children = emptyList(),
             parentRunId = "",
             parentToolCallId = "",
             sessionScopeKey = "",
         )
         var fieldLimit = 120
-        while (candidate.encode().length > budget && fieldLimit > 0) {
+        while (candidate.encodeWire().length > budget && fieldLimit > 0) {
             candidate = candidate.copy(
                 subagentId = candidate.subagentId.takeUtf16Safe(fieldLimit.coerceAtMost(MAX_ID_CHARS)),
                 subagentType = candidate.subagentType.takeUtf16Safe(fieldLimit.coerceAtMost(MAX_TYPE_CHARS)),
@@ -205,21 +237,33 @@ internal data class SubagentActivitySnapshot(
                 currentAction = candidate.currentAction.truncateWithEllipsis(fieldLimit),
                 error = candidate.error?.truncateWithEllipsis(fieldLimit),
             )
-            if (candidate.encode().length <= budget) return candidate
+            if (candidate.encodeWire().length <= budget) return candidate
             fieldLimit /= 2
         }
-        if (candidate.encode().length > budget) {
+        if (candidate.encodeWire().length > budget) {
             candidate = SubagentActivitySnapshot(
                 subagentId = candidate.subagentId.takeUtf16Safe(24),
                 subagentType = candidate.subagentType.takeUtf16Safe(24).ifBlank { DEFAULT_MODE_LABEL },
                 readonly = candidate.readonly,
                 forked = candidate.forked,
-                status = candidate.status,
+                status = candidate.status.takeIf { it in setOf(STATUS_QUEUED, STATUS_RUNNING, STATUS_COMPLETED, STATUS_FAILED, STATUS_CANCELLED) }
+                    ?: STATUS_FAILED,
                 stopReason = candidate.stopReason.takeUtf16Safe(24),
                 usage = candidate.usage,
                 totalToolSteps = preservedToolSteps,
                 omittedSteps = candidate.omittedSteps,
             )
+        }
+        // Even a few control characters expand sixfold in JSON. Keep counters
+        // and usage, then reduce the remaining identifiers until they fit.
+        var finalFieldLimit = 12
+        while (candidate.encodeWire().length > budget && finalFieldLimit >= 0) {
+            candidate = candidate.copy(
+                subagentId = candidate.subagentId.takeUtf16Safe(finalFieldLimit),
+                subagentType = candidate.subagentType.takeUtf16Safe(finalFieldLimit),
+                stopReason = candidate.stopReason.takeUtf16Safe(finalFieldLimit),
+            )
+            finalFieldLimit = if (finalFieldLimit == 0) -1 else finalFieldLimit / 2
         }
         return candidate
     }
@@ -250,7 +294,7 @@ internal data class SubagentActivitySnapshot(
         private const val MIN_WIRE_BUDGET_CHARS = 512
         private const val RECENT_STEPS_PRIORITY_COUNT = 4
         private const val MAX_ID_CHARS = 64
-        private const val MAX_SCOPE_CHARS = 128
+        private const val MAX_SCOPE_CHARS = 256
         private const val MAX_TYPE_CHARS = 48
         private const val MAX_DESCRIPTION_CHARS = 120
         private const val MAX_PROMPT_CHARS = 4_000
@@ -263,6 +307,10 @@ internal data class SubagentActivitySnapshot(
             ignoreUnknownKeys = true
             encodeDefaults = true
         }
+
+        // Defaults are recoverable through the same serializer. Omitting them
+        // reserves the minimum wire budget for actual identity and usage.
+        private val wireJson = Json(json) { encodeDefaults = false }
 
         fun modeLabel(readonly: Boolean, forked: Boolean): String = when {
             forked && readonly -> "fork·ro"

@@ -26,7 +26,8 @@ internal interface SubagentSessionDao : ChunkedTextDao {
     )
     suspend fun listDigests(sessionScopeKey: String, limit: Int = 12): List<SubagentSessionDigestRow>
 
-    @Query("DELETE FROM subagent_sessions WHERE session_scope_key = :sessionScopeKey OR conversation_id = :sessionScopeKey")
+    @Query("DELETE FROM subagent_sessions WHERE session_scope_key = :sessionScopeKey OR conversation_id = :sessionScopeKey " +
+        "OR substr(session_scope_key, 1, length(:sessionScopeKey) + 7) = :sessionScopeKey || '/child/'")
     suspend fun deleteByScope(sessionScopeKey: String)
 
     @Query("DELETE FROM subagent_sessions WHERE conversation_id IS NULL AND updated_at < :cutoffMs")

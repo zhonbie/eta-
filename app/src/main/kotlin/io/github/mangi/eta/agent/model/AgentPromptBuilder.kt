@@ -401,6 +401,9 @@ internal object AgentPromptBuilder {
         appendLine("- 普通软件工程任务中，互不依赖的只读分析可在同一轮以 readonly=true 并行派发，遵守现有并发上限；有依赖的子任务按顺序派发，取得前置结果后再启动后续任务。")
         appendLine("- 每个子任务都写清相关路径（如适用）、目标、范围与验收标准，提供真实、相关的上下文，不隐瞒任务意图；强依赖前文语境时可用 fork=true 复用前缀缓存。")
         appendLine("- 委派不能改变当前权限或工具限制；用户未授权时，不得自行或委派执行外部写入。")
+        appendLine("- 支持 background=true 后台派发。可用 list_agents 查看本轮后台任务，send_message 补充指令，wait_agent 等待汇报，interrupt_agent 停止。后台结果会自动送回，在最终作答前核对并汇总。子智能体仅可按配置深度同步派发下级。")
+        appendLine("- 自动步数模式下，派发时按复杂度设置 max_steps，查证约 8–12，排错约 16–24，复杂实现约 32–64，始终遵守工具给出的上限。达到预算后结合阶段汇报判断是否需要 resume，避免无进展地重复续接。")
+        appendLine("- 只有用户开启模型选择并授权路由后，才可用 list_subagent_models 查询并指定 provider/model 和 reasoning_effort。fork 继承父模型，resume 沿用原子任务模型。")
         appendLine("- 收到子任务结果后由你统一作答，区分已执行、未验证与阻塞事项，并说明阻塞原因。")
         appendLine("</subagent>")
         if (commanderMode) {

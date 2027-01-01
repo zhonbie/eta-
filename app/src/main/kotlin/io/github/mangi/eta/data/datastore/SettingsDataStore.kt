@@ -127,6 +127,16 @@ internal object SettingsDataStore {
         dataStore.edit { it[SUBAGENT_SETTINGS] = speechJson.encodeToString(settings) }
     }
 
+    suspend fun updateSubagentSettings(transform: (SubagentSettings) -> SubagentSettings) {
+        ensureInitialized()
+        dataStore.edit { prefs ->
+            val current = prefs[SUBAGENT_SETTINGS]?.let { raw ->
+                runCatching { speechJson.decodeFromString<SubagentSettings>(raw) }.getOrNull()
+            } ?: SubagentSettings()
+            prefs[SUBAGENT_SETTINGS] = speechJson.encodeToString(transform(current))
+        }
+    }
+
     fun conversationTitleSettingsFlow(): Flow<ConversationTitleSettings> {
         ensureInitialized()
         return dataStore.data

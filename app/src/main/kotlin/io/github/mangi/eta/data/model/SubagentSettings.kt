@@ -15,6 +15,10 @@ internal data class SubagentSettings(
     val reasoningEffort: String? = null,
     val maxConcurrent: Int = DEFAULT_MAX_CONCURRENT,
     val maxSteps: Int = DEFAULT_MAX_STEPS,
+    val autoSteps: Boolean = true,
+    val maxDepth: Int = 1,
+    val allowModelSelection: Boolean = false,
+    val allowedModelIds: List<String> = emptyList(),
 ) {
     val resolvedReasoningEffort: ReasoningEffort?
         get() = ReasoningEffort.fromWireValue(reasoningEffort)
@@ -24,6 +28,16 @@ internal data class SubagentSettings(
 
     val effectiveMaxSteps: Int
         get() = maxSteps.coerceIn(MIN_MAX_STEPS, MAX_MAX_STEPS)
+
+    val effectiveMaxDepth: Int
+        get() = maxDepth.coerceIn(1, 3)
+
+    /** 每次派发独立计算。无有效建议时，短只读查证采用小预算，其他任务保留完整上限。 */
+    fun stepBudget(requested: Int?, readonly: Boolean, prompt: String): Int {
+        if (!autoSteps) return effectiveMaxSteps
+        val fallback = if (readonly && prompt.length <= 240) 12 else effectiveMaxSteps
+        return (requested?.takeIf { it > 0 } ?: fallback).coerceIn(MIN_MAX_STEPS, effectiveMaxSteps)
+    }
 
     companion object {
         const val DEFAULT_MAX_CONCURRENT = 3
@@ -35,6 +49,6 @@ internal data class SubagentSettings(
         const val MAX_MAX_STEPS = 64
 
         val CONCURRENT_CHOICES = listOf(2, 3, 4, 6, 8)
-        val MAX_STEPS_CHOICES = listOf(16, 24, 32, 48)
+        val MAX_STEPS_CHOICES = listOf(8, 16, 24, 32, 48, 64)
     }
 }

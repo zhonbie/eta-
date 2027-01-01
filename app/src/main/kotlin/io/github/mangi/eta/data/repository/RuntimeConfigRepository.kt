@@ -2,6 +2,7 @@ package io.github.mangi.eta.data.repository
 
 import android.content.SharedPreferences
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.subagent.SubagentRoute
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.ApiProtocol
@@ -61,6 +62,10 @@ internal object RuntimeConfigRepository {
 
     suspend fun setSubagentSettings(settings: SubagentSettings) {
         SettingsDataStore.setSubagentSettings(settings)
+    }
+
+    suspend fun updateSubagentSettings(transform: (SubagentSettings) -> SubagentSettings) {
+        SettingsDataStore.updateSubagentSettings(transform)
     }
 
     fun conversationTitleSettingsFlow() = SettingsDataStore.conversationTitleSettingsFlow()
@@ -185,20 +190,64 @@ internal object RuntimeConfigRepository {
      */
     suspend fun subagentSettings(): SubagentSettings = SettingsDataStore.subagentSettings()
 
+    suspend fun subagentRoutes(): List<SubagentRoute> {
+        val settings = subagentSettings()
+        ProviderRepository.ensureBuiltInsMerged()
+        if (!settings.allowModelSelection) return emptyList()
+        val providers = ProviderRepository.allProviders()
+        return settings.allowedModelIds.distinct().mapNotNull { id ->
+            providers.enabledModel(id)?.let { (provider, model) ->
+                SubagentRoute(provider.id, provider.name, model.modelId, model.id,
+                    reasoningCapabilities(provider, model)?.selectableEfforts.orEmpty().map { it.wireValue })
+            }
+        }
+    }
+
     suspend fun subagentRuntimeConfig(
         primaryConfig: AgentModelClient.ModelConfig,
         forked: Boolean = false,
+        route: SubagentRoute? = null,
+        effort: String? = null,
     ): AgentModelClient.ModelConfig {
-        val settings = SettingsDataStore.subagentSettings()
+        val saved = SettingsDataStore.subagentSettings()
+        val settings = if (route == null) saved else {
+            require(!forked && saved.allowModelSelection && route.id in saved.allowedModelIds) { "该子智能体模型已取消授权" }
+            saved.copy(modelId = route.id, reasoningEffort = effort ?: saved.reasoningEffort)
+        }
         return resolveSubagentModelConfig(
             primaryConfig = primaryConfig,
             settings = settings,
             forked = forked,
             resolveModel = { targetModelId ->
                 ProviderRepository.ensureBuiltInsMerged()
-                ProviderRepository.allProviders().enabledModel(targetModelId)?.let { it.provider to it.model }
+                val enabled = ProviderRepository.allProviders().enabledModel(targetModelId)
+                require(route == null || (enabled != null && enabled.provider.id == route.provider &&
+                    enabled.model.modelId == route.model)) { "所选子智能体模型已不可用" }
+                enabled?.let { it.provider to it.model }
             },
         )
+    }
+
+    suspend fun restoredSubagentRuntimeConfig(
+        primaryConfig: AgentModelClient.ModelConfig,
+        providerId: String,
+        modelName: String,
+        effort: String?,
+        authorized: Boolean,
+    ): AgentModelClient.ModelConfig {
+        ProviderRepository.ensureBuiltInsMerged()
+        val providers = ProviderRepository.allProviders()
+        val provider = providers.singleOrNull { it.id == providerId && it.isEnabled }
+            ?: error("原子任务服务商已不可用")
+        val model = provider.models.singleOrNull { it.modelId == modelName && it.isEnabled }
+            ?: error("原子任务模型已不可用或存在重复路由")
+        val saved = SettingsDataStore.subagentSettings()
+        require(!authorized || (saved.allowModelSelection && model.id in saved.allowedModelIds)) {
+            "原子任务模型已取消授权"
+        }
+        return resolveSubagentModelConfig(primaryConfig, saved.copy(modelId = model.id, reasoningEffort = effort)) {
+            provider to model
+        }
     }
 
     internal inline fun resolveSubagentModelConfig(

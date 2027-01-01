@@ -161,6 +161,18 @@ internal interface ConversationDao : ChunkedTextDao {
     suspend fun messagesBefore(conversationId: String, before: Int, limit: Int): List<ConversationMessageEntity> =
         messageRowsBefore(conversationId, before, limit).asReversed().map { restoreMessage(it) }
 
+    @Query(
+        "SELECT * FROM conversation_messages WHERE conversation_id = :conversationId " +
+            "AND type = 'tool' AND tool_name = 'subagent' AND sort_index > :after AND sort_index < :before " +
+            "ORDER BY sort_index ASC LIMIT :limit",
+    )
+    suspend fun earlierSubagentRows(
+        conversationId: String,
+        after: Int,
+        before: Int,
+        limit: Int,
+    ): List<ConversationMessageEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id = :conversationId AND sort_index < :before)")
     suspend fun hasMessagesBefore(conversationId: String, before: Int): Boolean
 

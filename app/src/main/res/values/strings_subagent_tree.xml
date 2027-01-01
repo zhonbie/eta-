@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <plurals name="subagent_tree_count">
+    <item quantity="one">%1$d subagent</item>
+    <item quantity="other">%1$d subagents</item>
+  </plurals>
+  <string name="subagent_tree_back">‹ Back to subagents</string>
+  <string name="subagent_rounds">Rounds %1$d/%2$d</string>
+  <string name="subagent_limit_reached">Step limit reached</string>
+  <string name="subagent_includes_children">Includes child agents</string>
+  <string name="subagent_tree_tokens">%1$s tokens</string>
+</resources>

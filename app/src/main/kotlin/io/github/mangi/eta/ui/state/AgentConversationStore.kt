@@ -44,6 +44,7 @@ import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
+import io.github.mangi.eta.ui.model.withMessageStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -497,6 +498,34 @@ internal object AgentConversationStore {
             after = rows.last().sortIndex
         }
         return fold.toPrefixState()
+    }
+
+    /** Load just the older tool cards. The selected agent restores its full report on demand. */
+    suspend fun earlierSubagents(
+        context: Context,
+        conversationId: String,
+        before: Int,
+    ): List<SubagentActivitySnapshot> = withContext(Dispatchers.IO) {
+        val dao = EtaDatabase.get(context.applicationContext).conversationDao()
+        val result = mutableListOf<SubagentActivitySnapshot>()
+        var after = Int.MIN_VALUE
+        try {
+            while (true) {
+                val rows = dao.earlierSubagentRows(conversationId, after, before, MESSAGE_LOAD_PAGE_SIZE)
+                for (row in rows) {
+                    val raw = dao.restoreText("conversation_messages", row.id, "content", row.content)
+                    val snapshot = SubagentActivitySnapshot.decode(raw) ?: continue
+                    result += snapshot.withMessageStatus(row.toolStatus.orEmpty().toToolStatus()).summary()
+                }
+                if (rows.size < MESSAGE_LOAD_PAGE_SIZE) break
+                after = rows.last().sortIndex
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            AndroidAgentLogger.error("Subagent history unavailable: ${failure.safeLogType()}")
+        }
+        result
     }
 
     suspend fun loadAllMessages(context: Context, conversationId: String): List<AgentChatMessageUi> =

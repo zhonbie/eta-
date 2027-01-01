@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <plurals name="subagent_tree_count">
+    <item quantity="other">%1$d 个子代理</item>
+  </plurals>
+  <string name="subagent_tree_back">‹ 返回子代理列表</string>
+  <string name="subagent_rounds">轮次 %1$d/%2$d</string>
+  <string name="subagent_limit_reached">已达步数上限</string>
+  <string name="subagent_includes_children">含下级用量</string>
+  <string name="subagent_tree_tokens">%1$s tokens</string>
+</resources>

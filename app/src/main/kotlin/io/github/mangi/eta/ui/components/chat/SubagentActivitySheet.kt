@@ -81,8 +81,6 @@ internal fun SubagentActivityRow(
     elapsedSeconds: Int?,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var showInspector by rememberSaveable(message.id) { mutableStateOf(false) }
     val running = message.status == ToolActivityStatusUi.Running
     val queued = running && snapshot.status == SubagentActivitySnapshot.STATUS_QUEUED
@@ -99,61 +97,34 @@ internal fun SubagentActivityRow(
             snapshot.status == SubagentActivitySnapshot.STATUS_FAILED
         )
 
-    var fullSnapshot by remember(message.id, snapshot.subagentId, snapshot.parentToolCallId) {
-        mutableStateOf<SubagentActivitySnapshot?>(null)
-    }
-    LaunchedEffect(showInspector, running, snapshot.sessionScopeKey, snapshot.subagentId, snapshot.parentToolCallId) {
-        if (showInspector && !running && snapshot.sessionScopeKey.isNotBlank() && snapshot.subagentId.isNotBlank()) {
-            val loaded = SubagentSessionStore.loadFullSnapshot(
-                context = context.applicationContext,
-                sessionScopeKey = snapshot.sessionScopeKey,
-                subagentId = snapshot.subagentId,
-            )
-            // 仅在持久化行对应当前这轮工具调用时回填完整步骤与汇报，防止后续 resume 覆盖更早轮次的检视卡。
-            if (
-                loaded != null &&
-                (
-                    snapshot.parentToolCallId.isBlank() ||
-                        loaded.parentToolCallId.isBlank() ||
-                        loaded.parentToolCallId == snapshot.parentToolCallId
-                    )
-            ) {
-                fullSnapshot = loaded.copy(resumed = snapshot.resumed)
-            }
-        }
-    }
-    val activeSnapshot = if (!running && fullSnapshot != null) fullSnapshot!! else snapshot
-
-    val badgeLabel = localizedSubagentBadge(activeSnapshot)
-    val taskTitle = activeSnapshot.description.ifBlank { message.argumentsSummary.ifBlank { "子智能体" } }
+    val badgeLabel = localizedSubagentBadge(snapshot)
+    val taskTitle = snapshot.description.ifBlank { message.argumentsSummary.ifBlank { "子智能体" } }
     val subtitle = when {
-        queued -> activeSnapshot.currentAction.takeIf { it.isNotBlank() }
+        queued -> snapshot.currentAction.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.subagent_status_queued)
-        running -> activeSnapshot.currentAction.takeIf { it.isNotBlank() }
-            ?: if (activeSnapshot.toolStepCount > 0) {
-                stringResource(R.string.subagent_steps_executed, activeSnapshot.toolStepCount)
+        running -> snapshot.currentAction.takeIf { it.isNotBlank() }
+            ?: if (snapshot.toolStepCount > 0) {
+                stringResource(R.string.subagent_steps_executed, snapshot.toolStepCount)
             } else {
                 stringResource(R.string.subagent_status_running)
             }
-        cancelled -> if (activeSnapshot.toolStepCount > 0) {
-            stringResource(R.string.subagent_stopped_with_tools, activeSnapshot.toolStepCount)
+        cancelled -> if (snapshot.toolStepCount > 0) {
+            stringResource(R.string.subagent_stopped_with_tools, snapshot.toolStepCount)
         } else {
             stringResource(R.string.subagent_status_stopped)
         }
-        failed -> activeSnapshot.error?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+        failed -> snapshot.error?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
             ?: message.outcomeLine()
             ?: stringResource(R.string.subagent_status_incomplete)
+        snapshot.stopReason == SubagentActivitySnapshot.STOP_MAX_STEPS -> stringResource(R.string.subagent_limit_reached)
         else -> when {
-            activeSnapshot.toolStepCount > 0 -> stringResource(
+            snapshot.toolStepCount > 0 -> stringResource(
                 R.string.subagent_completed_with_tools,
-                activeSnapshot.toolStepCount,
+                snapshot.toolStepCount,
             )
             else -> message.outcomeLine() ?: stringResource(R.string.subagent_status_completed)
         }
     }
-
-    val canStopSingle = running &&
-        (activeSnapshot.parentToolCallId.isNotBlank() || activeSnapshot.subagentId.isNotBlank())
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -224,34 +195,90 @@ internal fun SubagentActivityRow(
         title = taskTitle,
         onDismissRequest = { showInspector = false },
     ) { innerPadding ->
-        SubagentInspectorContent(
+        SubagentInspector(
             messageId = message.id,
-            snapshot = activeSnapshot,
-            badgeLabel = badgeLabel,
+            snapshot = snapshot,
             running = running,
-            queued = queued,
             cancelled = cancelled,
             failed = failed,
-            onStopSubagent = if (canStopSingle) {
-                {
-                    val appContext = context.applicationContext
-                    val runId = activeSnapshot.parentRunId
-                    val toolCallId = activeSnapshot.parentToolCallId
-                    val subagentId = activeSnapshot.subagentId
-                    scope.launch(Dispatchers.IO) {
-                        AgentRuntimeClient(appContext, AndroidAgentLogger).cancelSubagent(
-                            runId = runId,
-                            toolCallId = toolCallId,
-                            subagentId = subagentId,
-                        )
-                    }
-                }
-            } else {
-                null
-            },
             contentPadding = innerPadding,
         )
     }
+}
+
+@Composable
+internal fun SubagentInspector(
+    messageId: String,
+    snapshot: SubagentActivitySnapshot,
+    contentPadding: PaddingValues,
+    running: Boolean = snapshot.isActive,
+    cancelled: Boolean = snapshot.status == SubagentActivitySnapshot.STATUS_CANCELLED,
+    failed: Boolean = snapshot.status == SubagentActivitySnapshot.STATUS_FAILED,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fullSnapshot by remember(messageId, snapshot.subagentId, snapshot.parentToolCallId) {
+        mutableStateOf<SubagentActivitySnapshot?>(null)
+    }
+    LaunchedEffect(running, snapshot.sessionScopeKey, snapshot.subagentId, snapshot.parentToolCallId) {
+        if (!running && snapshot.sessionScopeKey.isNotBlank() && snapshot.subagentId.isNotBlank()) {
+            val loaded = SubagentSessionStore.loadFullSnapshot(
+                context = context.applicationContext,
+                sessionScopeKey = snapshot.sessionScopeKey,
+                subagentId = snapshot.subagentId,
+            )
+            // 仅在持久化行对应当前这轮工具调用时回填完整步骤与汇报，防止后续 resume 覆盖更早轮次的检视卡。
+            if (
+                loaded != null &&
+                (
+                    snapshot.parentToolCallId.isBlank() ||
+                        loaded.parentToolCallId.isBlank() ||
+                        loaded.parentToolCallId == snapshot.parentToolCallId
+                    )
+            ) {
+                fullSnapshot = loaded.copy(
+                    resumed = snapshot.resumed,
+                    children = loaded.children.ifEmpty { snapshot.children },
+                    depth = maxOf(loaded.depth, snapshot.depth),
+                    rounds = maxOf(loaded.rounds, snapshot.rounds),
+                    maxSteps = loaded.maxSteps.takeIf { it > 0 } ?: snapshot.maxSteps,
+                    usage = loaded.usage ?: snapshot.usage,
+                )
+            }
+        }
+    }
+    val activeSnapshot = if (!running && fullSnapshot != null) fullSnapshot!! else snapshot
+
+    val canStopSingle = running &&
+        (activeSnapshot.parentToolCallId.isNotBlank() || activeSnapshot.subagentId.isNotBlank())
+
+    SubagentInspectorContent(
+        messageId = messageId,
+        snapshot = activeSnapshot,
+        badgeLabel = localizedSubagentBadge(activeSnapshot),
+        running = running,
+        queued = running && activeSnapshot.status == SubagentActivitySnapshot.STATUS_QUEUED,
+        cancelled = cancelled,
+        failed = failed,
+        onStopSubagent = if (canStopSingle) {
+            {
+                val appContext = context.applicationContext
+                val runId = activeSnapshot.parentRunId
+                val toolCallId = activeSnapshot.parentToolCallId
+                val subagentId = activeSnapshot.subagentId
+                scope.launch(Dispatchers.IO) {
+                    AgentRuntimeClient(appContext, AndroidAgentLogger).cancelSubagent(
+                        runId = runId,
+                        toolCallId = toolCallId,
+                        subagentId = subagentId,
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        contentPadding = contentPadding,
+    )
 }
 
 @Composable
@@ -359,6 +386,9 @@ private fun SubagentInspectorContent(
             if (snapshot.subagentId.isNotBlank()) {
                 Text(
                     text = snapshot.subagentId,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(0.7f, fill = false),
                     style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                     color = summaryColor,
                 )
@@ -391,6 +421,19 @@ private fun SubagentInspectorContent(
                     textStyle = MiuixTheme.textStyles.footnote1,
                 )
             }
+        }
+
+        if (snapshot.maxSteps > 0) {
+            val rounds = stringResource(R.string.subagent_rounds, snapshot.rounds, snapshot.maxSteps)
+            Text(
+                text = if (snapshot.stopReason == SubagentActivitySnapshot.STOP_MAX_STEPS) {
+                    "$rounds · " + stringResource(R.string.subagent_limit_reached)
+                } else {
+                    rounds
+                },
+                style = MiuixTheme.textStyles.footnote1,
+                color = summaryColor,
+            )
         }
 
         // 任务指令（Prompt）：浅色容器，长文本默认收起，点按展开
@@ -576,7 +619,11 @@ private fun SubagentInspectorContent(
             }
             if (usageParts.isNotEmpty()) {
                 Text(
-                    text = usageParts.joinToString(" · "),
+                    text = if (snapshot.children.isEmpty()) {
+                        usageParts.joinToString(" · ")
+                    } else {
+                        usageParts.joinToString(" · ") + " · " + stringResource(R.string.subagent_includes_children)
+                    },
                     style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                     color = subtleSummaryColor,
                 )
