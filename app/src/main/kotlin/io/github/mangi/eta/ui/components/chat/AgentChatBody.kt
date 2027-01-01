@@ -100,6 +100,7 @@ import io.github.mangi.eta.ui.components.browser.ChatBrowserDockStage
 import io.github.mangi.eta.ui.layout.DockedConversationPaneMinWidth
 import io.github.mangi.eta.ui.layout.rememberWindowWidthDp
 import io.github.mangi.eta.agent.imagegen.ImageGenToolCatalog
+import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.media.ToolImageActivityPayload
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.ConversationBranchBoundary
@@ -1281,6 +1282,15 @@ internal fun AgentConversationMessages(
                                 modifier = itemModifier,
                             )
                         }
+
+                        is AgentTimelineEntry.ToolFile -> {
+                            PresentedFileCard(
+                                messageId = entry.message.id,
+                                payload = entry.payload,
+                                assistantOverlay = assistantOverlay,
+                                modifier = itemModifier,
+                            )
+                        }
                     }
                 }
                 item(key = ChatBottomSentinelKey) {
@@ -1452,6 +1462,12 @@ internal sealed interface AgentTimelineEntry {
         val message: ToolActivityMessageUi,
         val payload: ToolImageActivityPayload,
     ) : AgentTimelineEntry
+
+    data class ToolFile(
+        override val key: String,
+        val message: ToolActivityMessageUi,
+        val payload: PresentedFilePayload,
+    ) : AgentTimelineEntry
 }
 
 /**
@@ -1467,6 +1483,9 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
         .toMap()
     val previousMediaByMessageId = previous.asSequence()
         .filterIsInstance<AgentTimelineEntry.ToolMedia>()
+        .associateBy { it.message.id }
+    val previousFileByMessageId = previous.asSequence()
+        .filterIsInstance<AgentTimelineEntry.ToolFile>()
         .associateBy { it.message.id }
     val workMessages = mutableListOf<AgentChatMessageUi>()
 
@@ -1504,6 +1523,20 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
                             ),
                         )
                     }
+                    val previousFile = previousFileByMessageId[message.id]
+                    if (previousFile != null && previousFile.message === message) {
+                        add(previousFile)
+                    } else {
+                        PresentedFilePayload.decode(message.command)?.let { payload ->
+                            add(
+                                AgentTimelineEntry.ToolFile(
+                                    key = "file-${message.id}",
+                                    message = message,
+                                    payload = payload,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1527,6 +1560,7 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
     is AgentTimelineEntry.WorkProcess -> AgentTimelineEntry.WorkProcess::class
     is AgentTimelineEntry.ToolMedia -> AgentTimelineEntry.ToolMedia::class
+    is AgentTimelineEntry.ToolFile -> AgentTimelineEntry.ToolFile::class
     is AgentTimelineEntry.Message -> message::class
 }
 

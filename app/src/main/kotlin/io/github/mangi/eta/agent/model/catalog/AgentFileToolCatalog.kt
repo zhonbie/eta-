@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AgentFileToolCatalog {
-    val names = setOf("read_file", "write_file", "edit_file", "stat_file", "list_directory", "glob_files", "grep_files")
+    val names = setOf("read_file", "write_file", "edit_file", "stat_file", "list_directory", "glob_files", "grep_files", "present_file")
 
     fun appendTo(tools: JSONArray) {
         tools.put(tool("read_file", "读取 UTF-8 文本。已知路径直接读取；返回的 next_offset_bytes 是准确续读位置，续读同时传 expected_revision。支持 start_line 定位；超长行可分段，二进制请使用对应媒体工具。", properties()
@@ -43,6 +43,11 @@ internal object AgentFileToolCatalog {
             .put("cursor", text("上次查询返回的续查游标，保持所有查询条件不变。", FileToolSearch.MAX_CURSOR_CHARS))
             .put("case_sensitive", JSONObject().put("type", "boolean").put("default", true))
             .put("include_hidden", JSONObject().put("type", "boolean").put("default", false)), listOf("query")))
+    }
+
+        tools.put(tool("present_file", "把本地文件直接发到用户聊天界面（文件卡片，可预览/打开/分享/保存到下载）。用户要文件、或你生成了 HTML/图片/文档/报告等成品时调用，不要只给本地路径或 Markdown 链接。支持 HTML、图片、PDF、文档、压缩包等任意普通文件（≤50 MiB）；凭证类文件会被拒绝。", properties()
+            .put("path", text("绝对路径，或相对白泽工作区的路径（不支持 content URI）。", 4096))
+            .put("title", text("可选的展示文件名，省略时用原文件名。", 120)), listOf("path")))
     }
 
     private fun properties(): JSONObject = JSONObject()

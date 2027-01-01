@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.browser.BrowserSessionSnapshot
+import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.media.ToolImageActivityPayload
 import io.github.mangi.eta.ui.components.browser.BrowserReceiptStrip
 import io.github.mangi.eta.agent.overlay.toolDisplayName
@@ -164,8 +165,10 @@ internal fun ToolActivityRow(
     val filePayload = remember(message.command) { FileActivityPayload.decode(message.command) }
     val isEncodedFilePayload = remember(message.command) { FileActivityPayload.isEncoded(message.command) }
     val toolImagePayload = remember(message.command) { ToolImageActivityPayload.decode(message.command) }
+    val presentedFilePayload = remember(message.command) { PresentedFilePayload.decode(message.command) }
     val isEncodedStructuredPayload = isEncodedFilePayload ||
-        remember(message.command) { ToolImageActivityPayload.isEncoded(message.command) }
+        remember(message.command) { ToolImageActivityPayload.isEncoded(message.command) } ||
+        remember(message.command) { PresentedFilePayload.isEncoded(message.command) }
     val filePresentation = filePayload?.let { payload ->
         rememberFileActivityRowPresentation(
             payload = payload,
@@ -186,6 +189,7 @@ internal fun ToolActivityRow(
         filePresentation != null -> filePresentation.title
         toolImagePayload != null -> toolImagePayload.displaySourceLabel()
             .ifBlank { message.argumentsSummary.ifBlank { toolDisplayName(message.toolName) } }
+        presentedFilePayload != null -> presentedFilePayload.displayName
         terminalFirstCmd != null -> {
             val baseLabel = toolDisplayName(message.toolName)
             if (message.argumentsSummary.contains("Linux", ignoreCase = true)) {
@@ -524,7 +528,8 @@ private fun ToolActivityDetail(
         if (
             !message.command.isNullOrBlank() &&
             !FileActivityPayload.isEncoded(message.command) &&
-            !ToolImageActivityPayload.isEncoded(message.command)
+            !ToolImageActivityPayload.isEncoded(message.command) &&
+            !PresentedFilePayload.isEncoded(message.command)
         ) {
             ToolCommandBlock(command = message.command, context = message.argumentsSummary)
         }

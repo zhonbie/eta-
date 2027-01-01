@@ -39,6 +39,7 @@ import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.agent.terminal.linux.SharedFolderMounts
 import io.github.mangi.eta.agent.tool.chat.AgentImageTools
+import io.github.mangi.eta.agent.tool.chat.AgentPresentFileTools
 import io.github.mangi.eta.agent.tool.device.ActiveDisplayUnavailableException
 import io.github.mangi.eta.agent.tool.device.AgentStructuredDeviceTools
 import io.github.mangi.eta.agent.tool.device.AppLaunchTools
@@ -146,6 +147,7 @@ internal class AgentLocalTools(
         foregroundAction = ::executeForegroundIntent,
     )
     private val imageTools = AgentImageTools(context, rootCommandExecutor, rootAvailable, imageBudgetProvider)
+    private val presentFileTools = AgentPresentFileTools(context, rootCommandExecutor, rootAvailable)
     private val webTools = AgentWebTools(
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
@@ -367,6 +369,7 @@ internal class AgentLocalTools(
                         ?: textResult(errorResult("UNKNOWN_TOOL", "未知设备工具"))
                 "read_image" -> fileVisionTool { imageTools.readImage(args) }
                 "show_image" -> fileVisionTool { imageTools.showImage(args) }
+                "present_file" -> fileVisionTool { presentFileTools.presentFile(args) }
                 in AgentTerminalToolCatalog.names -> textResult(
                     terminalTool {
                         if (effectiveName == "terminal" && args.optString("action").equals("check_root", ignoreCase = true)) {
