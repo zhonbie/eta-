@@ -50,7 +50,7 @@ internal const val PET_ID_MOTUAN = "builtin:motuan"
 internal const val PET_MIN_SIZE_DP = 44
 internal const val PET_MAX_SIZE_DP = 144
 
-/** 内置宠物（全部自绘，不使用任何第三方吉祥物资产）。 */
+/** 内置宠物：白龙 GPT 为 CC BY-NC-SA 精灵图（署名见宠物页），其余自绘。 */
 internal val BUILTIN_PET_IDS = listOf(PET_ID_BAILONG, PET_ID_NANAN, PET_ID_BAIZE, PET_ID_MOTUAN)
 
 /** 宠物设置持久化：SharedPreferences + 进程内状态，设置页改完对话页立即生效。 */

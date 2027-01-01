@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -35,8 +38,9 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 /**
- * 宠物形象：内置四只全部 Canvas 自绘（白龙 GPT / 难安小兽 / 白泽像素 / 墨团猫），
- * 导入宠物按 pack.json 的 fps 播序列帧。mood 决定动作与表情。
+ * 宠物形象：白龙 GPT 用真实动作包精灵图（assets/pets/bailong/，来源 hunmer/aboutme-pets
+ * 与 lokicorvus/crosspet，CC BY-NC-SA 4.0 署名、非商用、相同方式共享，老大自用）；
+ * 其余内置三只 Canvas 自绘；导入宠物按 pack.json 的 fps 播序列帧。mood 决定动作。
  */
 @Composable
 internal fun PetFigure(
@@ -47,6 +51,10 @@ internal fun PetFigure(
 ) {
     if (imported != null) {
         ImportedPetFigure(pet = imported, mood = mood, modifier = modifier)
+        return
+    }
+    if (petId == PET_ID_BAILONG) {
+        BailongSpriteFigure(mood = mood, modifier = modifier)
         return
     }
     val transition = rememberInfiniteTransition(label = "pet")
@@ -61,6 +69,79 @@ internal fun PetFigure(
     )
     Canvas(modifier = modifier) {
         drawBuiltinPet(petId = petId, mood = mood, phase = phase)
+    }
+}
+
+
+/** 白龙精灵图规格：每状态一张 WebP 大图，36 帧（原 12fps 抽 6fps，6 秒循环），6 列。 */
+private data class BailongSheet(val frameWidth: Int, val frameHeight: Int)
+
+private fun bailongSheet(mood: PetMood): BailongSheet = when (mood) {
+    PetMood.Idle -> BailongSheet(176, 225)
+    PetMood.Thinking -> BailongSheet(176, 175)
+    PetMood.Tool -> BailongSheet(176, 157)
+    PetMood.Done -> BailongSheet(176, 205)
+    PetMood.Failed -> BailongSheet(176, 211)
+    PetMood.Tap -> BailongSheet(176, 237)
+}
+
+private const val BAILONG_COLUMNS = 6
+private const val BAILONG_FRAME_COUNT = 36
+private const val BAILONG_FPS = 6
+
+@Composable
+private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier) {
+    val context = LocalContext.current
+    val sheet = bailongSheet(mood)
+    val bitmap = remember(mood) {
+        runCatching {
+            context.assets.open("pets/bailong/${mood.packKey}.webp").use {
+                BitmapFactory.decodeStream(it)
+            }
+        }.getOrNull()
+    }
+    var frameIndex by remember(mood) { mutableIntStateOf(0) }
+    LaunchedEffect(mood) {
+        frameIndex = 0
+        while (true) {
+            delay(1000L / BAILONG_FPS)
+            frameIndex = (frameIndex + 1) % BAILONG_FRAME_COUNT
+        }
+    }
+    if (bitmap == null) {
+        // 精灵图缺失时回退自绘白龙，不白屏。
+        val transition = rememberInfiniteTransition(label = "petFallback")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "petFallbackPhase",
+        )
+        Canvas(modifier = modifier) {
+            drawBuiltinPet(petId = PET_ID_BAILONG, mood = mood, phase = phase)
+        }
+        return
+    }
+    Canvas(modifier = modifier) {
+        val scale = minOf(size.width / sheet.frameWidth, size.height / sheet.frameHeight)
+        val dstW = (sheet.frameWidth * scale).toInt().coerceAtLeast(1)
+        val dstH = (sheet.frameHeight * scale).toInt().coerceAtLeast(1)
+        drawImage(
+            image = bitmap.asImageBitmap(),
+            srcOffset = IntOffset(
+                (frameIndex % BAILONG_COLUMNS) * sheet.frameWidth,
+                (frameIndex / BAILONG_COLUMNS) * sheet.frameHeight,
+            ),
+            srcSize = IntSize(sheet.frameWidth, sheet.frameHeight),
+            dstOffset = IntOffset(
+                ((size.width - dstW) / 2f).toInt(),
+                (size.height - dstH).toInt(),
+            ),
+            dstSize = IntSize(dstW, dstH),
+        )
     }
 }
 

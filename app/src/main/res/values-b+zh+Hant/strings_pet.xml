@@ -37,4 +37,5 @@
   <string name="pet_bubble_tap_2">我在呢！</string>
   <string name="pet_bubble_tap_3">再摸摸~</string>
   <string name="pet_bubble_tap_4">繼續加油！</string>
+  <string name="pet_bailong_credit">白龍 GPT 動作素材來自 hunmer/aboutme-pets（pets/gpt），基礎立繪來自 lokicorvus/crosspet，按 CC BY-NC-SA 4.0 授權：署名、非商業使用、相同方式共享。本應用自用，請勿商用分發該素材。</string>
 </resources>

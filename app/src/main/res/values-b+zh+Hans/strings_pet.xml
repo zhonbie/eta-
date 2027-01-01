@@ -8,7 +8,7 @@
   <string name="pet_none">不显示</string>
   <string name="pet_import">导入</string>
   <string name="pet_importing">导入中…</string>
-  <string name="pet_import_hint">导入你自己的像素宠物：一个 zip，里面是 pack.json 和序列帧 PNG，格式见仓库里的 docs/design/pets.md。长按导入的宠物可以删除。内置宠物都是应用里自绘的。</string>
+  <string name="pet_import_hint">导入你自己的像素宠物：一个 zip，里面是 pack.json 和序列帧 PNG，格式见仓库里的 docs/design/pets.md。长按导入的宠物可以删除。</string>
   <string name="pet_import_success">已导入宠物「%1$s」</string>
   <string name="pet_import_failed">导入失败：%1$s</string>
   <string name="pet_delete_confirm">删除「%1$s」？</string>
@@ -37,4 +37,5 @@
   <string name="pet_bubble_tap_2">我在呢！</string>
   <string name="pet_bubble_tap_3">再摸摸~</string>
   <string name="pet_bubble_tap_4">继续加油！</string>
+  <string name="pet_bailong_credit">白龙 GPT 动作素材来自 hunmer/aboutme-pets（pets/gpt），基础立绘来自 lokicorvus/crosspet，按 CC BY-NC-SA 4.0 授权：署名、非商业使用、相同方式共享。本应用自用，请勿商用分发该素材。</string>
 </resources>

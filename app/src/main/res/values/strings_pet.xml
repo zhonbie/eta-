@@ -8,7 +8,7 @@
   <string name="pet_none">Hidden</string>
   <string name="pet_import">Import</string>
   <string name="pet_importing">Importing…</string>
-  <string name="pet_import_hint">Import your own pixel pet: a zip containing pack.json and frame PNGs (format: docs/design/pets.md). Long-press an imported pet to delete it. Built-in pets are hand-drawn in the app.</string>
+  <string name="pet_import_hint">Import your own pixel pet: a zip containing pack.json and frame PNGs (format: docs/design/pets.md). Long-press an imported pet to delete it.</string>
   <string name="pet_import_success">Imported pet “%1$s”</string>
   <string name="pet_import_failed">Import failed: %1$s</string>
   <string name="pet_delete_confirm">Delete “%1$s”?</string>
@@ -37,4 +37,5 @@
   <string name="pet_bubble_tap_2">I'm here!</string>
   <string name="pet_bubble_tap_3">Pet me more~</string>
   <string name="pet_bubble_tap_4">Let's keep going!</string>
+  <string name="pet_bailong_credit">White Dragon GPT animation assets from hunmer/aboutme-pets (pets/gpt), base artwork from lokicorvus/crosspet, licensed CC BY-NC-SA 4.0: attribution, non-commercial use, share alike. Personal use only; do not redistribute commercially.</string>
 </resources>

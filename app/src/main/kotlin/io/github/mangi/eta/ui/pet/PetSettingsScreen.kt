@@ -263,6 +263,15 @@ internal fun PetSettingsScreen(
             )
         }
 
+        item(key = "pet_bailong_credit") {
+            Text(
+                text = stringResource(R.string.pet_bailong_credit),
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
         item(key = "pet_make_with_ai") {
             GlassCard(
                 modifier = Modifier
