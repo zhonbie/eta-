@@ -614,6 +614,13 @@ private fun SettingsPageContent(
                 )
                 }
                 ArrowPreference(
+                    startAction = { SettingsIcon(CouiIcons.Filled.AI) },
+                    title = stringResource(R.string.pet_title),
+                    summary = stringResource(R.string.pet_settings_entry_summary),
+                    onClick = { onNavigate(AppRoute.PetSettings) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.PetSettings),
+                )
+                ArrowPreference(
                     startAction = { SettingsIcon(CouiIcons.Filled.Users) },
                     title = "蜂巢",
                     summary = "拉几个 Agent 进一个群一起做事",
@@ -986,6 +993,8 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.Spaces,
     is AppRoute.SpaceDetail,
     -> AppRoute.Spaces
+
+    AppRoute.PetSettings -> AppRoute.PetSettings
 
     AppRoute.SshHosts,
     is AppRoute.SshTerminal,

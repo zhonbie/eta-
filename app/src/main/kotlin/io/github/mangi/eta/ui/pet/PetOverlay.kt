@@ -1,0 +1,227 @@
+package io.github.mangi.eta.ui.pet
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.mangi.eta.R
+import io.github.mangi.eta.ui.model.AgentChatMessageUi
+import io.github.mangi.eta.ui.model.SystemNoticeCode
+import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
+import io.github.mangi.eta.ui.model.ThinkingMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityMessageUi
+import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 输入栏预留高度：宠物拖动范围不进入这一带，避免遮挡输入。 */
+private val PET_BOTTOM_RESERVE = 124.dp
+private val PET_BUBBLE_HEIGHT = 46.dp
+
+/**
+ * 对话界面悬浮宠物：可拖动（位置持久化）、点一下互动、
+ * 按对话状态做动作并冒气泡（安静模式只做动作）。
+ */
+@Composable
+internal fun ChatPetOverlay(
+    messages: List<AgentChatMessageUi>,
+    isStreaming: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { PetPrefs.init(context) }
+    val settings = PetPrefs.settings
+    if (settings.selectedId == PET_ID_NONE) return
+
+    val imported = remember(settings.selectedId) {
+        if (settings.selectedId.startsWith(PetPackStore.IMPORTED_PREFIX)) {
+            PetPackStore(context).get(settings.selectedId)
+        } else {
+            null
+        }
+    }
+    // 选中的导入宠物已被删：不显示（设置页里重新选）。
+    if (settings.selectedId.startsWith(PetPackStore.IMPORTED_PREFIX) && imported == null) return
+
+    var tapUntilMs by remember { mutableLongStateOf(0L) }
+    var tapBubbleIndex by remember { mutableStateOf(0) }
+    var transientMood by remember { mutableStateOf<PetMood?>(null) }
+    var wasStreaming by remember { mutableStateOf(isStreaming) }
+
+    // 一轮结束：成功蹦一下、失败垂头，各停留几秒再回待机。
+    LaunchedEffect(isStreaming) {
+        if (wasStreaming && !isStreaming) {
+            transientMood = if (lastTurnFailed(messages)) PetMood.Failed else PetMood.Done
+            delay(2800)
+            transientMood = null
+        }
+        wasStreaming = isStreaming
+    }
+    LaunchedEffect(tapUntilMs) {
+        if (tapUntilMs > 0L) {
+            delay((tapUntilMs - System.currentTimeMillis()).coerceAtLeast(0L))
+            tapUntilMs = 0L
+        }
+    }
+
+    val now = System.currentTimeMillis()
+    val mood = when {
+        tapUntilMs > now -> PetMood.Tap
+        isStreaming && messages.any {
+            it is ToolActivityMessageUi && it.status == ToolActivityStatusUi.Running
+        } -> PetMood.Tool
+        isStreaming -> PetMood.Thinking
+        transientMood != null -> transientMood!!
+        else -> PetMood.Idle
+    }
+
+    val bubbleText = if (settings.quietMode) {
+        null
+    } else {
+        when (mood) {
+            PetMood.Thinking -> stringResource(R.string.pet_bubble_thinking)
+            PetMood.Tool -> stringResource(R.string.pet_bubble_tool)
+            PetMood.Done -> stringResource(R.string.pet_bubble_done)
+            PetMood.Failed -> stringResource(R.string.pet_bubble_failed)
+            PetMood.Tap -> stringResource(
+                when (tapBubbleIndex % 4) {
+                    0 -> R.string.pet_bubble_tap_1
+                    1 -> R.string.pet_bubble_tap_2
+                    2 -> R.string.pet_bubble_tap_3
+                    else -> R.string.pet_bubble_tap_4
+                },
+            )
+            PetMood.Idle -> null
+        }
+    }
+
+    val density = LocalDensity.current
+    val petSize = settings.sizeDp.dp
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val maxWidthPx = with(density) { maxWidth.toPx() }
+        val maxHeightPx = with(density) { maxHeight.toPx() }
+        val petPx = with(density) { petSize.toPx() }
+        val bubblePx = with(density) { PET_BUBBLE_HEIGHT.toPx() }
+        val reservePx = with(density) { PET_BOTTOM_RESERVE.toPx() }
+        val columnWidthPx = petPx + with(density) { 56.dp.toPx() }
+        val rangeX = (maxWidthPx - columnWidthPx).coerceAtLeast(0f)
+        val rangeY = (maxHeightPx - bubblePx - petPx - reservePx).coerceAtLeast(0f)
+
+        var offsetX by remember { mutableStateOf(settings.fracX * rangeX) }
+        var offsetY by remember { mutableStateOf(settings.fracY * rangeY) }
+        // 尺寸/区域变化时夹回界内；外部改了保存位置（设置页）也跟随。
+        LaunchedEffect(rangeX, rangeY, settings.fracX, settings.fracY) {
+            offsetX = (settings.fracX * rangeX).coerceIn(0f, rangeX)
+            offsetY = (settings.fracY * rangeY).coerceIn(0f, rangeY)
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+                .width(with(density) { columnWidthPx.toDp() }),
+        ) {
+            Box(
+                contentAlignment = Alignment.BottomCenter,
+                modifier = Modifier.height(PET_BUBBLE_HEIGHT),
+            ) {
+                if (bubbleText != null) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 150.dp)
+                            .background(
+                                MiuixTheme.colorScheme.surface,
+                                RoundedCornerShape(14.dp),
+                            )
+                            .border(
+                                1.dp,
+                                MiuixTheme.colorScheme.onSurfaceVariantActions.copy(alpha = 0.35f),
+                                RoundedCornerShape(14.dp),
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = bubbleText,
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            PetFigure(
+                petId = settings.selectedId,
+                mood = mood,
+                imported = imported,
+                modifier = Modifier
+                    .size(petSize)
+                    .pointerInput(settings.selectedId) {
+                        detectTapGestures {
+                            tapBubbleIndex++
+                            tapUntilMs = System.currentTimeMillis() + 1800L
+                        }
+                    }
+                    .pointerInput(rangeX, rangeY) {
+                        detectDragGestures(
+                            onDragEnd = {
+                                PetPrefs.update(context) { current ->
+                                    current.copy(
+                                        fracX = if (rangeX > 0f) {
+                                            (offsetX / rangeX).coerceIn(0f, 1f)
+                                        } else {
+                                            current.fracX
+                                        },
+                                        fracY = if (rangeY > 0f) {
+                                            (offsetY / rangeY).coerceIn(0f, 1f)
+                                        } else {
+                                            current.fracY
+                                        },
+                                    )
+                                }
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            offsetX = (offsetX + dragAmount.x).coerceIn(0f, rangeX)
+                            offsetY = (offsetY + dragAmount.y).coerceIn(0f, rangeY)
+                        }
+                    },
+            )
+        }
+    }
+}
+
+private fun lastTurnFailed(messages: List<AgentChatMessageUi>): Boolean {
+    val tail = messages.takeLast(6)
+    return tail.any { message ->
+        (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.RuntimeFailed) ||
+            (message is ToolActivityMessageUi && message.status == ToolActivityStatusUi.Failed)
+    } && tail.none { it is ThinkingMessageUi && it.isStreaming }
+}

@@ -616,6 +616,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
     AppRoute.Spaces -> "空间"
     is AppRoute.SpaceDetail -> "空间"
+    AppRoute.PetSettings -> stringResource(R.string.pet_title)
     AppRoute.SshHosts -> stringResource(R.string.ssh_hosts_title)
     AppRoute.Hive -> "蜂巢"
     is AppRoute.Devices -> "已登录设备"

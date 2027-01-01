@@ -79,6 +79,8 @@ import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
 import io.github.mangi.eta.ui.screens.spaces.SpaceDetailScreen
 import io.github.mangi.eta.ui.screens.spaces.SpacesScreen
+import io.github.mangi.eta.ui.pet.PET_MAKE_WITH_AI_PROMPT
+import io.github.mangi.eta.ui.pet.PetSettingsScreen
 import io.github.mangi.eta.ui.screens.devices.DevicesScreen
 import io.github.mangi.eta.ui.screens.hive.HiveScreen
 import io.github.mangi.eta.ui.screens.ssh.SshHostsScreen
@@ -904,6 +906,18 @@ fun AgentAppRoot(
         }
         secondaryEntry<AppRoute.SpaceDetail>(swipeDismiss, showTopBarBackButton) { route ->
             SpaceDetailScreen(spaceId = route.spaceId, onBack = onPop)
+        }
+        secondaryEntry<AppRoute.PetSettings>(swipeDismiss, showTopBarBackButton) {
+            PetSettingsScreen(
+                onBack = onPop,
+                onMakePetWithAi = {
+                    // 跳回对话并预填做宠物包的提示词，用户改完再发。
+                    isCodexSelected = false
+                    agentState.prefillComposer(PET_MAKE_WITH_AI_PROMPT)
+                    settingsDetailStack.clear()
+                    navigator.popToHome()
+                },
+            )
         }
         secondaryEntry<AppRoute.SshHosts>(swipeDismiss, showTopBarBackButton) {
             SshHostsScreen(
@@ -2140,6 +2154,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.Subagents,
     AppRoute.Spaces,
     is AppRoute.SpaceDetail,
+    AppRoute.PetSettings,
     AppRoute.SshHosts,
     AppRoute.Hive,
     is AppRoute.Devices,

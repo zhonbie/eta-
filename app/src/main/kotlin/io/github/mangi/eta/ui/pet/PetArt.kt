@@ -1,0 +1,506 @@
+package io.github.mangi.eta.ui.pet
+
+import android.graphics.BitmapFactory
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+
+/**
+ * 宠物形象：内置三只全部 Canvas 自绘（难安小兽 / 白泽像素 / 墨团猫），
+ * 导入宠物按 pack.json 的 fps 播序列帧。mood 决定动作与表情。
+ */
+@Composable
+internal fun PetFigure(
+    petId: String,
+    mood: PetMood,
+    modifier: Modifier = Modifier,
+    imported: ImportedPet? = null,
+) {
+    if (imported != null) {
+        ImportedPetFigure(pet = imported, mood = mood, modifier = modifier)
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "pet")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "petPhase",
+    )
+    Canvas(modifier = modifier) {
+        drawBuiltinPet(petId = petId, mood = mood, phase = phase)
+    }
+}
+
+@Composable
+private fun ImportedPetFigure(pet: ImportedPet, mood: PetMood, modifier: Modifier) {
+    val frameFiles = remember(pet.id, mood) { pet.framesFor(mood) }
+    var frameIndex by remember(pet.id, mood) { mutableIntStateOf(0) }
+    LaunchedEffect(pet.id, mood, frameFiles.size) {
+        frameIndex = 0
+        if (frameFiles.size <= 1) return@LaunchedEffect
+        val frameMs = (1000 / pet.fps.coerceIn(1, 30)).toLong()
+        while (true) {
+            delay(frameMs)
+            frameIndex = (frameIndex + 1) % frameFiles.size
+        }
+    }
+    val bitmap = remember(frameFiles, frameIndex) {
+        frameFiles.getOrNull(frameIndex)?.let { decodePetBitmap(it) }
+    }
+    Box(modifier = modifier) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = pet.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+private fun decodePetBitmap(file: File): android.graphics.Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    var sample = 1
+    while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
+    BitmapFactory.decodeFile(
+        file.absolutePath,
+        BitmapFactory.Options().apply { inSampleSize = sample },
+    )
+}.getOrNull()
+
+private data class PetPalette(
+    val body: Color,
+    val belly: Color,
+    val accent: Color,
+    val earInner: Color,
+    val eye: Color,
+    val blush: Color,
+)
+
+private fun paletteFor(petId: String): PetPalette = when (petId) {
+    PET_ID_MOTUAN -> PetPalette(
+        body = Color(0xFF3A3F52), belly = Color(0xFF565E7A),
+        accent = Color(0xFFFFC24B), earInner = Color(0xFF8E7CC3),
+        eye = Color(0xFFFFE9A8), blush = Color(0xFF7A6FA8),
+    )
+    else -> PetPalette( // 难安小兽：奶白 + 紫
+        body = Color(0xFFF4EFFA), belly = Color(0xFFFFFFFF),
+        accent = Color(0xFF7C5CD6), earInner = Color(0xFFD9C8F5),
+        eye = Color(0xFF3B2E5A), blush = Color(0xFFF2B8C6),
+    )
+}
+
+private fun DrawScope.drawBuiltinPet(petId: String, mood: PetMood, phase: Float) {
+    val u = size.minDimension
+    if (u <= 0f) return
+    val cx = size.width / 2f
+    val groundY = size.height * 0.92f
+    val t = phase * 2f * PI.toFloat()
+
+    // 动作参数：呼吸浮动、眨眼、完成跳跃、失败垂头、点击压扁。
+    val breath = sin(t) * 0.012f
+    val jump = if (mood == PetMood.Done) abs(sin(t * 1.5f)) * 0.10f else 0f
+    val droop = if (mood == PetMood.Failed) 0.045f else 0f
+    val squash = if (mood == PetMood.Tap) 1f - abs(sin(t * 2f)) * 0.14f else 1f
+    val toolBounce = if (mood == PetMood.Tool) abs(sin(t * 3f)) * 0.03f else 0f
+    val lift = (breath + jump + toolBounce - droop) * u
+    val blink = phase in 0.46f..0.50f || phase in 0.92f..0.96f
+
+    // 地面影子（跳起时变小变淡）
+    val shadowScale = 1f - jump * 2.2f
+    drawOval(
+        color = Color.Black.copy(alpha = 0.14f * shadowScale.coerceIn(0.4f, 1f)),
+        topLeft = Offset(cx - u * 0.30f * shadowScale, groundY - u * 0.035f),
+        size = Size(u * 0.60f * shadowScale, u * 0.07f),
+    )
+
+    if (petId == PET_ID_BAIZE) {
+        drawPixelBaize(cx = cx, groundY = groundY - lift, u = u, mood = mood, blink = blink, squash = squash, phase = phase)
+    } else {
+        drawRoundPet(
+            petId = petId, palette = paletteFor(petId), cx = cx,
+            groundY = groundY - lift, u = u, mood = mood,
+            blink = blink, squash = squash, phase = phase,
+        )
+    }
+    drawMoodMarks(cx = cx, topY = groundY - lift - u * 0.88f, u = u, mood = mood, phase = phase)
+}
+
+/** 圆滚滚小兽（难安小兽 / 墨团猫共用骨架，配色与角/耳不同）。 */
+private fun DrawScope.drawRoundPet(
+    petId: String,
+    palette: PetPalette,
+    cx: Float,
+    groundY: Float,
+    u: Float,
+    mood: PetMood,
+    blink: Boolean,
+    squash: Float,
+    phase: Float,
+) {
+    val bodyW = u * 0.62f / squash
+    val bodyH = u * 0.66f * squash
+    val bodyTop = groundY - bodyH
+    val earDroop = if (mood == PetMood.Failed) u * 0.06f else 0f
+    val tailWag = sin(phase * 2f * PI.toFloat() * 2f) * u * 0.03f
+
+    // 尾巴
+    drawLine(
+        color = palette.accent,
+        start = Offset(cx + bodyW * 0.42f, groundY - u * 0.10f),
+        end = Offset(cx + bodyW * 0.62f + tailWag, groundY - u * 0.30f),
+        strokeWidth = u * 0.07f,
+        cap = StrokeCap.Round,
+    )
+    drawCircle(
+        color = palette.accent,
+        radius = u * 0.055f,
+        center = Offset(cx + bodyW * 0.62f + tailWag, groundY - u * 0.32f),
+    )
+
+    // 耳朵 / 角
+    if (petId == PET_ID_MOTUAN) {
+        listOf(-1f, 1f).forEach { side ->
+            val ear = Path().apply {
+                moveTo(cx + side * bodyW * 0.34f, bodyTop + u * 0.10f + earDroop)
+                lineTo(cx + side * bodyW * 0.46f, bodyTop - u * 0.13f + earDroop * 1.6f)
+                lineTo(cx + side * bodyW * 0.10f, bodyTop + u * 0.02f + earDroop)
+                close()
+            }
+            drawPath(ear, palette.body)
+            val inner = Path().apply {
+                moveTo(cx + side * bodyW * 0.33f, bodyTop + u * 0.06f + earDroop)
+                lineTo(cx + side * bodyW * 0.41f, bodyTop - u * 0.07f + earDroop * 1.6f)
+                lineTo(cx + side * bodyW * 0.19f, bodyTop + u * 0.01f + earDroop)
+                close()
+            }
+            drawPath(inner, palette.earInner)
+        }
+    } else {
+        // 难安小兽：两只小弯角 + 呆毛
+        listOf(-1f, 1f).forEach { side ->
+            drawArc(
+                color = palette.accent,
+                startAngle = if (side < 0) 200f else -20f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(cx + side * bodyW * 0.30f - u * 0.09f, bodyTop - u * 0.12f + earDroop),
+                size = Size(u * 0.18f, u * 0.18f),
+                style = Stroke(width = u * 0.045f, cap = StrokeCap.Round),
+            )
+        }
+        drawLine(
+            color = palette.accent,
+            start = Offset(cx, bodyTop + u * 0.01f),
+            end = Offset(cx + u * 0.05f, bodyTop - u * 0.11f + earDroop),
+            strokeWidth = u * 0.035f,
+            cap = StrokeCap.Round,
+        )
+        drawCircle(palette.accent, u * 0.035f, Offset(cx + u * 0.06f, bodyTop - u * 0.12f + earDroop))
+    }
+
+    // 身体 + 肚皮
+    drawOval(
+        color = palette.body,
+        topLeft = Offset(cx - bodyW / 2f, bodyTop),
+        size = Size(bodyW, bodyH),
+    )
+    drawOval(
+        color = palette.belly,
+        topLeft = Offset(cx - bodyW * 0.30f, groundY - bodyH * 0.52f),
+        size = Size(bodyW * 0.60f, bodyH * 0.48f),
+    )
+    // 围巾/项圈
+    drawRoundRect(
+        color = palette.accent,
+        topLeft = Offset(cx - bodyW * 0.34f, bodyTop + bodyH * 0.34f),
+        size = Size(bodyW * 0.68f, u * 0.075f),
+        cornerRadius = CornerRadius(u * 0.04f, u * 0.04f),
+    )
+    if (petId == PET_ID_MOTUAN) {
+        drawCircle(Color(0xFFFFC24B), u * 0.045f, Offset(cx, bodyTop + bodyH * 0.46f))
+    }
+
+    // 脚
+    listOf(-1f, 1f).forEach { side ->
+        drawOval(
+            color = palette.accent.copy(alpha = 0.85f),
+            topLeft = Offset(cx + side * bodyW * 0.26f - u * 0.075f, groundY - u * 0.045f),
+            size = Size(u * 0.15f, u * 0.06f),
+        )
+    }
+
+    // 手：工具状态举起右手挥动，其余垂在两侧
+    val wave = if (mood == PetMood.Tool || mood == PetMood.Done) {
+        sin(phase * 2f * PI.toFloat() * 3f) * u * 0.04f
+    } else {
+        0f
+    }
+    drawLine(
+        color = palette.body,
+        start = Offset(cx - bodyW * 0.46f, bodyTop + bodyH * 0.55f),
+        end = Offset(cx - bodyW * 0.58f, bodyTop + bodyH * 0.78f),
+        strokeWidth = u * 0.09f, cap = StrokeCap.Round,
+    )
+    val rightHandEnd = if (mood == PetMood.Tool || mood == PetMood.Done) {
+        Offset(cx + bodyW * 0.60f + wave, bodyTop + bodyH * 0.22f)
+    } else {
+        Offset(cx + bodyW * 0.58f, bodyTop + bodyH * 0.78f)
+    }
+    drawLine(
+        color = palette.body,
+        start = Offset(cx + bodyW * 0.46f, bodyTop + bodyH * 0.55f),
+        end = rightHandEnd,
+        strokeWidth = u * 0.09f, cap = StrokeCap.Round,
+    )
+
+    drawFace(
+        palette = palette, cx = cx, faceY = bodyTop + bodyH * 0.30f,
+        u = u, mood = mood, blink = blink,
+    )
+}
+
+private fun DrawScope.drawFace(
+    palette: PetPalette,
+    cx: Float,
+    faceY: Float,
+    u: Float,
+    mood: PetMood,
+    blink: Boolean,
+) {
+    val eyeDx = u * 0.13f
+    val lookUp = if (mood == PetMood.Thinking) -u * 0.02f else 0f
+    val lookSide = if (mood == PetMood.Thinking) u * 0.02f else 0f
+    listOf(-1f, 1f).forEach { side ->
+        val ex = cx + side * eyeDx + lookSide
+        val ey = faceY + lookUp
+        when {
+            mood == PetMood.Failed -> {
+                // >< 闭眼
+                drawLine(palette.eye, Offset(ex - u * 0.035f, ey - u * 0.03f),
+                    Offset(ex + u * 0.035f, ey + u * 0.03f), u * 0.022f, StrokeCap.Round)
+                drawLine(palette.eye, Offset(ex - u * 0.035f, ey + u * 0.03f),
+                    Offset(ex + u * 0.035f, ey - u * 0.03f), u * 0.022f, StrokeCap.Round)
+            }
+            blink || mood == PetMood.Done || mood == PetMood.Tap -> {
+                // 眯眯眼（完成/被摸时是弯弯的笑眼）
+                drawArc(
+                    color = palette.eye,
+                    startAngle = 15f, sweepAngle = 150f, useCenter = false,
+                    topLeft = Offset(ex - u * 0.045f, ey - u * 0.045f),
+                    size = Size(u * 0.09f, u * 0.09f),
+                    style = Stroke(width = u * 0.024f, cap = StrokeCap.Round),
+                )
+            }
+            else -> {
+                drawOval(
+                    color = palette.eye,
+                    topLeft = Offset(ex - u * 0.032f, ey - u * 0.045f),
+                    size = Size(u * 0.064f, u * 0.09f),
+                )
+                drawCircle(Color.White, u * 0.016f, Offset(ex + u * 0.012f, ey - u * 0.018f))
+            }
+        }
+        // 腮红
+        drawOval(
+            color = palette.blush.copy(alpha = 0.75f),
+            topLeft = Offset(cx + side * u * 0.21f - u * 0.045f, faceY + u * 0.045f),
+            size = Size(u * 0.09f, u * 0.05f),
+        )
+    }
+    // 嘴
+    when (mood) {
+        PetMood.Done, PetMood.Tap -> drawArc(
+            color = palette.eye, startAngle = 20f, sweepAngle = 140f, useCenter = false,
+            topLeft = Offset(cx - u * 0.05f, faceY + u * 0.015f),
+            size = Size(u * 0.10f, u * 0.09f),
+            style = Stroke(width = u * 0.022f, cap = StrokeCap.Round),
+        )
+        PetMood.Failed -> drawArc(
+            color = palette.eye, startAngle = 200f, sweepAngle = 140f, useCenter = false,
+            topLeft = Offset(cx - u * 0.045f, faceY + u * 0.055f),
+            size = Size(u * 0.09f, u * 0.08f),
+            style = Stroke(width = u * 0.022f, cap = StrokeCap.Round),
+        )
+        PetMood.Thinking, PetMood.Tool -> drawCircle(
+            palette.eye, u * 0.022f, Offset(cx, faceY + u * 0.075f),
+        )
+        PetMood.Idle -> drawArc(
+            color = palette.eye, startAngle = 30f, sweepAngle = 120f, useCenter = false,
+            topLeft = Offset(cx - u * 0.04f, faceY + u * 0.02f),
+            size = Size(u * 0.08f, u * 0.07f),
+            style = Stroke(width = u * 0.02f, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/** 白泽像素风：16x14 像素图自绘（独角、鬃毛、小翅膀），眨眼时换眼行。 */
+private fun DrawScope.drawPixelBaize(
+    cx: Float,
+    groundY: Float,
+    u: Float,
+    mood: PetMood,
+    blink: Boolean,
+    squash: Float,
+    phase: Float,
+) {
+    val rows = if (blink || mood == PetMood.Done || mood == PetMood.Tap) {
+        BAIZE_PIXELS_BLINK
+    } else {
+        BAIZE_PIXELS
+    }
+    val cols = rows.maxOf { it.length }
+    val cell = u * 0.78f / cols
+    val width = cell * cols
+    val height = cell * rows.size * squash
+    val left = cx - width / 2f
+    val top = groundY - height
+    val wingFlap = if (mood == PetMood.Tool || mood == PetMood.Done) {
+        (sin(phase * 2f * PI.toFloat() * 3f) * 0.5f + 0.5f)
+    } else {
+        0.3f
+    }
+    rows.forEachIndexed { rowIndex, row ->
+        row.forEachIndexed { colIndex, ch ->
+            val color = BAIZE_COLORS[ch] ?: return@forEachIndexed
+            val isWing = ch == 'W'
+            val yOffset = if (isWing) -wingFlap * cell * 0.8f else 0f
+            drawRect(
+                color = color,
+                topLeft = Offset(left + colIndex * cell, top + rowIndex * cell * squash + yOffset),
+                size = Size(cell + 0.5f, cell * squash + 0.5f),
+            )
+        }
+    }
+}
+
+private val BAIZE_COLORS = mapOf(
+    'H' to Color(0xFFFFC24B), // 角
+    'M' to Color(0xFF7C5CD6), // 鬃毛
+    'B' to Color(0xFFF7F3FF), // 身体
+    'E' to Color(0xFF3B2E5A), // 眼睛
+    'P' to Color(0xFFF2B8C6), // 腮红
+    'W' to Color(0xFFB9A7E8), // 翅膀
+    'F' to Color(0xFF7C5CD6), // 脚
+    'N' to Color(0xFFD9C8F5), // 鼻尖
+)
+
+private val BAIZE_PIXELS = listOf(
+    ".......HH.......",
+    "......HHHH......",
+    "..MM..HHHH..MM..",
+    ".MMMM.BBBB.MMMM.",
+    ".MMMBBBBBBBBMMM.",
+    "WW.MBBBBBBBBM.WW",
+    "WWWMBEEBBEEBMWWW",
+    ".WWMBBBBBBBBMWW.",
+    "...MBPPBBPPBM...",
+    "...MBBBNNBBBM...",
+    "....BBBBBBBB....",
+    "....BBBBBBBB....",
+    "....FF....FF....",
+)
+
+private val BAIZE_PIXELS_BLINK = listOf(
+    ".......HH.......",
+    "......HHHH......",
+    "..MM..HHHH..MM..",
+    ".MMMM.BBBB.MMMM.",
+    ".MMMBBBBBBBBMMM.",
+    "WW.MBBBBBBBBM.WW",
+    "WWWMBEEBBEEBMWWW".replace("EE", "BB"),
+    ".WWMBBBBBBBBMWW.",
+    "...MBPPBBPPBM...",
+    "...MBBBNNBBBM...",
+    "....BBBBBBBB....",
+    "....BBBBBBBB....",
+    "....FF....FF....",
+)
+
+/** 头顶状态标记：思考省略号、工具火花、完成星星、失败汗滴。 */
+private fun DrawScope.drawMoodMarks(cx: Float, topY: Float, u: Float, mood: PetMood, phase: Float) {
+    when (mood) {
+        PetMood.Thinking -> {
+            for (i in 0..2) {
+                val active = ((phase * 3f).toInt() % 3) == i
+                drawCircle(
+                    color = Color(0xFF7C5CD6).copy(alpha = if (active) 0.95f else 0.35f),
+                    radius = u * if (active) 0.035f else 0.026f,
+                    center = Offset(cx + (i - 1) * u * 0.11f, topY - u * 0.02f),
+                )
+            }
+        }
+        PetMood.Tool -> {
+            val spark = 0.6f + 0.4f * abs(sin(phase * 2f * PI.toFloat() * 2f))
+            drawStar(Offset(cx + u * 0.34f, topY + u * 0.06f), u * 0.07f * spark, Color(0xFFFFC24B))
+            drawStar(Offset(cx - u * 0.36f, topY + u * 0.14f), u * 0.05f * spark, Color(0xFF55B9FA))
+        }
+        PetMood.Done -> {
+            drawStar(Offset(cx - u * 0.32f, topY), u * 0.07f, Color(0xFFFFC24B))
+            drawStar(Offset(cx + u * 0.32f, topY), u * 0.07f, Color(0xFFFFC24B))
+            drawStar(Offset(cx, topY - u * 0.08f), u * 0.055f, Color(0xFFF2B8C6))
+        }
+        PetMood.Failed -> {
+            val drop = Path().apply {
+                moveTo(cx + u * 0.34f, topY)
+                quadraticBezierTo(cx + u * 0.40f, topY + u * 0.09f, cx + u * 0.34f, topY + u * 0.13f)
+                quadraticBezierTo(cx + u * 0.28f, topY + u * 0.09f, cx + u * 0.34f, topY)
+                close()
+            }
+            drawPath(drop, Color(0xFF55B9FA))
+        }
+        PetMood.Tap -> {
+            drawStar(Offset(cx + u * 0.30f, topY + u * 0.02f), u * 0.06f, Color(0xFFF28BB4))
+            drawStar(Offset(cx - u * 0.30f, topY + u * 0.02f), u * 0.06f, Color(0xFFF28BB4))
+        }
+        PetMood.Idle -> Unit
+    }
+}
+
+private fun DrawScope.drawStar(center: Offset, radius: Float, color: Color) {
+    val path = Path()
+    for (i in 0 until 8) {
+        val angle = i * PI.toFloat() / 4f - PI.toFloat() / 2f
+        val r = if (i % 2 == 0) radius else radius * 0.42f
+        val x = center.x + r * kotlin.math.cos(angle)
+        val y = center.y + r * sin(angle)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path, color)
+}

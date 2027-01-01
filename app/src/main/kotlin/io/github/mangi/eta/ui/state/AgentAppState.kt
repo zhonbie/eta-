@@ -2640,6 +2640,19 @@ internal class AgentAppState(
         )
     }
 
+    /** 把文本预填进对话输入框（已有草稿时接在后面，不覆盖）。 */
+    fun prefillComposer(text: String) {
+        val current = homeState.input
+        val next = if (current.isBlank()) text else current.trimEnd() + "\n\n" + text
+        composerController.reset(initialText = next)
+        updateCurrentConversation(
+            homeState.copy(
+                input = next,
+                inputSyncVersion = homeState.inputSyncVersion + 1,
+            ),
+        )
+    }
+
     fun messageRevisionImpact(messageId: String): MessageRevisionImpact? =
         if (homeState.roleplay != null && messageId.startsWith("greeting-")) MessageRevisionImpact(0)
         else revisionBoundary(messageId)?.let { boundary ->

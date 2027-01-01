@@ -138,6 +138,7 @@ import io.github.mangi.eta.ui.model.branchMessageOutline
 import io.github.mangi.eta.ui.model.latestContextUsage
 import io.github.mangi.eta.ui.components.SpeechAutoReadAloud
 import io.github.mangi.eta.ui.components.SpeechPlaybackHost
+import io.github.mangi.eta.ui.pet.ChatPetOverlay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -367,7 +368,8 @@ internal fun AgentChatBody(
 
     SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
-        Row(modifier = modifier.fillMaxSize()) {
+        Box(modifier = modifier.fillMaxSize()) {
+        Row(modifier = Modifier.fillMaxSize()) {
             AgentChatScaffold(
                 conversationKey = conversationKey,
                 conversationCompositionKey = conversationCompositionKey,
@@ -489,6 +491,9 @@ internal fun AgentChatBody(
                     )
                 }
             }
+        }
+        // 对话悬浮宠物（可拖动，不遮输入栏；设置里可关）。
+        ChatPetOverlay(messages = messages, isStreaming = isStreaming)
         }
     }
 }

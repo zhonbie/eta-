@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="pet_title">宠物</string>
+  <string name="pet_builtin_nanan">难安小兽</string>
+  <string name="pet_builtin_baize">白泽像素</string>
+  <string name="pet_builtin_motuan">墨团猫</string>
+  <string name="pet_none">不显示</string>
+  <string name="pet_import">导入</string>
+  <string name="pet_importing">导入中…</string>
+  <string name="pet_import_hint">导入你自己的像素宠物：一个 zip，里面是 pack.json 和序列帧 PNG，格式见仓库里的 docs/design/pets.md。长按导入的宠物可以删除。内置宠物都是应用里自绘的。</string>
+  <string name="pet_import_success">已导入宠物「%1$s」</string>
+  <string name="pet_import_failed">导入失败：%1$s</string>
+  <string name="pet_delete_confirm">删除「%1$s」？</string>
+  <string name="pet_delete_summary">它在本机的文件会一起删掉，不能恢复</string>
+  <string name="pet_delete_cancel">先不删</string>
+  <string name="pet_make_with_ai">让 AI 做一只宠物</string>
+  <string name="pet_make_with_ai_summary">把 GIF、表情包或主题转成宠物包</string>
+  <string name="pet_workshop">创意工坊</string>
+  <string name="pet_workshop_summary">本机已导入的宠物</string>
+  <string name="pet_workshop_hint">暂时没有在线市场，这里列的是已经导入到本机的宠物包。想分享给别人，把宠物包 zip 发给他，在这里导入就能用。</string>
+  <string name="pet_workshop_empty">还没有导入的宠物。点上面的「导入」，或者让 AI 做一只。</string>
+  <string name="pet_workshop_item_summary">%1$d 帧/秒 · 共 %2$d 帧 · 点一下使用</string>
+  <string name="pet_size">大小</string>
+  <string name="pet_size_small">小</string>
+  <string name="pet_size_standard">标准</string>
+  <string name="pet_size_large">大</string>
+  <string name="pet_size_custom">自定义</string>
+  <string name="pet_quiet_mode">安静模式</string>
+  <string name="pet_quiet_mode_summary">只做动作，不冒气泡</string>
+  <string name="pet_settings_entry_summary">对话界面里的小伙伴</string>
+  <string name="pet_bubble_thinking">想一想…</string>
+  <string name="pet_bubble_tool">干活中！</string>
+  <string name="pet_bubble_done">好啦！</string>
+  <string name="pet_bubble_failed">唔，失败了…</string>
+  <string name="pet_bubble_tap_1">嘿嘿，痒</string>
+  <string name="pet_bubble_tap_2">我在呢！</string>
+  <string name="pet_bubble_tap_3">再摸摸~</string>
+  <string name="pet_bubble_tap_4">继续加油！</string>
+</resources>

@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="pet_title">寵物</string>
+  <string name="pet_builtin_nanan">難安小獸</string>
+  <string name="pet_builtin_baize">白澤像素</string>
+  <string name="pet_builtin_motuan">墨團貓</string>
+  <string name="pet_none">不顯示</string>
+  <string name="pet_import">匯入</string>
+  <string name="pet_importing">匯入中…</string>
+  <string name="pet_import_hint">匯入你自己的像素寵物：一個 zip，裡面是 pack.json 和序列幀 PNG，格式見倉庫裡的 docs/design/pets.md。長按匯入的寵物可以刪除。內建寵物都是應用裡自繪的。</string>
+  <string name="pet_import_success">已匯入寵物「%1$s」</string>
+  <string name="pet_import_failed">匯入失敗：%1$s</string>
+  <string name="pet_delete_confirm">刪除「%1$s」？</string>
+  <string name="pet_delete_summary">它在本機的檔案會一起刪掉，不能恢復</string>
+  <string name="pet_delete_cancel">先不刪</string>
+  <string name="pet_make_with_ai">讓 AI 做一隻寵物</string>
+  <string name="pet_make_with_ai_summary">把 GIF、表情包或主題轉成寵物包</string>
+  <string name="pet_workshop">創意工坊</string>
+  <string name="pet_workshop_summary">本機已匯入的寵物</string>
+  <string name="pet_workshop_hint">暫時沒有線上市場，這裡列的是已經匯入到本機的寵物包。想分享給別人，把寵物包 zip 發給他，在這裡匯入就能用。</string>
+  <string name="pet_workshop_empty">還沒有匯入的寵物。點上面的「匯入」，或者讓 AI 做一隻。</string>
+  <string name="pet_workshop_item_summary">%1$d 幀/秒 · 共 %2$d 幀 · 點一下使用</string>
+  <string name="pet_size">大小</string>
+  <string name="pet_size_small">小</string>
+  <string name="pet_size_standard">標準</string>
+  <string name="pet_size_large">大</string>
+  <string name="pet_size_custom">自訂</string>
+  <string name="pet_quiet_mode">安靜模式</string>
+  <string name="pet_quiet_mode_summary">只做動作，不冒氣泡</string>
+  <string name="pet_settings_entry_summary">對話介面裡的小夥伴</string>
+  <string name="pet_bubble_thinking">想一想…</string>
+  <string name="pet_bubble_tool">幹活中！</string>
+  <string name="pet_bubble_done">好啦！</string>
+  <string name="pet_bubble_failed">唔，失敗了…</string>
+  <string name="pet_bubble_tap_1">嘿嘿，癢</string>
+  <string name="pet_bubble_tap_2">我在呢！</string>
+  <string name="pet_bubble_tap_3">再摸摸~</string>
+  <string name="pet_bubble_tap_4">繼續加油！</string>
+</resources>

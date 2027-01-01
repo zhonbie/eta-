@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+  <string name="pet_title">Pet</string>
+  <string name="pet_builtin_nanan">Nanan Cub</string>
+  <string name="pet_builtin_baize">Baize Pixel</string>
+  <string name="pet_builtin_motuan">Ink Cat</string>
+  <string name="pet_none">Hidden</string>
+  <string name="pet_import">Import</string>
+  <string name="pet_importing">Importing…</string>
+  <string name="pet_import_hint">Import your own pixel pet: a zip containing pack.json and frame PNGs (format: docs/design/pets.md). Long-press an imported pet to delete it. Built-in pets are hand-drawn in the app.</string>
+  <string name="pet_import_success">Imported pet “%1$s”</string>
+  <string name="pet_import_failed">Import failed: %1$s</string>
+  <string name="pet_delete_confirm">Delete “%1$s”?</string>
+  <string name="pet_delete_summary">Its local files will be removed too. This cannot be undone.</string>
+  <string name="pet_delete_cancel">Keep it</string>
+  <string name="pet_make_with_ai">Ask AI to make a pet</string>
+  <string name="pet_make_with_ai_summary">Turn a GIF, sticker pack or theme into a pet pack</string>
+  <string name="pet_workshop">Workshop</string>
+  <string name="pet_workshop_summary">Pets you imported on this device</string>
+  <string name="pet_workshop_hint">There is no online market yet. This lists pet packs already imported on this device; share a pack by sending its zip file, and import it here.</string>
+  <string name="pet_workshop_empty">No imported pets yet. Tap Import above, or ask AI to make one.</string>
+  <string name="pet_workshop_item_summary">%1$d fps · %2$d frames · tap to use</string>
+  <string name="pet_size">Size</string>
+  <string name="pet_size_small">Small</string>
+  <string name="pet_size_standard">Standard</string>
+  <string name="pet_size_large">Large</string>
+  <string name="pet_size_custom">Custom</string>
+  <string name="pet_quiet_mode">Quiet mode</string>
+  <string name="pet_quiet_mode_summary">Moves only, no speech bubbles</string>
+  <string name="pet_settings_entry_summary">A little companion on the chat screen</string>
+  <string name="pet_bubble_thinking">Thinking…</string>
+  <string name="pet_bubble_tool">Working on it!</string>
+  <string name="pet_bubble_done">Done!</string>
+  <string name="pet_bubble_failed">Oops, that failed…</string>
+  <string name="pet_bubble_tap_1">Hehe, that tickles</string>
+  <string name="pet_bubble_tap_2">I'm here!</string>
+  <string name="pet_bubble_tap_3">Pet me more~</string>
+  <string name="pet_bubble_tap_4">Let's keep going!</string>
+</resources>
