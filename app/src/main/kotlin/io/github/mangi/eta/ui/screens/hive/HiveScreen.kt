@@ -66,6 +66,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -750,7 +752,16 @@ internal fun HiveScreen(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
+                            if (selectedMember?.kind == HiveAgentKind.DSH &&
+                                selectedMember.seatId == HIVE_LOCAL_SEAT_ID
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.nanan_logo),
+                                    contentDescription = "白泽",
+                                    modifier = Modifier.size(48.dp),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else Text(
                                 text = when (selectedMember?.kind) {
                                     HiveAgentKind.CODEX -> ">_"
                                     HiveAgentKind.DSH -> "D"
@@ -929,9 +940,9 @@ internal fun HiveScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                HiveMemberBadge(kind = kind, size = 36)
+                                HiveMemberBadge(kind = kind, size = 36, seatId = nodeSeat)
                                 Text(
-                                    text = hiveAgentKindLabel(kind),
+                                    text = hiveAgentKindLabel(kind, nodeSeat),
                                     fontSize = 16.sp,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -1287,7 +1298,7 @@ internal fun HiveScreen(
                             enabled = interop,
                             onClick = { toggleMember() },
                         )
-                        HiveMemberBadge(kind = member.kind, size = 34)
+                        HiveMemberBadge(kind = member.kind, size = 34, seatId = member.seatId)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(text = member.nickname, fontSize = 15.sp, maxLines = 1)
                             if (member.modelName.isNotBlank()) {
@@ -1591,10 +1602,10 @@ internal fun HiveScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        HiveMemberBadge(kind = kind, size = 36)
+                        HiveMemberBadge(kind = kind, size = 36, seatId = addSeatId)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = hiveAgentKindLabel(kind),
+                                text = hiveAgentKindLabel(kind, addSeatId),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                             )
@@ -1921,11 +1932,11 @@ private fun HiveMemberRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            HiveMemberBadge(kind = member.kind, size = 40)
+            HiveMemberBadge(kind = member.kind, size = 40, seatId = member.seatId)
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = member.nickname, fontSize = 16.sp, maxLines = 1)
                 Text(
-                    text = hiveAgentKindLabel(member.kind) +
+                    text = hiveAgentKindLabel(member.kind, member.seatId) +
                         if (member.modelName.isNotBlank()) " · " + member.modelName else "",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceSecondary,
@@ -2104,7 +2115,7 @@ private fun HiveModeDiagram(split: Boolean, selected: Boolean) {
 
 /** 成员徽标：浅底六边形 + 字标（自绘字标，不用第三方吉祥物资产）。 */
 @Composable
-private fun HiveMemberBadge(kind: HiveAgentKind, size: Int) {
+private fun HiveMemberBadge(kind: HiveAgentKind, size: Int, seatId: String? = null) {
     Box(
         modifier = Modifier
             .size(width = size.dp, height = (size * 1.12f).dp)
@@ -2118,7 +2129,14 @@ private fun HiveMemberBadge(kind: HiveAgentKind, size: Int) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        if (kind == HiveAgentKind.DSH && seatId == HIVE_LOCAL_SEAT_ID) {
+            Image(
+                painter = painterResource(R.drawable.nanan_logo),
+                contentDescription = "白泽",
+                modifier = Modifier.size(width = (size * 0.92f).dp, height = (size * 0.92f).dp),
+                contentScale = ContentScale.Crop,
+            )
+        } else Text(
             text = if (kind == HiveAgentKind.CODEX) ">_" else "D",
             fontSize = (size * 0.42f).sp,
             fontWeight = FontWeight.Bold,
@@ -2404,6 +2422,8 @@ private fun HiveHero(
                     HiveNode(
                         icon = spec.icon,
                         kind = spec.kind,
+                        isLocalBaize = spec.seatId == HIVE_LOCAL_SEAT_ID &&
+                            spec.kind == HiveAgentKind.DSH,
                         isDark = isDark,
                         selected = selected,
                         dimmed = selectedSeatId != null && !selected,
@@ -2538,6 +2558,7 @@ private fun HivePlusCell(
 private fun HiveNode(
     icon: ImageVector?,
     kind: HiveAgentKind?,
+    isLocalBaize: Boolean = false,
     isDark: Boolean,
     selected: Boolean,
     dimmed: Boolean,
@@ -2652,6 +2673,12 @@ private fun HiveNode(
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF5B6FE0),
+            )
+            isLocalBaize -> Image(
+                painter = painterResource(R.drawable.nanan_logo),
+                contentDescription = "白泽",
+                modifier = Modifier.size(width = 72.dp, height = 72.dp),
+                contentScale = ContentScale.Crop,
             )
             kind == HiveAgentKind.DSH -> Text(
                 text = "D",
@@ -2806,9 +2833,10 @@ private fun HiveGroupCard(
     }
 }
 
-/** 席位/成员字标：Codex 用 >_，DSH 用 D，其余取首字。 */
+/** 席位/成员字标：Codex 用 >_，白泽用白，云机 DSH 用 D，其余取首字。 */
 private fun hiveSeatGlyph(seatName: String): String = when {
     seatName.startsWith("Codex") -> ">_"
+    seatName.startsWith("白泽") -> "白"
     seatName.startsWith("DSH") -> "D"
     seatName.isBlank() -> "·"
     else -> seatName.take(1)

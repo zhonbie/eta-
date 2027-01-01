@@ -287,16 +287,20 @@ internal fun hiveTaskStatus(subtasks: List<HiveSubtask>): HiveTaskStatus {
 internal fun hiveTruncateOutput(text: String, limit: Int = 8_000): String =
     if (text.length <= limit) text else text.take(limit) + "\n…（已截断）"
 
-/** 成员种类显示名。 */
-internal fun hiveAgentKindLabel(kind: HiveAgentKind): String = when (kind) {
+/** 成员种类显示名：本机 DSH 席位就是白泽本身，云机 DSH 保留真实 DSH。 */
+internal fun hiveAgentKindLabel(kind: HiveAgentKind, seatId: String? = null): String = when (kind) {
     HiveAgentKind.CODEX -> "Codex"
-    HiveAgentKind.DSH -> "DSH"
+    HiveAgentKind.DSH -> if (seatId == HIVE_LOCAL_SEAT_ID) "白泽" else "DSH"
 }
 
 /** 自动昵称：种类名，已占用时加序号（Codex、Codex 2、Codex 3…）。 */
-internal fun hiveAutoNickname(kind: HiveAgentKind, existing: List<HiveMember>): String {
+internal fun hiveAutoNickname(
+    kind: HiveAgentKind,
+    existing: List<HiveMember>,
+    seatId: String? = null,
+): String {
     val taken = existing.map { it.nickname }.toSet()
-    val base = hiveAgentKindLabel(kind)
+    val base = hiveAgentKindLabel(kind, seatId)
     if (base !in taken) return base
     var index = 2
     while ("$base $index" in taken) index++
@@ -311,7 +315,7 @@ internal fun hiveMemberCount(
 ): Int = members.count { it.seatId == seatId && it.kind == kind }
 
 /**
- * 播种默认成员：本机 Codex + DSH 各一个（权限默认每次询问）。
+ * 播种默认成员：本机 Codex + 白泽各一个（权限默认每次询问）。
  * - 已播种（[HivePersistedState.seededDefaultMembers]）原样返回，删光不复活；
  * - 已有成员（老用户升级）不强加默认成员，只补播种标记；
  * - 无成员且未播种时补齐两名默认成员并置标记。
@@ -320,19 +324,32 @@ internal fun hiveSeedDefaultMembers(
     state: HivePersistedState,
     nowMillis: Long,
 ): HivePersistedState {
-    if (state.seededDefaultMembers) return state
-    if (state.members.isNotEmpty()) return state.copy(seededDefaultMembers = true)
+    // 老版本本机默认成员叫 DSH，自动昵称迁移为白泽（用户自取昵称不动）。
+    val migrated = state.copy(
+        members = state.members.map { member ->
+            if (member.seatId == HIVE_LOCAL_SEAT_ID &&
+                member.kind == HiveAgentKind.DSH &&
+                Regex("^DSH( \\d+)?$").matches(member.nickname)
+            ) {
+                member.copy(nickname = "白泽" + member.nickname.removePrefix("DSH"))
+            } else {
+                member
+            }
+        },
+    )
+    if (migrated.seededDefaultMembers) return migrated
+    if (migrated.members.isNotEmpty()) return migrated.copy(seededDefaultMembers = true)
     val seeded = listOf(HiveAgentKind.CODEX, HiveAgentKind.DSH).map { kind ->
         HiveMember(
             id = "hive-seed-" + kind.name.lowercase(),
             seatId = HIVE_LOCAL_SEAT_ID,
             kind = kind,
-            nickname = hiveAgentKindLabel(kind),
+            nickname = hiveAgentKindLabel(kind, HIVE_LOCAL_SEAT_ID),
             permission = HiveSeatPermission.ASK_EACH,
             createdAt = nowMillis,
         )
     }
-    return state.copy(members = seeded, seededDefaultMembers = true)
+    return migrated.copy(members = seeded, seededDefaultMembers = true)
 }
 
 /** 拉群默认选择：可入群成员全勾，队长优先第一个 Codex，否则第一个成员。 */
