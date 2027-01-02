@@ -88,6 +88,7 @@ internal class ConsoleTextInputNode(
     KeyInputModifierNode {
 
     private var session: Job? = null
+    private var focused: Boolean = false
 
     /** 只保留最近一次显隐请求；会话尚未建立时留待建立后执行。 */
     private val keyboardRequests = Channel<Boolean>(Channel.CONFLATED)
@@ -116,16 +117,31 @@ internal class ConsoleTextInputNode(
 
     fun requestKeyboard(show: Boolean) {
         keyboardRequests.trySend(show)
-        if (show) requestFocus()
+        if (show) {
+            // 已有焦点但输入会话已结束（收起键盘/切后台后常见）时不会再有焦点事件，
+            // 必须主动重建会话，否则键盘弹不出、打字无反应。
+            if (focused && session?.isActive != true) {
+                session?.cancel()
+                session = startSession()
+            }
+            requestFocus()
+        }
     }
 
     override fun onFocusEvent(focusState: FocusState) {
-        if (focusState.isFocused == (session != null)) return
+        focused = focusState.isFocused
+        if (!focusState.isFocused) {
+            session?.cancel()
+            session = null
+            return
+        }
+        if (session?.isActive == true) return
         session?.cancel()
-        session = if (focusState.isFocused) startSession() else null
+        session = startSession()
     }
 
     private fun startSession(): Job = coroutineScope.launch {
+        try {
         establishTextInputSession {
             val inputMethodManager = view.context.getSystemService(InputMethodManager::class.java)
             launch {
@@ -154,6 +170,10 @@ internal class ConsoleTextInputNode(
                 configureEditorInfo(outAttributes)
                 ConsoleInputConnection(view) { sink }
             }
+        }
+        } finally {
+            // 会话自然结束时清掉引用，下次 requestKeyboard/onFocusEvent 能重建。
+            if (session === coroutineContext[Job]) session = null
         }
     }
 

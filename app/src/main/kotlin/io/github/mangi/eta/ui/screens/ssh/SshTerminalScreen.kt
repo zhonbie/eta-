@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -50,7 +53,9 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -254,6 +259,7 @@ internal fun SshTerminalScreen(
                 .height(0.5.dp)
                 .background(Color.White.copy(alpha = 0.10f)),
         )
+        SshInputRow(controller = controller, onSent = { followTrigger += 1 })
         Box(modifier = Modifier.background(SshTermPanel)) {
             ConsoleKeyBar(
                 modifierKeys = modifierKeys,
@@ -275,6 +281,52 @@ internal fun SshTerminalScreen(
                 onToggleKeyboard = { if (keyboardVisible) keyboard.hide() else keyboard.show() },
             )
         }
+    }
+}
+
+/**
+ * 可见输入行兜底：直接打字依赖输入法会话焦点，个别机型/切后台后会失效；
+ * 这里用普通输入框打字，点发送或键盘发送键把整行加回车写进 PTY，保证能输入命令。
+ */
+@Composable
+private fun SshInputRow(controller: SshTerminalController, onSent: () -> Unit) {
+    var text by remember(controller) { mutableStateOf("") }
+    fun send() {
+        val line = text
+        text = ""
+        onSent()
+        if (line.isNotEmpty()) controller.sendText(line, TerminalModifiers.NONE)
+        controller.sendKey(TerminalKey.ENTER, TerminalModifiers.NONE)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SshTermPanel)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            if (text.isEmpty()) {
+                Text(text = "输入命令…", fontSize = 14.sp, color = SshTermMuted)
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.replace("\n", "") },
+                singleLine = true,
+                textStyle = TextStyle(color = SshTermFg, fontSize = 14.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        SshPill(text = "发送", selected = true, onClick = { send() })
     }
 }
 
