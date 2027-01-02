@@ -181,6 +181,8 @@ internal class AgentTraceFormatter {
             null
         }
 
+    fun redactTextForDisplay(text: String): String = text.redactDisplaySecrets()
+
     private fun String.redactDisplaySecrets(): String {
         val redacted = AppStrings.get(R.string.trace_redacted, "<已隐藏>")
         return replace(SENSITIVE_ASSIGNMENT) { match ->

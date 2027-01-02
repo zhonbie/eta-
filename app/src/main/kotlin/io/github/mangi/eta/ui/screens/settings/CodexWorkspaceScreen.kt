@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,15 +41,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mangi.eta.agent.terminal.CodexChannels
-import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.terminal.CodexItem
-import io.github.mangi.eta.ui.components.chat.PresentedFileCard
 import io.github.mangi.eta.agent.terminal.CodexThread
 import io.github.mangi.eta.agent.terminal.withReplyStats
 import io.github.mangi.eta.agent.terminal.TerminalDirectoryBrowser
@@ -66,14 +61,12 @@ import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.PageScaffold
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.TopBarActionButton
+import io.github.mangi.eta.ui.components.chat.AgentConversationMessages
+import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.components.chat.AgentChatInputBar
-import io.github.mangi.eta.ui.components.chat.ChatMessageItem
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
-import io.github.mangi.eta.ui.model.AgentMessageUi
-import io.github.mangi.eta.ui.model.UserMessageUi
-import io.github.mangi.eta.ui.model.TokenUsageUi
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -550,6 +543,8 @@ internal fun CodexChat(
         fillVersion++
     }
     val list = androidx.compose.runtime.key(id) { rememberLazyListState() }
+    var keepBottomAnchored by remember(id) { mutableStateOf(true) }
+    var historyStartIndex by remember(id) { mutableIntStateOf(0) }
     var cwd by rememberSaveable(id) { mutableStateOf(initialCwd) }
     var browsing by remember { mutableStateOf(false) }
     var showSandbox by remember { mutableStateOf(false) }
@@ -571,17 +566,20 @@ internal fun CodexChat(
                     CodexSessions.history(context, threadId, older)
             }
             loaded.first?.let { session = it }
-            val previousFirstItem = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
-            val previousOffset = list.firstVisibleItemScrollOffset
-            history = if (older == null) loaded.second.items else (loaded.second.items + history).distinctBy { it.id }
-            cursor = loaded.second.cursor
-            if (history.isNotEmpty()) {
-                val leading = if (cursor != null) 1 else 0
-                if (older == null) list.requestScrollToItem(history.lastIndex + leading)
-                else {
-                    val index = history.indexOfFirst { it.id == previousFirstItem }
-                    if (index >= 0) list.requestScrollToItem(index + leading, previousOffset)
+            val merged = if (older == null) loaded.second.items else (loaded.second.items + history).distinctBy { it.id }
+            if (older == null) {
+                // 跟底时重读尾页；上翻后保留已加载的历史页和原生 key 锚点。
+                if (keepBottomAnchored || history.isEmpty()) {
+                    history = merged
+                    cursor = loaded.second.cursor
+                    historyStartIndex = 0
+                } else {
+                    history = (history + loaded.second.items).associateBy { it.id }.values.toList()
                 }
+            } else {
+                historyStartIndex -= merged.size - history.size
+                history = merged
+                cursor = loaded.second.cursor
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -603,23 +601,16 @@ internal fun CodexChat(
         candidate.turnId?.let { turn -> history.none { it.id.startsWith("$turn:") } } ?: true
     }
     val messages = if (live == null) history else
-        (history + CodexItem("live-prompt", "你", live.prompt, true) +
-            live.items.withReplyStats(live.reply.takeUnless { live.running }))
-            .distinctBy { it.id }
-            .fold(mutableListOf<CodexItem>()) { acc, item ->
-                // 同一段回复流式版与最终版 id 不同会重复显示代码：同文只留一份。
-                if (item.isReply && item.text.isNotBlank() &&
-                    acc.any { it.isReply && it.text.trim() == item.text.trim() }
-                ) acc else acc.apply { add(item) }
-            }
+        (history + CodexItem("${live.turnId ?: id}:live-prompt", "你", live.prompt, true, images = live.images) +
+            live.items.withReplyStats(live.reply.takeUnless { live.running })).distinctBy { it.id }
     val working = active?.running == true
+    val conversationMessages = remember(messages, working) { messages.toConversationMessages(working) }
+    val messageModels = remember(messages) {
+        messages.mapNotNull { item -> item.reply?.model?.takeIf { it.isNotBlank() }?.let { item.id to it } }.toMap()
+    }
     val busy = run?.running == true || loading || archiving
     val title = native?.title ?: "新对话"
     LaunchedEffect(title) { onTitleChanged(title) }
-    LaunchedEffect(messages.size, live?.items?.lastOrNull()?.text?.length) {
-        if (working && messages.isNotEmpty() && (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >=
-            (messages.size - 2).coerceAtLeast(0)) list.scrollToItem(messages.lastIndex + if (cursor != null) 1 else 0)
-    }
 
     LaunchedEffect(petDraft?.id, id, loading, installed) {
         val draft = petDraft?.takeIf { it.conversationId == id } ?: return@LaunchedEffect
@@ -668,7 +659,7 @@ internal fun CodexChat(
         .then(if (customBackground) Modifier else Modifier.background(Brush.verticalGradient(gradient)))
         .horizontalCutoutPadding().padding(top = topInset).navigationBarsPadding()
         .then(if (drawerOpen) Modifier else Modifier.imePadding()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (messages.isEmpty() && !loading && error == null && active?.error == null) {
                 CodexChatWelcome(
                     installed = installed,
@@ -682,25 +673,40 @@ internal fun CodexChat(
                     onPrompt = ::fillInput,
                 )
             } else {
-                LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (cursor != null) item(key = "older") {
-                        TextButton("加载更早的消息", enabled = !loading, onClick = {
-                            val threadId = restoredId
-                            val older = cursor
-                            if (threadId != null && older != null) scope.launch { load(threadId, older) }
-                        })
+                Column(Modifier.fillMaxSize()) {
+                    androidx.compose.runtime.key(id) {
+                        AgentConversationMessages(
+                            visibleMessages = conversationMessages,
+                            scrollState = list,
+                            isStreaming = working,
+                            bottomInset = 0.dp,
+                            keepBottomAnchored = keepBottomAnchored,
+                            onBottomAnchorChanged = { keepBottomAnchored = it },
+                            onSuggestionClick = ::fillInput,
+                            supportsMessageActions = false,
+                            messageActionsEnabled = false,
+                            messageModelDisplayNames = messageModels,
+                            showModelWithoutUsage = true,
+                            hasEarlierMessages = cursor != null,
+                            messageStartIndex = historyStartIndex,
+                            historyLoadState = when {
+                                loading -> ConversationHistoryLoadState.Loading
+                                error != null -> ConversationHistoryLoadState.Failed
+                                else -> ConversationHistoryLoadState.Idle
+                            },
+                            onLoadEarlierMessages = {
+                                val threadId = restoredId
+                                val older = cursor
+                                if (!loading && threadId != null && older != null) scope.launch { load(threadId, older) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    items(messages, key = { it.id }) { entry ->
-                        CodexMessage(entry, working && entry.id == live?.items?.lastOrNull()?.id, ::fillInput)
-                    }
-                    if (loading && history.isEmpty()) item { CodexNote("正在读取历史…") }
+                    if (loading && history.isEmpty()) CodexNote("正在读取历史…")
                     (error ?: active?.error)?.let { message ->
-                        item(key = "message_error") {
-                            CodexNote(message)
-                            if (error != null) TextButton("重试读取", onClick = { revision++ })
-                            if (active?.error != null) TextButton("恢复输入", onClick = { fillInput(active.prompt) })
-                        }
+                        CodexNote(message)
+                        if (error != null) TextButton("重试读取", onClick = { revision++ })
+                        if (active?.error != null) TextButton("恢复输入", onClick = { fillInput(active.prompt) })
                     }
                 }
             }
@@ -734,6 +740,7 @@ internal fun CodexChat(
                 onSubmit = { input ->
                     if (!busy && input.isNotBlank()) {
                         notify()
+                        keepBottomAnchored = true
                         CodexSessions.send(context, id, native, sessionCwd, input.trim(), petImages.map { it.dataUrl })
                         petImages = emptyList()
                     }
@@ -755,7 +762,7 @@ internal fun CodexChat(
                         }
                     }
                 },
-                modifier = Modifier.widthIn(max = 760.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.widthIn(max = 820.dp).padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
     }
@@ -874,32 +881,6 @@ private fun CodexWelcomeAction(label: String, icon: @Composable () -> Unit, enab
         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         icon()
         Text("$label ⌄", style = MiuixTheme.textStyles.footnote1, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun CodexMessage(entry: CodexItem, running: Boolean, onSuggestion: (String) -> Unit) {
-    var open by remember(entry.id) { mutableStateOf(false) }
-    val payload = entry.filePayload?.let { PresentedFilePayload.decode(it) }
-    if (payload != null) {
-        PresentedFileCard(entry.id, payload, assistantOverlay = false,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
-    } else if (entry.isMessage) {
-        val message = if (entry.title == "你") UserMessageUi(entry.id, entry.text)
-        else AgentMessageUi(entry.id, entry.text, isStreaming = running, usage = entry.reply?.usage?.let {
-            TokenUsageUi(inputTokens = it.input, outputTokens = it.output, cachedTokens = it.cached,
-                reasoningTokens = it.reasoning, cacheWriteTokens = it.cacheWrite)
-        })
-        ChatMessageItem(message, onSuggestion, onRunTraceClick = {}, onOpenBrowser = {},
-            showBrowserShortcut = false, messageActionsEnabled = false,
-            isFinalResult = entry.reply != null,
-            showModelWithoutUsage = true,
-            modelDisplayName = entry.reply?.model?.takeIf { it.isNotBlank() })
-    } else {
-        CodingCard {
-            ArrowPreference(title = entry.title, summary = entry.text.lineSequence().firstOrNull()?.take(140), onClick = { open = !open })
-            if (open) SelectionContainer { Text(entry.text, Modifier.padding(16.dp), fontFamily = FontFamily.Monospace) }
-        }
     }
 }
 

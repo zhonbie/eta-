@@ -13,13 +13,14 @@ class CodexProtocolTest {
         val row = JSONObject("""{"id":"session-1","cwd":"/workspace/site","name":null,"preview":"Fix it\nNext line","model":"fixture","modelProvider":"openai"}""")
         assertEquals(CodexThread("session-1", "Fix it", "/workspace/site", "fixture", "openai"), CodexThread.parse(row))
         val item = JSONObject("""{"type":"commandExecution","id":"item-1","command":"git status","aggregatedOutput":"clean","exitCode":0}""")
-        assertEquals(CodexItem("turn-1:item-1", "终端命令 · 退出码 0", "git status\n\nclean"), CodexItem.parse(item, "turn-1"))
+        assertEquals(CodexItem("turn-1:item-1", "终端命令 · 退出码 0", "git status\n\nclean",
+            toolName = "terminal_exec", command = "git status", state = CodexItemState.Completed), CodexItem.parse(item, "turn-1"))
     }
 
     @Test fun textHistoryAndApprovalEventsUseTheNativeSchema() {
         val item = JSONObject().put("id", "m").put("type", "userMessage")
             .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "hello")))
-        assertEquals(CodexItem("t:m", "你", "hello", true), CodexItem.parse(item, "t"))
+        assertEquals(CodexItem("t:m", "你", "hello", true, state = CodexItemState.Completed), CodexItem.parse(item, "t"))
         val request = JSONObject().put("command", "git diff").put("cwd", "/workspace/site")
         assertEquals("git diff\n/workspace/site", codexApproval("item/commandExecution/requestApproval", 42, request)?.detail)
         assertNull(codexApproval("item/permissions/requestApproval", 42, request))

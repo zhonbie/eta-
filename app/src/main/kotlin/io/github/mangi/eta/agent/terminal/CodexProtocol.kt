@@ -24,38 +24,76 @@ internal data class CodexItem(
     val reply: CodexReplyStats? = null,
     /** present_file 文件卡载荷（与 Eta 对话同一格式），非空时渲染文件卡。 */
     val filePayload: String? = null,
+    val isThinking: Boolean = false,
+    val toolName: String? = null,
+    val state: CodexItemState = CodexItemState.Unknown,
+    val command: String? = null,
+    val images: List<String> = emptyList(),
 ) {
     val isReply: Boolean get() = isMessage && title == "Codex"
 
     companion object {
-        fun parse(item: JSONObject, turnId: String): CodexItem? {
+        fun parse(item: JSONObject, turnId: String, running: Boolean = false): CodexItem? {
             val id = "$turnId:${item.getString("id")}"
-            return when (item.string("type")) {
+            val parsed = when (item.string("type")) {
                 "userMessage" -> CodexItem(id, "你", item.optJSONArray("content").codexObjects()
-                    .filter { it.string("type") == "text" }.joinToString("\n") { it.string("text") }, true)
+                    .filter { it.string("type") == "text" }.joinToString("\n") { it.string("text") }, true,
+                    images = item.optJSONArray("content").codexObjects().filter { it.string("type") == "image" }
+                        .mapNotNull { it.string("url").takeIf(String::isNotBlank) })
                 "agentMessage" -> CodexItem(id, "Codex", item.string("text"), true)
-                "plan" -> CodexItem(id, "计划", item.string("text"))
+                "reasoning" -> CodexItem(id, "思考", item.optJSONArray("summary").codexText()
+                    .ifBlank { item.optJSONArray("content").codexText() }, isThinking = true)
+                "plan" -> CodexItem(id, "计划", item.string("text"), isThinking = true)
                 "commandExecution" -> CodexItem(id, "终端命令" + item.exitCode(),
                     listOf(item.string("command"), item.string("aggregatedOutput").takeLast(12000))
-                        .filter { it.isNotBlank() }.joinToString("\n\n"))
+                        .filter { it.isNotBlank() }.joinToString("\n\n"),
+                    toolName = "terminal_exec", command = item.string("command").takeIf(String::isNotBlank))
                 "fileChange" -> CodexItem(id, "文件改动", item.optJSONArray("changes").codexObjects()
                     .joinToString("\n\n") { change ->
                         val path = change.string("path")
                         val diff = change.string("diff").take(6000)
                         if (diff.isBlank()) path else "$path\n$diff"
-                    }.take(20000))
+                    }.take(20000), toolName = "edit_file")
                 "mcpToolCall" -> CodexItem(id, "MCP 工具", listOf(item.string("server"), item.string("tool"))
-                    .filter { it.isNotEmpty() }.joinToString(" / "))
-                "webSearch" -> CodexItem(id, "网页搜索", item.string("query"))
+                    .filter { it.isNotEmpty() }.joinToString(" / "), toolName = "mcp__" + item.string("tool"))
+                "webSearch" -> CodexItem(id, "网页搜索", item.string("query"), toolName = "web_search")
                 "dynamicToolCall" -> CodexItem(id, "Eta 工具 · " + item.string("tool"),
                     item.optJSONArray("contentItems").codexObjects()
-                        .joinToString("\n") { it.string("text") }.take(12000))
+                        .joinToString("\n") { it.string("text") }.take(12000), toolName = item.string("tool"))
                 else -> null
-            }
+            } ?: return null
+            val failed = item.string("status") in setOf("failed", "declined") ||
+                (!item.isNull("exitCode") && item.optInt("exitCode") != 0) ||
+                (item.has("success") && !item.optBoolean("success"))
+            return parsed.copy(state = when {
+                failed -> CodexItemState.Failed
+                running || item.string("status") == "inProgress" -> CodexItemState.Running
+                else -> CodexItemState.Completed
+            })
         }
 
         private fun JSONObject.exitCode() = if (isNull("exitCode")) "" else " · 退出码 ${optInt("exitCode")}"
     }
+}
+
+internal enum class CodexItemState { Unknown, Running, Completed, Failed }
+
+private fun JSONArray?.codexText(): String = if (this == null) "" else
+    (0 until length()).mapNotNull { index ->
+        when (val value = opt(index)) {
+            is String -> value
+            is JSONObject -> value.string("text")
+            else -> null
+        }
+    }.joinToString("\n\n")
+
+internal fun List<CodexItem>.withCodexDelta(id: String, delta: String, thinking: Boolean = false): List<CodexItem> {
+    val old = find { it.id == id }
+    val updated = (old ?: CodexItem(id, if (thinking) "思考" else "Codex", "",
+        isMessage = !thinking, isThinking = thinking)).copy(
+        text = (old?.text.orEmpty() + delta).take(512 * 1024), state = CodexItemState.Running,
+    )
+    return if (old == null) this + updated else map { if (it.id == id) updated else it }
 }
 
 internal data class CodexApproval(val id: Any, val title: String, val detail: String)

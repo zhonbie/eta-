@@ -6,6 +6,8 @@ import io.github.mangi.eta.agent.terminal.CodexAppServer
 import io.github.mangi.eta.agent.terminal.CodexApproval
 import io.github.mangi.eta.agent.terminal.CodexChannels
 import io.github.mangi.eta.agent.terminal.CodexItem
+import io.github.mangi.eta.agent.media.PresentedFilePayload
+import io.github.mangi.eta.agent.terminal.withCodexDelta
 import io.github.mangi.eta.agent.terminal.CodexReplyStats
 import io.github.mangi.eta.agent.terminal.CodexTurnUsage
 import io.github.mangi.eta.agent.terminal.withReplyStats
@@ -41,6 +43,7 @@ internal object CodexSessions {
         val approval: CodexApproval? = null,
         val running: Boolean = true,
         val error: String? = null,
+        val images: List<String> = emptyList(),
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -120,7 +123,7 @@ internal object CodexSessions {
         val app = context.applicationContext
         val runController = AgentRunController()
         controller = runController
-        latestRun.value = Run(thread, draftId, cwd, prompt)
+        latestRun.value = Run(thread, draftId, cwd, prompt, images = images)
         val block: suspend () -> Unit = {
             runInterruptible(Dispatchers.IO) {
                 try {
@@ -139,7 +142,7 @@ internal object CodexSessions {
                         }
                         server.onDynamicTool = { name, arguments ->
                             val result = EtaSharedToolRegistry.execute(app, name, arguments)
-                            result.command?.takeIf { it.isNotBlank() }?.let { payload ->
+                            result.command?.takeIf { PresentedFilePayload.decode(it) != null }?.let { payload ->
                                 record(CodexItem(
                                     "file-${System.nanoTime()}", "文件", "", false,
                                     filePayload = payload,
@@ -170,12 +173,17 @@ internal object CodexSessions {
                                     "item/agentMessage/delta" -> {
                                         val id = "${params.string("turnId")}:${params.string("itemId")}"
                                         val delta = server.redact(params.string("delta"))
-                                        latestRun.update { run -> run?.copy(items = run.items.withDelta(id, delta)) }
+                                        latestRun.update { run -> run?.copy(items = run.items.withCodexDelta(id, delta)) }
+                                    }
+                                    "item/reasoning/summaryTextDelta" -> {
+                                        val id = "${params.string("turnId")}:${params.string("itemId")}"
+                                        val delta = server.redact(params.string("delta"))
+                                        latestRun.update { run -> run?.copy(items = run.items.withCodexDelta(id, delta, thinking = true)) }
                                     }
                                     "item/started", "item/completed" -> {
-                                        val item = params.optJSONObject("item")?.let { CodexItem.parse(it, params.string("turnId")) }
+                                        val item = params.optJSONObject("item")?.let { CodexItem.parse(it, params.string("turnId"), running = message.string("method") == "item/started") }
                                         if (item != null && item.title != "你" && (item.text.isNotEmpty() || !item.isMessage)) {
-                                            record(item.copy(text = server.redact(item.text)))
+                                            record(item.copy(text = server.redact(item.text), command = item.command?.let(server::redact)))
                                         }
                                     }
                                 }
@@ -209,18 +217,10 @@ internal object CodexSessions {
                             }
                         }
                         val finalItems = turn.optJSONArray("items").codexObjects().mapNotNull { CodexItem.parse(it, turnId) }
-                        finalItems.filter { it.isReply && it.text.isNotBlank() }
-                            .forEach { item ->
-                                val text = server.redact(item.text)
-                                // 流式增量与最终条目 id 不同会重复显示同一段代码/正文：
-                                // 已有同文回复时只更新它，不再新增一份。
-                                val existing = latestRun.value?.items?.lastOrNull {
-                                    it.isReply && it.text.trim() == text.trim()
-                                }
-                                record(item.copy(
-                                    id = existing?.id ?: item.id, text = text,
-                                ))
-                            }
+                        // 协议 id 是消息身份；相同正文也可能属于两个合法条目。
+                        finalItems.filter { it.title != "你" }.forEach { item ->
+                            record(item.copy(text = server.redact(item.text), command = item.command?.let(server::redact)))
+                        }
                         // 文件交付兜底：用户明确要文件但没发文件卡时，
                         // 把本轮改动文件直接发成文件卡（与 Eta 同规则，最多 5 个）。
                         val wantsFile = listOf("发我", "文件", "html", "下载")
@@ -238,7 +238,7 @@ internal object CodexSessions {
                                             app, "present_file",
                                             JSONObject().put("path", path),
                                         )
-                                        result.command?.takeIf { it.isNotBlank() }
+                                        result.command?.takeIf { PresentedFilePayload.decode(it) != null }
                                             ?.let { payload ->
                                                 record(CodexItem(
                                                     "file-${System.nanoTime()}", "文件", "",
@@ -266,7 +266,9 @@ internal object CodexSessions {
     }
 
     private fun record(item: CodexItem) = latestRun.update { run ->
-        run?.copy(items = run.items.upsert(item))
+        val previous = run?.items?.find { it.id == item.id }
+        val merged = if (item.isThinking && item.text.isBlank() && previous != null) item.copy(text = previous.text) else item
+        run?.copy(items = run.items.upsert(merged))
     }
 
     fun answer(id: Any, allow: Boolean) {
@@ -294,11 +296,6 @@ internal object CodexSessions {
             current.cancel()
             answer?.complete(false)
         }
-    }
-
-    private fun List<CodexItem>.withDelta(id: String, delta: String): List<CodexItem> {
-        val old = find { it.id == id }
-        return upsert(CodexItem(id, "Codex", (old?.text.orEmpty() + delta).take(512 * 1024), true))
     }
 
     private fun List<CodexItem>.upsert(item: CodexItem): List<CodexItem> =

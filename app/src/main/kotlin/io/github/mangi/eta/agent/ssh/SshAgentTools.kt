@@ -4,6 +4,8 @@ import android.content.Context
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import org.json.JSONArray
+import io.github.mangi.eta.agent.terminal.CodexExecTranscript
+import io.github.mangi.eta.agent.terminal.CodexItem
 import org.json.JSONObject
 
 /**
@@ -264,6 +266,7 @@ internal object SshAgentTools {
         timeoutSeconds: Int = 600,
         freshSession: Boolean = false,
         shouldCancel: () -> Boolean = { false },
+        onItem: (CodexItem) -> Unit = {},
     ): SshCodexResult {
         if (host.credentialPending) {
             return SshCodexResult(
@@ -289,7 +292,7 @@ internal object SshAgentTools {
         val mapKey = host.id + "|" + sessionKey
         if (freshSession) codexSessions.remove(mapKey)
         val resumeId = codexSessions[mapKey]
-        val first = runCodexOnce(host, credential, prompt, resumeId, timeoutSeconds, shouldCancel)
+        val first = runCodexOnce(host, credential, prompt, resumeId, timeoutSeconds, shouldCancel, onItem)
         if (first.ok || resumeId == null || first.timedOut ||
             first.errorCode == "CODEX_CANCELLED" ||
             first.errorCode == "CODEX_NOT_INSTALLED" ||
@@ -302,7 +305,7 @@ internal object SshAgentTools {
         }
         // 续跑的会话多半已失效（远程清理/换机）：清记录新开一次，成败都如实返回。
         codexSessions.remove(mapKey)
-        val retry = runCodexOnce(host, credential, prompt, null, timeoutSeconds, shouldCancel)
+        val retry = runCodexOnce(host, credential, prompt, null, timeoutSeconds, shouldCancel, onItem)
         if (retry.ok) {
             retry.sessionId?.let { codexSessions[mapKey] = it }
         }
@@ -316,6 +319,7 @@ internal object SshAgentTools {
         resumeSessionId: String?,
         timeoutSeconds: Int,
         shouldCancel: () -> Boolean,
+        onItem: (CodexItem) -> Unit,
     ): SshCodexResult {
         val session = SshSession(
             host = host,
@@ -370,6 +374,7 @@ internal object SshAgentTools {
                 )
             }
             // exec 阻塞收集输出；放子线程跑，主线程轮询取消并断开通道。
+            val transcript = CodexExecTranscript("ssh-exec-${java.util.UUID.randomUUID()}", onItem)
             var execResult: SshExecResult? = null
             var execFailure: Exception? = null
             val worker = thread(name = "ssh-codex", isDaemon = true) {
@@ -378,6 +383,7 @@ internal object SshAgentTools {
                         command = buildSshCodexCommand(prompt, resumeSessionId),
                         timeoutMs = clampSshCodexTimeoutSeconds(timeoutSeconds) * 1_000L,
                         cwd = host.workingDirectory.trim().ifEmpty { null },
+                        onStdoutLine = transcript::accept,
                     )
                 } catch (failure: Exception) {
                     execFailure = failure
@@ -409,7 +415,7 @@ internal object SshAgentTools {
                 errorCode = "CODEX_NO_RESULT",
                 errorMessage = "远程 Codex 未返回结果",
             )
-            parseCodexJsonl(result, status, resumed = resumeSessionId != null)
+            parseCodexJsonl(result, status, resumed = resumeSessionId != null, transcript = transcript)
         } catch (failure: SshConnectException) {
             SshCodexResult(
                 ok = false,
@@ -438,57 +444,19 @@ internal object SshAgentTools {
         }
     }
 
-    /**
-     * 解析 `codex exec --json` 的 JSONL 事件：取 thread_id、最后一条
-     * agent_message 正文、turn.completed 用量与 error/turn.failed 信息。
-     * 解析不出正文时回退到原始输出尾部，绝不编造回复。
-     */
+    /** 协议已在读取 stdout 时完整解析，不受 256 KiB 终端预览上限影响。 */
     private fun parseCodexJsonl(
         result: SshExecResult,
         status: String,
         resumed: Boolean,
+        transcript: CodexExecTranscript,
     ): SshCodexResult {
-        var sessionId: String? = null
-        var reply: String? = null
-        var failureMessage: String? = null
-        var inputTokens: Int? = null
-        var cachedTokens: Int? = null
-        var outputTokens: Int? = null
-        result.stdout.lineSequence().forEach { line ->
-            val trimmed = line.trim()
-            if (!trimmed.startsWith("{")) return@forEach
-            val event = runCatching { JSONObject(trimmed) }.getOrNull() ?: return@forEach
-            when (event.optString("type")) {
-                "thread.started" -> sessionId =
-                    event.optString("thread_id").ifBlank { sessionId }
-                "item.completed" -> {
-                    val item = event.optJSONObject("item")
-                    if (item?.optString("type") == "agent_message") {
-                        item.optString("text").takeIf { it.isNotBlank() }?.let { reply = it }
-                    }
-                }
-                "turn.completed" -> {
-                    val usage = event.optJSONObject("usage")
-                    if (usage != null) {
-                        inputTokens = usage.optInt("input_tokens").takeIf { usage.has("input_tokens") }
-                        cachedTokens = usage.optInt("cached_input_tokens")
-                            .takeIf { usage.has("cached_input_tokens") }
-                        outputTokens = usage.optInt("output_tokens").takeIf { usage.has("output_tokens") }
-                    }
-                }
-                "turn.failed", "error" -> {
-                    val message = event.optJSONObject("error")?.optString("message")
-                        ?: event.optString("message")
-                    if (!message.isNullOrBlank()) failureMessage = message
-                }
-            }
-        }
-        val ok = !result.timedOut && result.exitCode == 0 && reply != null
-        val fallbackText = reply ?: result.stdout.trim().takeLast(4_000)
+        val ok = !result.timedOut && result.exitCode == 0 && transcript.reply != null && transcript.failure == null
+        val fallbackText = transcript.reply.orEmpty()
         return SshCodexResult(
             ok = ok,
             text = fallbackText,
-            sessionId = sessionId,
+            sessionId = transcript.sessionId,
             resumed = resumed,
             exitCode = result.exitCode,
             timedOut = result.timedOut,
@@ -502,14 +470,14 @@ internal object SshAgentTools {
             errorMessage = when {
                 ok -> null
                 result.timedOut -> "远程 Codex 执行超时，已断开通道；远程任务可能未完成"
-                else -> failureMessage
+                else -> transcript.failure
                     ?: result.stderr.trim().takeLast(1_000).ifBlank {
                         "远程 Codex 执行失败（退出码 ${result.exitCode}）"
                     }
             },
-            inputTokens = inputTokens,
-            cachedTokens = cachedTokens,
-            outputTokens = outputTokens,
+            inputTokens = transcript.usage?.input,
+            cachedTokens = transcript.usage?.cached,
+            outputTokens = transcript.usage?.output,
         )
     }
 

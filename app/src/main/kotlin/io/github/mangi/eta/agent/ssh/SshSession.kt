@@ -286,7 +286,7 @@ internal class SshSession(
     }
 
     /** 在已连会话上执行一条远程命令（exec 通道），收集 stdout/stderr/退出码。 */
-    fun exec(command: String, timeoutMs: Long, cwd: String? = null): SshExecResult {
+    fun exec(command: String, timeoutMs: Long, cwd: String? = null, onStdoutLine: ((String) -> Unit)? = null): SshExecResult {
         val sshSession = session?.takeIf { it.isConnected }
             ?: throw SshConnectException(SshConnectError.CONNECTION_CLOSED)
         val execChannel = sshSession.openChannel("exec") as ChannelExec
@@ -298,7 +298,7 @@ internal class SshSession(
             val outBuffer = BoundedBuffer(EXEC_OUTPUT_BYTE_LIMIT)
             val errBuffer = BoundedBuffer(EXEC_OUTPUT_BYTE_LIMIT)
             val outThread = thread(name = "ssh-exec-out", isDaemon = true) {
-                outBuffer.readFrom(stdout)
+                outBuffer.readFrom(stdout, onStdoutLine)
             }
             val errThread = thread(name = "ssh-exec-err", isDaemon = true) {
                 errBuffer.readFrom(stderr)
@@ -868,12 +868,14 @@ private class BoundedBuffer(private val limit: Int) {
     var truncated: Boolean = false
         private set
 
-    fun readFrom(input: InputStream) {
+    fun readFrom(input: InputStream, onLine: ((String) -> Unit)? = null) {
         val chunk = ByteArray(8192)
+        val lines = onLine?.let { SshExecLines(it) }
         try {
             while (true) {
                 val read = input.read(chunk)
                 if (read < 0) break
+                lines?.append(chunk, read)
                 synchronized(buffer) {
                     val room = limit - buffer.size()
                     if (room >= read) {
@@ -886,6 +888,8 @@ private class BoundedBuffer(private val limit: Int) {
             }
         } catch (_: Exception) {
             // 通道关闭/超时断开时读端抛错，已收集部分照常返回。
+        } finally {
+            lines?.finish()
         }
     }
 

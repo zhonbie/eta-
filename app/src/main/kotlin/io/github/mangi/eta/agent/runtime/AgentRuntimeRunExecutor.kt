@@ -853,7 +853,8 @@ internal class AgentRuntimeRunExecutor(
                     timing.accept(event)
                     acceptEvent(session, event, archivedEvents, entrySurfaceGuard, checkpointRecorder)
                 }
-                val kind = AgentEvent.AssistantBlockKind.TEXT
+                val traceFormatter = io.github.mangi.eta.agent.model.format.AgentTraceFormatter()
+                val remoteEvents = RemoteCodexEvents(::publish, traceFormatter::redactTextForDisplay)
                 publish(AgentEvent.ToolStarted(1, "ssh-codex", "ssh_codex", remoteCodexHost.name))
                 val codexResult = SshAgentTools.runRemoteCodex(
                     context = appContext,
@@ -862,6 +863,7 @@ internal class AgentRuntimeRunExecutor(
                     sessionKey = "chat:" + (conversationId ?: request.effectiveModelSessionId),
                     timeoutSeconds = 1_800,
                     shouldCancel = { runController.isCancelled },
+                    onItem = remoteEvents::accept,
                 )
                 publish(
                     AgentEvent.ToolFinished(
@@ -891,13 +893,6 @@ internal class AgentRuntimeRunExecutor(
                         ),
                     )
                 }
-                publish(AgentEvent.AssistantBlockStart(1, kind, 0))
-                publish(
-                    AgentEvent.AssistantBlockDelta(
-                        1, kind, 0, codexResult.text.length, codexResult.text,
-                    ),
-                )
-                publish(AgentEvent.AssistantBlockEnd(1, kind, 0, contentChars = codexResult.text.length))
                 AgentModelClient.ModelResponse.Text(content = codexResult.text, transcript = listOf(
                     AgentModelClient.ConversationMessage(role = "assistant", content = codexResult.text)
                 ))

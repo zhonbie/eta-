@@ -72,6 +72,7 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
     "browser_use", "网页浏览", "網頁瀏覽", "Web browsing", "Browse web" -> MiuixIcons.Symbol.GlobalVpn
     "web_search", "web_search_call", "网页搜索", "網頁搜尋", "Web search" -> MiuixIcons.Symbol.Search
     "browser_read" -> MiuixIcons.Symbol.BookCourseSchedule
+    "present_file" -> MiuixIcons.Symbol.Document
     "fetch_url" -> MiuixIcons.Symbol.Document
     "browser_interact" -> MiuixIcons.Symbol.HapticIntensity
     "browser_screenshot" -> MiuixIcons.Symbol.ScreenCapture

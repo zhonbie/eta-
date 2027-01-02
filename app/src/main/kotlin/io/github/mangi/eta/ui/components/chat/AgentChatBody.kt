@@ -856,6 +856,9 @@ internal fun AgentConversationMessages(
     proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     modelId: String? = null,
     modelDisplayName: String? = null,
+    supportsMessageActions: Boolean = true,
+    messageModelDisplayNames: Map<String, String> = emptyMap(),
+    showModelWithoutUsage: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
@@ -1223,18 +1226,19 @@ internal fun AgentConversationMessages(
                                                 message.id == currentBrowserMessageId,
                                             showCopyAction = message !is AgentMessageUi ||
                                                 message.characterEditable || message.id in finalResultMessageIds,
-                                            showMessageActions = !assistantOverlay &&
+                                            showMessageActions = supportsMessageActions && !assistantOverlay &&
                                                 message.id != openingProactiveReplyId && (
                                                     message.id in finalResultMessageIds ||
                                                         (message is AgentMessageUi && message.characterEditable)
                                                     ),
                                             messageActionsEnabled = messageActionsEnabled,
-                                            showBranchAction = !assistantOverlay && message.id in branchMessageIds,
+                                            showBranchAction = supportsMessageActions && !assistantOverlay && message.id in branchMessageIds,
                                             isEditing = message.id == editTargetMessageId,
                                             // 最终结果小字用会话当前模型（显示名优先，modelId 供单价匹配）。
                                             modelId = modelId,
-                                            modelDisplayName = modelDisplayName,
+                                            modelDisplayName = messageModelDisplayNames[message.id] ?: modelDisplayName,
                                             isFinalResult = message.id in finalResultMessageIds,
+                                            showModelWithoutUsage = showModelWithoutUsage,
                                         ),
                                     ),
                                     actions = MessageRowActions(
