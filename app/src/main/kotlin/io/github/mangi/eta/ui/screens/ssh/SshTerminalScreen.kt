@@ -67,6 +67,8 @@ import io.github.mangi.eta.agent.ssh.SshConnectError
 import io.github.mangi.eta.agent.terminal.TerminalKey
 import io.github.mangi.eta.agent.terminal.TerminalModifiers
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.components.TerminalWallpaperLayer
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import io.github.mangi.eta.ui.screens.terminal.ConsoleGlyphCache
 import io.github.mangi.eta.ui.screens.terminal.ConsoleGridLine
@@ -161,10 +163,18 @@ internal fun SshTerminalScreen(
         )
     }
 
+    val appearance = LocalAppearanceSettings.current
+    Box(modifier = Modifier.fillMaxSize().background(SshTermBg)) {
+        if (appearance.terminalWallpaperEnabled) {
+            TerminalWallpaperLayer(
+                path = appearance.terminalBackgroundImagePath,
+                alpha = appearance.terminalBackgroundAlpha,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(SshTermBg)
             .horizontalCutoutPadding()
             .imePadding()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
@@ -174,7 +184,7 @@ internal fun SshTerminalScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SshTermPanel)
+                .background(SshTermPanel.copy(alpha = 0.82f))
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -250,7 +260,6 @@ internal fun SshTerminalScreen(
             followTrigger = followTrigger,
             modifier = Modifier
                 .weight(1f)
-                .background(SshTermBg)
                 .consoleTextInput(inputSink, keyboard)
                 // 点击终端弹键盘：在 Initial 通道只观察不消费，滚动历史不受影响；
                 // 旧版 detectTapGestures 被 LazyColumn 滚动手势吞掉，点击没反应。
@@ -288,7 +297,7 @@ internal fun SshTerminalScreen(
                 .background(Color.White.copy(alpha = 0.10f)),
         )
         SshInputRow(controller = controller, onSent = { followTrigger += 1 })
-        Box(modifier = Modifier.background(SshTermPanel)) {
+        Box(modifier = Modifier.background(SshTermPanel.copy(alpha = 0.82f))) {
             ConsoleKeyBar(
                 modifierKeys = modifierKeys,
                 keyboardVisible = keyboardVisible,
@@ -310,6 +319,7 @@ internal fun SshTerminalScreen(
             )
         }
     }
+    }
 }
 
 /**
@@ -329,7 +339,7 @@ private fun SshInputRow(controller: SshTerminalController, onSent: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SshTermPanel)
+            .background(SshTermPanel.copy(alpha = 0.82f))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -384,7 +394,7 @@ private fun SshStatusBar(controller: SshTerminalController, onBack: () -> Unit) 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SshTermPanel)
+            .background(SshTermPanel.copy(alpha = 0.82f))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -463,7 +473,7 @@ private fun SshGrid(
     val palette = remember {
         ConsolePalette(
             foreground = SshTermFg,
-            background = SshTermBg,
+            background = Color.Transparent,
             composing = SshTermAccent,
         )
     }

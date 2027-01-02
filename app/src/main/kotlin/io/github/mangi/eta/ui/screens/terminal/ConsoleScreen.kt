@@ -54,6 +54,8 @@ import io.github.mangi.eta.ui.state.UserTerminalStore
 import io.github.mangi.eta.ui.components.EtaMonospace
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
+import io.github.mangi.eta.ui.components.TerminalWallpaperLayer
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.ui.layout.horizontalCutoutPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -148,10 +150,18 @@ internal fun ConsoleScreen(
         store.setThemeColors(themeForeground.toArgb().toLong() and 0xFFFFFFFFL, themeBackground.toArgb().toLong() and 0xFFFFFFFFL)
     }
 
+    val appearance = LocalAppearanceSettings.current
+    Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+        if (appearance.terminalWallpaperEnabled) {
+            TerminalWallpaperLayer(
+                path = appearance.terminalBackgroundImagePath,
+                alpha = appearance.terminalBackgroundAlpha,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface)
             .horizontalCutoutPadding()
             .imePadding()
             .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
@@ -207,6 +217,7 @@ internal fun ConsoleScreen(
             onToggleKeyboard = { if (keyboardVisible) keyboard.hide() else keyboard.show() },
         )
     }
+    }
 
     DaemonTasksDialog(
         show = showTasks,
@@ -260,7 +271,7 @@ private fun ConsoleGrid(
     val palette = remember(colors.onSurface, colors.surface, colors.primary) {
         ConsolePalette(
             foreground = colors.onSurface,
-            background = colors.surface,
+            background = androidx.compose.ui.graphics.Color.Transparent,
             composing = colors.primary,
         )
     }
@@ -338,7 +349,7 @@ private fun ConsoleGrid(
                 onAction = onReconnect,
                 secondaryActionText = state.failMessage?.let { stringResource(R.string.terminal_open_environment) },
                 onSecondaryAction = onOpenEnvironment,
-                modifier = Modifier.background(colors.surface),
+                modifier = Modifier,
             )
         }
     }

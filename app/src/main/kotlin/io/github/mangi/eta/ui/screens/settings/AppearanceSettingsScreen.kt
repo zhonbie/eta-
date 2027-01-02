@@ -85,6 +85,8 @@ import io.github.mangi.eta.ui.components.clearChatBackgroundImage
 import io.github.mangi.eta.ui.components.extractWallpaperAccentSeedArgb
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.importChatBackgroundImage
+import io.github.mangi.eta.ui.components.importTerminalBackgroundImage
+import io.github.mangi.eta.ui.components.clearTerminalBackgroundImage
 import io.github.mangi.eta.ui.app.clearStartupAnimation
 import io.github.mangi.eta.ui.app.importStartupAnimation
 import kotlin.math.roundToInt
@@ -261,6 +263,29 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    var showTerminalWallpaperDialog by remember { mutableStateOf(false) }
+    var terminalAlphaDraft by remember {
+        mutableFloatStateOf((appearance.terminalBackgroundAlpha * 100f).roundToInt().toFloat())
+    }
+    LaunchedEffect(appearance.terminalBackgroundAlpha) {
+        terminalAlphaDraft = (appearance.terminalBackgroundAlpha * 100f).roundToInt().toFloat()
+    }
+    val terminalWallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val path = importTerminalBackgroundImage(context, uri)
+                if (path != null) {
+                    AppearanceSettingsRepository.update { current ->
+                        current.copy(terminalBackgroundImagePath = path, terminalWallpaperEnabled = true)
+                    }
+                } else {
+                    Toast.makeText(context, "终端壁纸导入失败，请换一张图片", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     var showBackgroundModeDialog by remember { mutableStateOf(false) }
     var showStartupAnimationDialog by remember { mutableStateOf(false) }
     val startupAnimationPicker = rememberLauncherForActivityResult(
@@ -362,6 +387,47 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                             onClick = {
                                 showBackgroundModeDialog = false
                                 clearChatBackground()
+                            },
+                        )
+                    }
+                }
+            }
+            if (showTerminalWallpaperDialog) {
+                GlassDialog(
+                    show = true,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    title = "终端壁纸",
+                    onDismissRequest = { showTerminalWallpaperDialog = false },
+                ) {
+                    ArrowPreference(
+                        title = "使用默认背景图",
+                        summary = "内置图片，SSH和本机终端都生效",
+                        onClick = {
+                            update { it.copy(terminalBackgroundImagePath = null, terminalWallpaperEnabled = true) }
+                            showTerminalWallpaperDialog = false
+                        },
+                    )
+                    ArrowPreference(
+                        title = "更换自定义图片",
+                        onClick = {
+                            showTerminalWallpaperDialog = false
+                            terminalWallpaperPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                    )
+                    if (!appearance.terminalBackgroundImagePath.isNullOrBlank()) {
+                        ArrowPreference(
+                            title = "删除自定义图片",
+                            summary = "删除后使用默认背景图",
+                            onClick = {
+                                showTerminalWallpaperDialog = false
+                                coroutineScope.launch {
+                                    clearTerminalBackgroundImage(context)
+                                    AppearanceSettingsRepository.update {
+                                        it.copy(terminalBackgroundImagePath = null)
+                                    }
+                                }
                             },
                         )
                     }
@@ -599,6 +665,48 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         AppearanceBackgroundMode.CUSTOM -> "自定义图片"
                     },
                     onClick = { showBackgroundModeDialog = true },
+                )
+                SwitchPreference(
+                    title = "终端壁纸",
+                    summary = "SSH和本机终端背景图",
+                    checked = appearance.terminalWallpaperEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(terminalWallpaperEnabled = enabled) }
+                    },
+                )
+                ArrowPreference(
+                    title = "终端壁纸图片",
+                    summary = if (appearance.terminalBackgroundImagePath.isNullOrBlank()) "默认背景图" else "自定义图片",
+                    onClick = { showTerminalWallpaperDialog = true },
+                )
+                ArrowPreference(
+                    title = "终端壁纸不透明度",
+                    summary = "越高壁纸越明显",
+                    endActions = {
+                        Text(
+                            text = formatPercent(terminalAlphaDraft),
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    },
+                    bottomAction = {
+                        Slider(
+                            value = terminalAlphaDraft.coerceIn(0f, 100f),
+                            onValueChange = { terminalAlphaDraft = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            valueRange = 0f..100f,
+                            onValueChangeFinished = {
+                                val v = terminalAlphaDraft.roundToInt().coerceIn(0, 100) / 100f
+                                terminalAlphaDraft = (v * 100f).roundToInt().toFloat()
+                                update { current -> current.copy(terminalBackgroundAlpha = v) }
+                            },
+                            showKeyPoints = true,
+                            keyPoints = listOf(0f, 35f, 65f, 100f),
+                            magnetThreshold = 0.01f,
+                            hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+                        )
+                    },
+                    onClick = {},
                 )
                 SwitchPreference(
                     title = "启动动画",

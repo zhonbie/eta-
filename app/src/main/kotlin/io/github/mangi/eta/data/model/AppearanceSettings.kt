@@ -75,6 +75,11 @@ data class AppearanceSettings(
     val startupAnimationEnabled: Boolean = true,
     // 用户自选启动动画视频在应用私有目录的绝对路径，null 表示用内置默认动画。
     val startupAnimationCustomPath: String? = null,
+    // 终端壁纸：null=用默认背景图，路径=自定义图；开关关=纯色终端。
+    val terminalWallpaperEnabled: Boolean = true,
+    val terminalBackgroundImagePath: String? = null,
+    // 终端壁纸不透明度 0~1，默认 0.35 保文字可读。
+    val terminalBackgroundAlpha: Float = 0.35f,
 ) {
     /** 实际生效的背景模式，兼容旧数据无 backgroundMode 字段。 */
     val effectiveBackgroundMode: AppearanceBackgroundMode

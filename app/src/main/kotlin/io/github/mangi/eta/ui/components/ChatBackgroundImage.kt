@@ -37,6 +37,30 @@ private const val VALIDATION_LONG_EDGE_PX = 256
 private fun chatBackgroundFile(context: Context): File =
     File(File(context.filesDir, CHAT_BACKGROUND_DIR), CHAT_BACKGROUND_FILE)
 
+private fun terminalBackgroundFile(context: Context): File =
+    File(File(context.filesDir, CHAT_BACKGROUND_DIR), "terminal_background_image")
+
+internal suspend fun importTerminalBackgroundImage(context: Context, uri: Uri): String? {
+    val target = terminalBackgroundFile(context)
+    val temp = File(target.parentFile, "terminal_background_image.tmp")
+    val ok = withContext(Dispatchers.IO) {
+        runCatching {
+            target.parentFile?.mkdirs()
+            val input = context.contentResolver.openInputStream(uri) ?: return@runCatching false
+            input.use { stream -> temp.outputStream().use { stream.copyTo(it) } }
+            if (temp.length() <= 0L || !isDecodableImageFile(temp)) return@runCatching false
+            if (!temp.renameTo(target)) { temp.copyTo(target, overwrite = true); temp.delete() }
+            true
+        }.getOrDefault(false)
+    }
+    if (!ok) temp.delete()
+    return if (ok) target.absolutePath else null
+}
+
+internal suspend fun clearTerminalBackgroundImage(context: Context) {
+    withContext(Dispatchers.IO) { runCatching { terminalBackgroundFile(context).delete() } }
+}
+
 /**
  * 把选中的图片复制到应用私有目录 filesDir/chat_background/，固定文件名覆盖旧图。
  * 先落临时文件并校验可解码再替换，坏图不会顶掉旧背景；成功返回绝对路径，失败返回 null。
@@ -297,5 +321,39 @@ internal fun DefaultBackgroundImageLayer(
                     },
                 ),
         )
+    }
+}
+
+/** 终端壁纸层：自定义图或默认背景图，按不透明度垫在终端文字下。 */
+@Composable
+internal fun TerminalWallpaperLayer(
+    path: String?,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+) {
+    val a = alpha.coerceIn(0f, 1f)
+    if (a <= 0f) return
+    if (path.isNullOrBlank()) {
+        Box(modifier = modifier) {
+            Image(
+                painter = androidx.compose.ui.res.painterResource(
+                    io.github.mangi.eta.R.drawable.default_background,
+                ),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = a,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    } else {
+        val file = File(path)
+        val cacheKey = "$path#${file.lastModified()}#${file.length()}"
+        val image by produceState(initialValue = ChatBackgroundImageCache.peek(cacheKey), cacheKey) {
+            value = ChatBackgroundImageCache.load(path, cacheKey)
+        }
+        val bitmap = image ?: return
+        Box(modifier = modifier) {
+            Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Crop, alpha = a, modifier = Modifier.fillMaxSize())
+        }
     }
 }
