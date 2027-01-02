@@ -10,25 +10,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 
-/**
- * 首页品牌徽标：难安。
- *
- * 资源使用方形透明画布，横向徽标位于中心，启动页可完整显示；
- * 首页按横图比例中心裁切，避免徽标被压扁或拉伸。
- */
+/** 首页品牌徽标：白泽书法（黑底白字）。 */
 @Composable
 internal fun EtaMascotLogo(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
     logoWidth: Dp? = null,
 ) {
-    val width = logoWidth ?: if (compact) 116.dp else 156.dp
-    val logoHeight = if (logoWidth != null) width * 0.39f else if (compact) 45.dp else 61.dp
-
+    val width = logoWidth ?: if (compact) 88.dp else 120.dp
     Image(
-        painter = painterResource(R.drawable.nanan_logo),
-        contentDescription = "难安",
-        modifier = modifier.size(width = width, height = logoHeight),
+        painter = painterResource(R.drawable.baize_logo),
+        contentDescription = "白泽",
+        modifier = modifier.size(width = width, height = width),
         contentScale = ContentScale.Crop,
     )
 }

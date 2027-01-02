@@ -138,7 +138,9 @@ enum class AppearanceLauncherIconStyle(val persistedValue: String) {
     NANAN("nanan"),
     NANAN_DARK("nanan_dark"),
     // 「白泽」两字透明底（无背景），深浅桌面靠白字面+深描边可读。
-    BAIZE_TEXT("baize_text");
+    BAIZE_TEXT("baize_text"),
+    // 「白泽」书法黑底。
+    BAIZE_CALLIGRAPHY("baize_calligraphy");
 
     companion object {
         fun fromPersistedValue(value: String?): AppearanceLauncherIconStyle =

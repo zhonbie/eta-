@@ -774,6 +774,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                             stringResource(R.string.appearance_launcher_icon_nanan),
                             stringResource(R.string.appearance_launcher_icon_nanan_dark),
                             stringResource(R.string.appearance_launcher_icon_baize_text),
+                            stringResource(R.string.appearance_launcher_icon_baize_calligraphy),
                         ),
                         selectedIndex = appearance.launcherIconStyle.ordinal,
                         backdrop = backdrop,

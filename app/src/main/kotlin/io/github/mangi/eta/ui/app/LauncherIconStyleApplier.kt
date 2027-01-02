@@ -16,6 +16,7 @@ private fun AppearanceLauncherIconStyle.aliasClassName(): String = when (this) {
     AppearanceLauncherIconStyle.NANAN -> "io.github.mangi.eta.ui.LauncherNanan"
     AppearanceLauncherIconStyle.NANAN_DARK -> "io.github.mangi.eta.ui.LauncherNananDark"
     AppearanceLauncherIconStyle.BAIZE_TEXT -> "io.github.mangi.eta.ui.LauncherBaizeText"
+    AppearanceLauncherIconStyle.BAIZE_CALLIGRAPHY -> "io.github.mangi.eta.ui.LauncherBaizeCalligraphy"
 }
 
 /** manifest 里只有人物图 alias 默认 enabled，其余默认 disabled。 */

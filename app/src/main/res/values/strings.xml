@@ -1969,6 +1969,7 @@
   <string name="ssh_settings_entry">SSH hosts</string>
   <string name="ssh_settings_summary">Remote terminal over SSH; credentials stay encrypted on this device</string>
   <string name="appearance_launcher_icon_baize_text">Baize text (transparent)</string>
+  <string name="appearance_launcher_icon_baize_calligraphy">Baize calligraphy (black)</string>
   <string name="appearance_launcher_icon_failed">Could not switch the launcher icon; the previous icon was restored. Please try again.</string>
   <string name="ssh_current_host_title">In use</string>
   <string name="ssh_current_local">This device</string>
