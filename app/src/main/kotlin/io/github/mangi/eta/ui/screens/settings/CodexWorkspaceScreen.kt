@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.mangi.eta.agent.terminal.CodexChannels
+import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.terminal.CodexItem
+import io.github.mangi.eta.ui.components.chat.PresentedFileCard
 import io.github.mangi.eta.agent.terminal.CodexThread
 import io.github.mangi.eta.agent.terminal.withReplyStats
 import io.github.mangi.eta.agent.terminal.TerminalDirectoryBrowser
@@ -602,7 +604,14 @@ internal fun CodexChat(
     }
     val messages = if (live == null) history else
         (history + CodexItem("live-prompt", "你", live.prompt, true) +
-            live.items.withReplyStats(live.reply.takeUnless { live.running })).distinctBy { it.id }
+            live.items.withReplyStats(live.reply.takeUnless { live.running }))
+            .distinctBy { it.id }
+            .fold(mutableListOf<CodexItem>()) { acc, item ->
+                // 同一段回复流式版与最终版 id 不同会重复显示代码：同文只留一份。
+                if (item.isReply && item.text.isNotBlank() &&
+                    acc.any { it.isReply && it.text.trim() == item.text.trim() }
+                ) acc else acc.apply { add(item) }
+            }
     val working = active?.running == true
     val busy = run?.running == true || loading || archiving
     val title = native?.title ?: "新对话"
@@ -871,7 +880,11 @@ private fun CodexWelcomeAction(label: String, icon: @Composable () -> Unit, enab
 @Composable
 private fun CodexMessage(entry: CodexItem, running: Boolean, onSuggestion: (String) -> Unit) {
     var open by remember(entry.id) { mutableStateOf(false) }
-    if (entry.isMessage) {
+    val payload = entry.filePayload?.let { PresentedFilePayload.decode(it) }
+    if (payload != null) {
+        PresentedFileCard(entry.id, payload, assistantOverlay = false,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+    } else if (entry.isMessage) {
         val message = if (entry.title == "你") UserMessageUi(entry.id, entry.text)
         else AgentMessageUi(entry.id, entry.text, isStreaming = running, usage = entry.reply?.usage?.let {
             TokenUsageUi(inputTokens = it.input, outputTokens = it.output, cachedTokens = it.cached,

@@ -22,6 +22,8 @@ internal data class CodexItem(
     val text: String,
     val isMessage: Boolean = false,
     val reply: CodexReplyStats? = null,
+    /** present_file 文件卡载荷（与 Eta 对话同一格式），非空时渲染文件卡。 */
+    val filePayload: String? = null,
 ) {
     val isReply: Boolean get() = isMessage && title == "Codex"
 
@@ -45,6 +47,9 @@ internal data class CodexItem(
                 "mcpToolCall" -> CodexItem(id, "MCP 工具", listOf(item.string("server"), item.string("tool"))
                     .filter { it.isNotEmpty() }.joinToString(" / "))
                 "webSearch" -> CodexItem(id, "网页搜索", item.string("query"))
+                "dynamicToolCall" -> CodexItem(id, "Eta 工具 · " + item.string("tool"),
+                    item.optJSONArray("contentItems").codexObjects()
+                        .joinToString("\n") { it.string("text") }.take(12000))
                 else -> null
             }
         }

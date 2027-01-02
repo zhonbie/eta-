@@ -32,6 +32,8 @@ internal class CodexAppServer(
     private var counter = 0
     var onEvent: (JSONObject) -> Unit = {}
     var onApproval: (CodexApproval) -> Boolean = { false }
+    /** Eta 共享工具执行回调（dynamicTools）：返回结果文本与是否失败。 */
+    var onDynamicTool: ((name: String, arguments: JSONObject) -> Pair<String, Boolean>)? = null
 
     init {
         try {
@@ -157,6 +159,19 @@ internal class CodexAppServer(
                 if (approval.detail.isNotBlank() && onApproval(approval.copy(detail = redact(approval.detail)))) "accept" else "decline")
             method == "item/permissions/requestApproval" -> JSONObject().put("permissions", JSONObject()).put("scope", "turn")
             method == "item/tool/requestUserInput" -> JSONObject().put("answers", JSONObject())
+            method == "item/tool/call" -> {
+                val handler = onDynamicTool
+                if (handler == null) {
+                    JSONObject().put("success", false).put("contentItems", JSONArray().put(
+                        JSONObject().put("type", "inputText").put("text", "Eta 工具未接入")))
+                } else {
+                    val (text, failed) = runCatching {
+                        handler(params.string("tool"), params.optJSONObject("arguments") ?: JSONObject())
+                    }.getOrElse { (it.message ?: "工具执行失败") to true }
+                    JSONObject().put("success", !failed).put("contentItems", JSONArray().put(
+                        JSONObject().put("type", "inputText").put("text", redact(text).take(60000))))
+                }
+            }
             method == "mcpServer/elicitation/request" -> JSONObject().put("action", "decline")
             else -> null
         }
@@ -190,6 +205,16 @@ internal class CodexAppServer(
         .getJSONObject("config").string("developer_instructions")
 
     companion object {
+        private val etaSyncInstructions = """
+            You share Eta's full tool registry as dynamic tools (ssh_hosts, ssh_exec,
+            ssh_codex, present_file, GitHub, memory, spaces, browser, device and more).
+            Use them instead of saying a capability is missing. When the user asks for a
+            file, deliver it with present_file; do not only paste code or a path. Do not
+            repeat the same code block twice. If a terminal command exits non-zero, read
+            the output, fix the cause and retry; use require_escalated when the sandbox
+            blocks it, instead of stopping at exit code 1.
+        """.trimIndent()
+
         private val prootInstructions = """
             This Codex session runs inside Android PRoot. If a shell tool reports that it cannot start
             bubblewrap, mount the sandbox, or create a user namespace, explain the failure and use the
@@ -231,17 +256,22 @@ internal class CodexAppServer(
             thread: CodexThread?,
             channel: CodexChannel?,
             projectInstructions: String = "",
+            dynamicTools: JSONArray? = null,
         ): JSONObject =
             JSONObject().put("cwd", cwd).put("sandbox", defaults.sandbox).put("approvalPolicy", "on-request")
                 .put("approvalsReviewer", "user").apply {
                     if (thread == null) put("threadSource", CodexWorkspace.CLIENT)
                     else put("threadId", thread.id).put("excludeTurns", true)
-                    put("developerInstructions", listOf(projectInstructions, prootInstructions)
+                    put("developerInstructions", listOf(projectInstructions, prootInstructions, etaSyncInstructions)
                         .filter { it.isNotBlank() }.joinToString("\n\n"))
                     put("modelProvider", channel?.let { "eta-channel-${it.id}" } ?: "openai")
                     val model = channel?.model ?: thread?.takeIf { it.provider == "openai" }?.model.orEmpty()
                         .ifBlank { defaults.model }
                     if (model.isNotBlank()) put("model", model)
+                    // Eta 全部工具同步给 Codex（共享注册表生成，Eta 新增自动跟随）。
+                    if (dynamicTools != null && dynamicTools.length() > 0) {
+                        put("dynamicTools", dynamicTools)
+                    }
                 }
     }
 }

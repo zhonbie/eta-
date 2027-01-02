@@ -11,6 +11,7 @@ import io.github.mangi.eta.agent.terminal.CodexTurnUsage
 import io.github.mangi.eta.agent.terminal.withReplyStats
 import io.github.mangi.eta.agent.terminal.CodexThread
 import io.github.mangi.eta.agent.terminal.TerminalExecutionContext
+import io.github.mangi.eta.agent.tool.EtaSharedToolRegistry
 import io.github.mangi.eta.agent.terminal.codexObjects
 import io.github.mangi.eta.agent.terminal.string
 import io.github.mangi.eta.ui.app.launchForegroundExecution
@@ -136,6 +137,19 @@ internal object CodexSessions {
                         fun publishStats() {
                             latestRun.update { it?.copy(reply = CodexReplyStats(model, usage.usage)) }
                         }
+                        server.onDynamicTool = { name, arguments ->
+                            val result = EtaSharedToolRegistry.execute(app, name, arguments)
+                            result.command?.takeIf { it.isNotBlank() }?.let { payload ->
+                                record(CodexItem(
+                                    "file-${System.nanoTime()}", "文件", "", false,
+                                    filePayload = payload,
+                                ))
+                            }
+                            val failed = runCatching {
+                                JSONObject(result.content).optBoolean("ok", true) == false
+                            }.getOrDefault(false)
+                            result.content to failed
+                        }
                         server.onApproval = { approval ->
                             if (activeThread == null || runController.isCancelled) false else approve(approval)
                         }
@@ -169,7 +183,8 @@ internal object CodexSessions {
                         }
                         val instructions = server.projectInstructions(cwd)
                         val open = server.call(if (thread == null) "thread/start" else "thread/resume",
-                            CodexAppServer.threadParams(cwd, defaults, thread, channel, instructions))
+                            CodexAppServer.threadParams(cwd, defaults, thread, channel, instructions,
+                                EtaSharedToolRegistry.codexDynamicTools(app)))
                         val native = CodexThread.parse(open.getJSONObject("thread"))
                         activeThread = native.id
                         model = open.string("model").ifBlank { native.model }
@@ -195,7 +210,44 @@ internal object CodexSessions {
                         }
                         val finalItems = turn.optJSONArray("items").codexObjects().mapNotNull { CodexItem.parse(it, turnId) }
                         finalItems.filter { it.isReply && it.text.isNotBlank() }
-                            .forEach { record(it.copy(text = server.redact(it.text))) }
+                            .forEach { item ->
+                                val text = server.redact(item.text)
+                                // 流式增量与最终条目 id 不同会重复显示同一段代码/正文：
+                                // 已有同文回复时只更新它，不再新增一份。
+                                val existing = latestRun.value?.items?.lastOrNull {
+                                    it.isReply && it.text.trim() == text.trim()
+                                }
+                                record(item.copy(
+                                    id = existing?.id ?: item.id, text = text,
+                                ))
+                            }
+                        // 文件交付兜底：用户明确要文件但没发文件卡时，
+                        // 把本轮改动文件直接发成文件卡（与 Eta 同规则，最多 5 个）。
+                        val wantsFile = listOf("发我", "文件", "html", "下载")
+                            .any { prompt.contains(it, ignoreCase = true) }
+                        val hasFileCard = latestRun.value?.items
+                            ?.any { it.filePayload != null } == true
+                        if (wantsFile && !hasFileCard) {
+                            finalItems.filter { it.title == "文件改动" }
+                                .flatMap { it.text.lineSequence() }
+                                .map { it.trim() }
+                                .filter { it.startsWith("/") && !it.startsWith("@@") }
+                                .distinct().take(5).forEach { path ->
+                                    runCatching {
+                                        val result = EtaSharedToolRegistry.execute(
+                                            app, "present_file",
+                                            JSONObject().put("path", path),
+                                        )
+                                        result.command?.takeIf { it.isNotBlank() }
+                                            ?.let { payload ->
+                                                record(CodexItem(
+                                                    "file-${System.nanoTime()}", "文件", "",
+                                                    false, filePayload = payload,
+                                                ))
+                                            }
+                                    }
+                                }
+                        }
                         check(turn.string("status") == "completed") {
                             server.redact(turn.optJSONObject("error")?.string("message").orEmpty()).take(1200).ifBlank {
                                 if (turn.string("status") == "interrupted") "已停止。" else "Codex 执行失败。"

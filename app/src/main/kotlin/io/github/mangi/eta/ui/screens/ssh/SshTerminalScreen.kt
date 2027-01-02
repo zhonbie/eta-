@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.ssh
 
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -121,6 +123,7 @@ internal fun SshTerminalScreen(
         .coerceIn(0, tabs.lastIndex.coerceAtLeast(0))
     val controller = tabs[activeTab]
     var tabLimitHit by remember { mutableStateOf(false) }
+    var fontScale by remember { mutableStateOf(1f) }
     LaunchedEffect(controller) { controller.ensureConnected() }
     var composing by remember { mutableStateOf("") }
     var followTrigger by remember { mutableIntStateOf(0) }
@@ -199,6 +202,29 @@ internal fun SshTerminalScreen(
                     )
                 }
             }
+            SshPill(text = "A-", selected = false,
+                onClick = { fontScale = (fontScale - 0.1f).coerceAtLeast(0.7f) })
+            SshPill(text = "A+", selected = false,
+                onClick = { fontScale = (fontScale + 0.1f).coerceAtMost(1.6f) })
+            SshPill(text = "复制", selected = false, onClick = {
+                scope.launch {
+                    val text = controller.frame.lines.joinToString("\n") { line ->
+                        line.cells.joinToString("") { it.text }.trimEnd()
+                    }.trim()
+                    if (text.isNotEmpty()) {
+                        clipboard.setClipEntry(
+                            ClipEntry(ClipData.newPlainText("ssh", text)),
+                        )
+                    }
+                }
+            })
+            SshPill(text = "清屏", selected = false, onClick = {
+                controller.sendText("clear", TerminalModifiers.NONE)
+                controller.sendKey(TerminalKey.ENTER, TerminalModifiers.NONE)
+                followTrigger += 1
+            })
+            SshPill(text = "到底", selected = false,
+                onClick = { followTrigger += 1; keyboard.show() })
             SshPill(
                 text = "+ " + stringResource(R.string.ssh_tab_new),
                 selected = false,
@@ -218,6 +244,7 @@ internal fun SshTerminalScreen(
             )
         }
         SshGrid(
+            fontScale = fontScale,
             controller = controller,
             composing = composing,
             followTrigger = followTrigger,
@@ -417,6 +444,7 @@ private const val RESIZE_SETTLE_MS = 120L
 
 @Composable
 private fun SshGrid(
+    fontScale: Float = 1f,
     controller: SshTerminalController,
     composing: String,
     followTrigger: Int,
@@ -424,7 +452,12 @@ private fun SshGrid(
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val cellStyle = MiuixTheme.textStyles.footnote1.copy(fontFamily = EtaMonospace)
+    val baseStyle = MiuixTheme.textStyles.footnote1
+    val cellStyle = baseStyle.copy(
+        fontFamily = EtaMonospace,
+        fontSize = baseStyle.fontSize * fontScale,
+        lineHeight = baseStyle.lineHeight * fontScale,
+    )
     val glyphs = remember(textMeasurer, cellStyle) { ConsoleGlyphCache(textMeasurer, cellStyle) }
     val metrics = remember(glyphs) { glyphs.metrics() }
     val palette = remember {
