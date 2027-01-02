@@ -40,6 +40,8 @@ internal data class ProviderCredential(
     val accountId: String? = null,
     val expiresAt: Long = 0,
     val scopes: Set<String> = emptySet(),
+    /** Additional provider headers kept in the same encrypted record as the token. */
+    val customHeaders: Map<String, String> = emptyMap(),
 ) {
     val planEnabled: Boolean
         get() = when (authMode) {
@@ -51,7 +53,10 @@ internal data class ProviderCredential(
     fun summary() = ProviderAccountSummary(email, displayName, subject == null || accessToken.isBlank() ||
         (authMode == ProviderAuthModes.OPENAI_CHATGPT && !planEnabled), planEnabled)
 
-    fun withoutTokens() = copy(accessToken = "", refreshToken = "", idToken = "", accountId = null, expiresAt = 0)
+    fun withoutTokens() = copy(
+        accessToken = "", refreshToken = "", idToken = "", accountId = null,
+        expiresAt = 0, customHeaders = emptyMap(),
+    )
 
     override fun toString(): String = "ProviderCredential(redacted)"
 }

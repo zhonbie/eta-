@@ -1442,6 +1442,7 @@ internal fun ThinkingRow(
                 } else {
                     MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 },
+                gradient = workTitleGradient(),
                 modifier = Modifier.weight(1f, fill = false),
             )
             ExpandChevron(

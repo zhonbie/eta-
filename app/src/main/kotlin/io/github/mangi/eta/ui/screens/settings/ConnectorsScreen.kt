@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -23,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.agent.connector.GitHubApiClient
 import io.github.mangi.eta.agent.connector.GitHubApiException
 import io.github.mangi.eta.agent.connector.GitHubConnectorStore
+import io.github.mangi.eta.agent.plugin.EtaPlugin
+import io.github.mangi.eta.agent.plugin.PluginStore
 import io.github.mangi.eta.ui.components.FooterHint
 import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.ui.components.ScaffoldPage
@@ -47,13 +51,34 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 当前真正接通的是 GitHub（读：检索仓库/代码、读文件、看 Issue；
  * 写：建/改/删文件、建分支、建/评/关 Issue，写工具仅完全访问档可用）；
  * Pixiv / 小红书 / B站 尚未接入，点开只显示明确说明，不假装可用。
- * .etaplugin 插件包导入同样尚未开放，说明里如实标注。
+ * .etaplugin 插件包采用声明式格式，复用现有工具执行器，不执行包内任意代码。
  * Token 用系统 Keystore 加密保存在本机（复用余额凭据存储），只发往对应服务。
  */
 @Composable
 internal fun ConnectorsScreen(
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val scope = rememberCoroutineScope()
+    var plugins by remember { mutableStateOf(PluginStore.list(appContext)) }
+    var pluginStatus by remember { mutableStateOf<String?>(null) }
+    val pluginPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val installed = withContext(Dispatchers.IO) {
+                        appContext.contentResolver.openInputStream(uri)?.use { PluginStore.importPackage(appContext, it) }
+                            ?: error("无法读取插件文件")
+                    }
+                    plugins = PluginStore.list(appContext)
+                    pluginStatus = "已导入插件「${installed.name}」，启用了 ${installed.tools.size} 个声明工具"
+                } catch (failure: Throwable) {
+                    pluginStatus = "插件导入失败：${failure.message ?: "文件格式无效"}"
+                }
+            }
+        }
+    }
     ScaffoldPage(
         title = "连接器与插件",
         onBack = onBack,
@@ -63,6 +88,19 @@ internal fun ConnectorsScreen(
         }
         item(key = "connector_github") {
             GitHubConnectorCard()
+        }
+        item(key = "connector_etaplugins") {
+            PluginConnectorCard(
+                plugins = plugins,
+                status = pluginStatus,
+                onImport = { pluginPicker.launch(arrayOf("application/zip", "application/octet-stream", "application/json", "text/*")) },
+                onToggle = { plugin, enabled ->
+                    if (PluginStore.setEnabled(appContext, plugin.id, enabled)) plugins = PluginStore.list(appContext)
+                },
+                onDelete = { plugin ->
+                    if (PluginStore.delete(appContext, plugin.id)) plugins = PluginStore.list(appContext)
+                },
+            )
         }
         item(key = "connector_pixiv") {
             UnavailableConnectorCard(
@@ -92,8 +130,60 @@ internal fun ConnectorsScreen(
             FooterHint(
                 "连接器让智能体直接调用外部服务：启用后对应工具会出现在智能体的工具列表里。" +
                     "Token 用系统 Keystore 加密保存在本机，只会发往对应服务，不要把 Token 发到聊天或截图里。" +
-                    ".etaplugin 插件包导入尚未开放，当前版本导入入口不提供，避免装了不能用的假插件。",
+                    "插件包采用声明式格式，只能映射到已启用的本地工具或 MCP 工具，不会执行插件包内的任意代码。",
             )
+        }
+    }
+}
+
+@Composable
+private fun PluginConnectorCard(
+    plugins: List<EtaPlugin>,
+    status: String?,
+    onImport: () -> Unit,
+    onToggle: (EtaPlugin, Boolean) -> Unit,
+    onDelete: (EtaPlugin) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    GlassCard(
+        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
+    ) {
+        ArrowPreference(
+            title = "Eta 插件（.etaplugin）",
+            summary = if (plugins.isEmpty()) "未导入插件" else "已导入 ${plugins.size} 个插件",
+            onClick = { expanded = !expanded },
+        )
+        if (expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            ) {
+                TextButton(text = "导入 .etaplugin", onClick = onImport)
+                Text(
+                    text = "插件只能声明工具别名，并复用 Eta 已有的本地工具或 MCP 连接。插件不会携带 API Key，也不会执行包内脚本。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                plugins.forEach { plugin ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SwitchPreference(
+                        title = plugin.name,
+                        summary = "${plugin.description.ifBlank { "声明工具" }} · ${plugin.tools.size} 个工具",
+                        checked = plugin.enabled,
+                        onCheckedChange = { onToggle(plugin, it) },
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(text = "删除", onClick = { onDelete(plugin) })
+                    }
+                }
+                if (!status.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = status,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
         }
     }
 }

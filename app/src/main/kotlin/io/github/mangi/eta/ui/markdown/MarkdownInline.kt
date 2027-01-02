@@ -3,6 +3,7 @@ package io.github.mangi.eta.ui.markdown
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -29,6 +30,7 @@ import org.intellij.markdown.parser.LinkMap
 @Immutable
 internal data class MarkdownInlineStyle(
     val linkColor: Color,
+    val linkBrush: Brush = Brush.solidColor(linkColor),
     val codeBackground: Color,
     val strongColor: Color = Color.Unspecified,
     val codeColor: Color = Color.Unspecified,
@@ -422,9 +424,9 @@ internal class MarkdownInlineBuilder(
     private fun linkAnnotation(url: String) = LinkAnnotation.Url(
         url = url,
         styles = TextLinkStyles(
-            style = SpanStyle(color = style.linkColor, fontWeight = FontWeight.Medium),
+            style = SpanStyle(brush = style.linkBrush, fontWeight = FontWeight.Medium),
             pressedStyle = SpanStyle(
-                color = style.linkColor,
+                brush = style.linkBrush,
                 fontWeight = FontWeight.Medium,
                 background = style.linkColor.copy(alpha = 0.12f),
             ),

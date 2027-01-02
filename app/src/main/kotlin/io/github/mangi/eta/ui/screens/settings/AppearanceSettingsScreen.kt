@@ -98,6 +98,7 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
@@ -147,6 +148,13 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
     var launcherIconResetKey by remember { mutableIntStateOf(0) }
     var launcherIconFailed by remember { mutableStateOf(false) }
     var launcherIconBusy by remember { mutableStateOf(false) }
+    var showWorkGradientDialog by remember { mutableStateOf(false) }
+    val workGradientStartState = rememberTextFieldState()
+    val workGradientEndState = rememberTextFieldState()
+    LaunchedEffect(appearance.workGradientStartArgb, appearance.workGradientEndArgb) {
+        workGradientStartState.setTextAndPlaceCursorAtEnd("#%08X".format(appearance.workGradientStartArgb))
+        workGradientEndState.setTextAndPlaceCursorAtEnd("#%08X".format(appearance.workGradientEndArgb))
+    }
 
     var densityScaleDraft by remember {
         mutableFloatStateOf((appearance.densityScale * 100f).roundToInt().toFloat())
@@ -342,6 +350,42 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         title = stringResource(R.string.appearance_title),
         onBack = onBack,
         overlay = {
+            if (showWorkGradientDialog) {
+                GlassDialog(
+                    show = true,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    title = "工作过程渐变颜色",
+                    onDismissRequest = { showWorkGradientDialog = false },
+                ) {
+                    Text("思考、工具和子智能体时间线都会使用这组颜色。填写 #RRGGBB 或 #AARRGGBB。", Modifier.padding(16.dp))
+                    GlassTextField(
+                        state = workGradientStartState,
+                        label = "起始颜色",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    GlassTextField(
+                        state = workGradientEndState,
+                        label = "结束颜色",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton("取消", onClick = { showWorkGradientDialog = false })
+                        TextButton("保存", onClick = {
+                            val start = parseAppearanceColor(workGradientStartState.text.toString())
+                            val end = parseAppearanceColor(workGradientEndState.text.toString())
+                            if (start == null || end == null) {
+                                Toast.makeText(context, "颜色格式无效", Toast.LENGTH_SHORT).show()
+                            } else {
+                                update { it.copy(workGradientStartArgb = start, workGradientEndArgb = end) }
+                                showWorkGradientDialog = false
+                            }
+                        })
+                    }
+                }
+            }
             if (showBackgroundModeDialog) {
                 GlassDialog(
                     show = true,
@@ -665,6 +709,11 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         AppearanceBackgroundMode.CUSTOM -> "自定义图片"
                     },
                     onClick = { showBackgroundModeDialog = true },
+                )
+                ArrowPreference(
+                    title = "工作过程渐变颜色",
+                    summary = "思考、工具、子智能体和文件链接",
+                    onClick = { showWorkGradientDialog = true },
                 )
                 SwitchPreference(
                     title = "终端壁纸",
@@ -1148,3 +1197,12 @@ private val DigitsOnlyTransformation = InputTransformation {
 }
 
 private fun formatPercent(value: Float): String = "${value.roundToInt()}%"
+
+private fun parseAppearanceColor(raw: String): Int? {
+    val value = raw.trim().removePrefix("#")
+    if (value.length != 6 && value.length != 8) return null
+    if (!value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }) return null
+    return value.toLongOrNull(16)?.let { parsed ->
+        (if (value.length == 6) parsed or 0xFF000000 else parsed).toInt()
+    }
+}

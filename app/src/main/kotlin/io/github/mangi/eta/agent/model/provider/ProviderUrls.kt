@@ -28,21 +28,32 @@ internal object ProviderUrls {
     fun openAiResponsesUrl(baseUrl: String): String =
         appendPath(stripEndpointSuffix(baseUrl), "responses")
 
+    /**
+     * Resolve an OpenAI compatible model catalog. A catalog may live on a separate
+     * gateway host because many relay services expose inference and discovery on
+     * different domains. The caller must still decide which credentials are safe
+     * to send to that host.
+     */
     fun openAiModelsUrl(baseUrl: String, catalogUrl: String = ""): String {
         if (catalogUrl.isBlank()) return appendPath(stripEndpointSuffix(baseUrl), "models")
-        val base = normalizeBaseUrl(baseUrl).toHttpUrlOrNull()
         val catalog = catalogUrl.trim().toHttpUrlOrNull()
         require(
-            base != null && catalog != null &&
-                catalog.scheme == base.scheme && catalog.host == base.host && catalog.port == base.port &&
+            catalog != null && catalog.scheme in setOf("http", "https") &&
                 catalog.username.isEmpty() && catalog.password.isEmpty() && catalog.fragment == null,
         ) {
             AppStrings.get(
                 R.string.provider_i18n_model_catalog_url_invalid,
-                "模型目录地址必须和 Base URL 使用相同的协议、主机和端口，且不能包含登录凭据或片段。",
+                "模型目录地址必须使用 HTTP 或 HTTPS，且不能包含登录凭据或片段。",
             )
         }
         return catalog.toString()
+    }
+
+    fun isSameOrigin(firstUrl: String, secondUrl: String): Boolean {
+        val first = firstUrl.toHttpUrlOrNull() ?: return false
+        val second = secondUrl.toHttpUrlOrNull() ?: return false
+        return first.scheme.equals(second.scheme, ignoreCase = true) &&
+            first.host.equals(second.host, ignoreCase = true) && first.port == second.port
     }
 
     fun openAiImagesGenerationsUrl(baseUrl: String): String =

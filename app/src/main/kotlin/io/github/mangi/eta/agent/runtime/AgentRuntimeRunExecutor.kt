@@ -56,6 +56,8 @@ import io.github.mangi.eta.agent.subagent.SubagentSessionStore
 import io.github.mangi.eta.agent.mcp.McpRunSnapshot
 import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.mcp.RoutingToolExecutor
+import io.github.mangi.eta.agent.plugin.PluginCatalog
+import io.github.mangi.eta.agent.plugin.PluginToolExecutor
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.skill.SkillCompatibilityChecker
 import io.github.mangi.eta.agent.skill.SkillContext
@@ -379,9 +381,11 @@ internal class AgentRuntimeRunExecutor(
                 targetBrowserSession = targetBrowserSession,
                 targetGuiControl = guiRun,
             )
+            val rootMcp = McpToolExecutor(mcpSnapshot, appContext)
             val routingExecutor = RoutingToolExecutor(
                 local = executor,
-                mcp = McpToolExecutor(mcpSnapshot, appContext),
+                mcp = rootMcp,
+                plugins = PluginToolExecutor(appContext, executor, rootMcp),
             )
             toolExecutor = routingExecutor
             toolsBinding = runController.register(routingExecutor::close)
@@ -441,6 +445,7 @@ internal class AgentRuntimeRunExecutor(
             )
             val runTools = buildRunTools(
                 mcpTools = mcpTools,
+                pluginTools = PluginCatalog.schemas(appContext),
                 subagentAllowed = subagentAllowed(),
                 includeHistoryTool = historyTool != null,
                 includeCharacterMemoryTools = characterMemoryTools != null && memoryEnabled,
@@ -575,9 +580,11 @@ internal class AgentRuntimeRunExecutor(
                         targetBrowserSessionProvider = resourceScope::acquireIsolatedBrowserSession,
                         targetGuiControl = childGuiRun,
                     )
+                    val childMcp = McpToolExecutor(mcpSnapshot)
                     val childRouting = RoutingToolExecutor(
                         local = childLocalTools,
-                        mcp = McpToolExecutor(mcpSnapshot),
+                        mcp = childMcp,
+                        plugins = PluginToolExecutor(appContext, childLocalTools, childMcp),
                     )
                     resourceScope.attachCloseable(childRouting)
                     AgentModelClient.ToolExecutor { subCall ->
@@ -1465,6 +1472,7 @@ internal class AgentRuntimeRunExecutor(
 
         internal fun buildRunTools(
             mcpTools: JSONArray,
+            pluginTools: JSONArray = JSONArray(),
             subagentAllowed: Boolean,
             includeHistoryTool: Boolean,
             includeCharacterMemoryTools: Boolean,
@@ -1474,6 +1482,9 @@ internal class AgentRuntimeRunExecutor(
             includeImageGenTool: Boolean = false,
             subagentSettings: SubagentSettings = SubagentSettings(),
         ): JSONArray = JSONArray(mcpTools.toString()).also { tools ->
+            for (index in 0 until pluginTools.length()) {
+                pluginTools.opt(index)?.let(tools::put)
+            }
             if (subagentAllowed) AgentSubagentToolCatalog.appendSchemas(tools, subagentSettings)
             if (includeHistoryTool) tools.put(AgentConversationToolCatalog.schema())
             if (includeScheduledManageTool) ScheduledTaskToolCatalog.appendManageTool(tools)

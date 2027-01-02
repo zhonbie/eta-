@@ -11,6 +11,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.ui.components.EtaMonospace
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正文与思考共用同一套渲染器，只在字号、墨色浓度与留白节奏上区分层级。 */
@@ -83,9 +84,11 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
     val onSurface = colors.onSurface
     val surfaceContainer = colors.surfaceContainer
     val primary = colors.primary
+    val workGradientStart = Color(LocalAppearanceSettings.current.workGradientStartArgb)
+    val workGradientEnd = Color(LocalAppearanceSettings.current.workGradientEndArgb)
     val body1 = textStyles.body1
     val body2 = textStyles.body2
-    return remember(tone, surface, onSurface, surfaceContainer, primary, body1, body2) {
+    return remember(tone, surface, onSurface, surfaceContainer, primary, workGradientStart, workGradientEnd, body1, body2) {
         val answer = tone == MarkdownTone.Answer
         val isDark = surface.luminance() < 0.5f
         // 统一将 onSurface 归一为纯墨色基色后再按层级分配浓度，确保细线、引用与正文视觉重量稳定。
@@ -197,6 +200,9 @@ internal fun rememberMarkdownStyle(tone: MarkdownTone): MarkdownStyle {
             tableHeaderBackground = ink.copy(alpha = if (isDark) 0.075f else 0.038f),
             inline = MarkdownInlineStyle(
                 linkColor = primary,
+                linkBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(workGradientStart, workGradientEnd),
+                ),
                 codeBackground = ink.copy(alpha = if (isDark) 0.12f else 0.06f),
                 strongColor = strongColor,
                 codeColor = inlineCodeColor,

@@ -252,17 +252,24 @@ internal object RemoteModelFetcher {
     ): List<Model> {
         val profile = ProviderConnectionProfile.forAuthMode(provider.authMode)
         val baseUrl = baseUrlOverride ?: profile?.baseUrl ?: provider.baseUrl
+        val catalogUrl = profile?.modelsUrl ?: ProviderUrls.openAiModelsUrl(baseUrl, provider.modelCatalogUrl)
+        // A catalog can be hosted separately from inference. Only send the API key
+        // and provider headers when the catalog has the same origin as inference.
+        // This keeps a public discovery endpoint useful without leaking credentials
+        // to an unrelated host.
+        val sameOrigin = ProviderUrls.isSameOrigin(baseUrl, catalogUrl)
+        val catalogHeaders = if (sameOrigin) provider.customHeaders else emptyList()
         val request = Request.Builder()
-            .url(profile?.modelsUrl ?: ProviderUrls.openAiModelsUrl(baseUrl, provider.modelCatalogUrl))
+            .url(catalogUrl)
             .headers(
                 okhttp3.Headers.Builder()
                     .add("Accept", "application/json")
                     .apply {
-                        if (profile == null && provider.apiKey.isNotBlank()) {
+                        if (profile == null && sameOrigin && provider.apiKey.isNotBlank()) {
                             add("Authorization", "Bearer ${provider.apiKey}")
                         }
                         ProviderRequestHeaders.mergeInto(
-                            this, baseUrl, provider.customHeaders, authMode = provider.authMode,
+                            this, catalogUrl, catalogHeaders, authMode = provider.authMode,
                         )
                     }
                     .build()

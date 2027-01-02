@@ -131,8 +131,14 @@ internal object CodexSessions {
                     val channels = CodexChannels(app)
                     val channel = channels.active()
                     val defaults = channels.defaults()
-                    val secret = channel?.let(channels::secret)
-                    CodexAppServer(terminal, channel, secret, runController).use { server ->
+                    val needsSecret = channel != null && channel.authMode != io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.NONE
+                    val secret = channel?.takeIf { needsSecret }?.let(channels::secret)
+                    val customHeaders = channel?.let(channels::headers).orEmpty()
+                    CodexAppServer(
+                        terminal, channel, secret, customHeaders,
+                        channel?.authMode ?: io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY,
+                        channel?.authHeaderName ?: "x-api-key", runController,
+                    ).use { server ->
                         var activeThread: String? = null
                         var activeTurn: String? = null
                         var model = ""

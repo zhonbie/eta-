@@ -493,20 +493,17 @@ internal fun WorkStepBadge(
 /** 主任务标题渐变起点色：深色用浅蓝、浅色用深蓝，保证两种主题都可读。 */
 @Composable
 internal fun workGradientStartColor(): Color =
-    if (MiuixTheme.colorScheme.background.luminance() < 0.5f) {
-        Color(0xFF8FB4FF)
-    } else {
-        Color(0xFF2F6BFF)
-    }
+    Color(LocalAppearanceSettings.current.workGradientStartArgb)
 
 /** 主任务标题蓝 → 紫渐变（深色照参考图的浅蓝紫，浅色加深保对比度）。 */
 @Composable
 internal fun workTitleGradient(): Brush =
-    if (MiuixTheme.colorScheme.background.luminance() < 0.5f) {
-        Brush.horizontalGradient(listOf(Color(0xFF8FB4FF), Color(0xFFB79CFF)))
-    } else {
-        Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF7C3AED)))
-    }
+    Brush.horizontalGradient(
+        listOf(
+            Color(LocalAppearanceSettings.current.workGradientStartArgb),
+            Color(LocalAppearanceSettings.current.workGradientEndArgb),
+        ),
+    )
 
 /**
  * 进行中的标题用一道扫过的高光提示“正在发生”。高光在绘制阶段以 SrcAtop 叠在字形上，

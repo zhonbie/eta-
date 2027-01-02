@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.data.model.ApiProtocol
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -49,13 +50,22 @@ class ProviderUrlsTest {
     }
 
     @Test
-    fun customModelCatalogCannotSendGatewayCredentialsToAnotherOrigin() {
+    fun customModelCatalogCanUseAnotherOriginWithoutCredentialsInUrl() {
         val baseUrl = "https://gateway.example/v1"
-        for (url in listOf(
+        assertEquals(
             "https://other.example/catalog",
+            ProviderUrls.openAiModelsUrl(baseUrl, "https://other.example/catalog"),
+        )
+        assertEquals(
             "http://gateway.example/catalog",
-            "https://gateway.example:8443/catalog",
+            ProviderUrls.openAiModelsUrl(baseUrl, "http://gateway.example/catalog"),
+        )
+        assertFalse(ProviderUrls.isSameOrigin(baseUrl, "https://other.example/catalog"))
+        assertFalse(ProviderUrls.isSameOrigin(baseUrl, "http://gateway.example/catalog"))
+        for (url in listOf(
             "https://user:password@gateway.example/catalog",
+            "https://gateway.example/catalog#fragment",
+            "file:///tmp/models.json",
         )) {
             org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
                 ProviderUrls.openAiModelsUrl(baseUrl, url)

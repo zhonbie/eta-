@@ -80,6 +80,9 @@ data class AppearanceSettings(
     val terminalBackgroundImagePath: String? = null,
     // 终端壁纸不透明度 0~1，默认 0.35 保文字可读。
     val terminalBackgroundAlpha: Float = 0.35f,
+    // 工作过程、子智能体和工具时间线标题的渐变颜色（ARGB）。
+    val workGradientStartArgb: Int = 0xFF2F6BFF.toInt(),
+    val workGradientEndArgb: Int = 0xFF7C3AED.toInt(),
 ) {
     /** 实际生效的背景模式，兼容旧数据无 backgroundMode 字段。 */
     val effectiveBackgroundMode: AppearanceBackgroundMode

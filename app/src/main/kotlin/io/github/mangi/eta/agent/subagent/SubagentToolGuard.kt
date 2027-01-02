@@ -68,6 +68,15 @@ internal object SubagentToolGuard {
                 message = "工具名称不能为空",
             )
         }
+        // Declaration plugins inherit the guard of the tool they alias. This keeps a
+        // read-only child from bypassing the MCP/GitHub/device restrictions via an alias.
+        // The runtime performs the same preference check before execution.
+        if (normalized.startsWith("plugin_")) {
+            // The executor resolves the target with the Android Context. A child cannot
+            // safely resolve plugin storage here, so aliases are always blocked in a
+            // readonly child. Full access is checked again by PluginToolExecutor.
+            if (readonly) return ToolExecutionDecision.Reject("SUBAGENT_READONLY_LOCKED", "只读取证模式下禁止调用插件工具")
+        }
         if (normalized in AgentSubagentToolCatalog.names ||
             normalized == AgentSubagentToolCatalog.LEGACY_PROFILE_TOOL_NAME
         ) {

@@ -81,4 +81,33 @@ class CodexProtocolTest {
         assertTrue(args.contains("wire_api"))
         assertFalse(CodexAppServer.launchCommand(null).contains("read -r"))
     }
+
+    @Test fun relayConfigKeepsCatalogAndHeaderValuesOutOfCommandArguments() {
+        val channel = CodexChannel(
+            "relay", "Relay", "https://relay.example/v1", "fixture",
+            modelCatalogUrl = "https://relay.example/v1/models",
+            authMode = CodexChannelAuthModes.API_KEY_HEADER,
+            authHeaderName = "x-api-key",
+        )
+        val command = CodexAppServer.launchCommand(
+            channel,
+            customHeaders = mapOf("x-openai-actor-authorization" to "secret-header"),
+            authMode = CodexChannelAuthModes.API_KEY_HEADER,
+            authHeaderName = "x-api-key",
+        )
+        assertTrue(command.contains("model_catalog_url"))
+        assertTrue(command.contains("env_http_headers"))
+        assertTrue(command.contains("ETA_CODEX_CHANNEL_HEADER_0"))
+        assertFalse(command.contains("secret-header"))
+        assertTrue(CodexAppServer.launchCommand(channel, authMode = CodexChannelAuthModes.NONE)
+            .contains("model_catalog_url"))
+        assertFalse(CodexAppServer.launchCommand(channel, authMode = CodexChannelAuthModes.NONE)
+            .contains("read -r ETA_CODEX_CHANNEL_KEY"))
+        assertEquals("https://relay.example/v1/models", CodexChannel.validateCatalogUrl(
+            "https://relay.example/v1/models", channel.endpoint,
+        ))
+        assertTrue(runCatching {
+            CodexChannel.validateCatalogUrl("https://other.example/models", channel.endpoint)
+        }.isFailure)
+    }
 }

@@ -179,6 +179,20 @@ internal class McpToolExecutor(
     private val clients = mutableMapOf<String, McpHttpClient>()
     private var closed = false
 
+    /** Resolve a declaration plugin's raw server/tool pair against this run's frozen snapshot. */
+    internal fun resolveRaw(serverId: String?, rawToolName: String): McpRunTool? =
+        snapshot.tools.firstOrNull { tool ->
+            tool.definition.name == rawToolName && (serverId.isNullOrBlank() || tool.server.id == serverId)
+        }
+
+    /** Execute a plugin mapping after resolving it against the frozen MCP snapshot. */
+    internal fun executeMapped(tool: McpRunTool, argumentsJson: String): AgentModelClient.ToolResult {
+        val arguments = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrElse {
+            return failure("INVALID_ARGUMENT", "插件工具参数不是 JSON object")
+        }
+        return invokeTool(tool, arguments)
+    }
+
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult {
         if (snapshot.usesCatalogMode) {
             when (toolCall.name) {
@@ -523,9 +537,14 @@ internal fun String.takeUtf8Bytes(maxBytes: Int): String {
 internal class RoutingToolExecutor(
     private val local: AgentModelClient.ToolExecutor,
     private val mcp: McpToolExecutor,
+    private val plugins: io.github.mangi.eta.agent.plugin.PluginToolExecutor? = null,
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
     override fun execute(toolCall: AgentModelClient.ToolCall): AgentModelClient.ToolResult =
-        if (mcp.contains(toolCall.name)) mcp.execute(toolCall) else local.execute(toolCall)
+        when {
+            plugins?.contains(toolCall.name) == true -> plugins.execute(toolCall)
+            mcp.contains(toolCall.name) -> mcp.execute(toolCall)
+            else -> local.execute(toolCall)
+        }
 
     override fun close() {
         runCatching { mcp.close() }

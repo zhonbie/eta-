@@ -1,14 +1,18 @@
 package io.github.mangi.eta.agent.tool
 
 import android.content.Context
+import io.github.mangi.eta.agent.mcp.McpRunSnapshot
+import io.github.mangi.eta.agent.mcp.McpToolExecutor
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.plugin.PluginCatalog
 import io.github.mangi.eta.agent.runtime.AgentRuntimePolicy
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AndroidAgentLogger
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.runBlocking
 
 /**
  * Eta 与 Codex 共用的工具注册表：目录只从 [AgentToolCatalog] 一处生成，
@@ -37,8 +41,15 @@ internal object EtaSharedToolRegistry {
                 Prefs.isEnabled(Prefs.Keys.AGENT_GITHUB_CONNECTOR_ENABLED),
             disabledTools = Prefs.effectiveDisabledTools(),
         )
-        return (0 until catalog.length()).map {
+        val native = (0 until catalog.length()).map {
             catalog.getJSONObject(it).getJSONObject("function")
+        }.distinctBy { it.getString("name") }.sortedBy { it.getString("name") }
+        if (Prefs.chatPermissionMode() == io.github.mangi.eta.config.ChatPermissionMode.READ_ONLY) {
+            return native
+        }
+        val plugins = PluginCatalog.schemas(context)
+        return native + (0 until plugins.length()).mapNotNull { index ->
+            plugins.optJSONObject(index)?.optJSONObject("function")
         }.distinctBy { it.getString("name") }.sortedBy { it.getString("name") }
     }
 
@@ -69,12 +80,24 @@ internal object EtaSharedToolRegistry {
             logger = AndroidAgentLogger,
             browserRunId = "codex-shared-${UUID.randomUUID()}",
         ).use { tools ->
-            tools.execute(
-                AgentModelClient.ToolCall(
-                    id = "codex-${UUID.randomUUID()}",
-                    name = name,
-                    argumentsJson = arguments.toString(),
-                ),
+            val call = AgentModelClient.ToolCall(
+                id = "codex-${UUID.randomUUID()}",
+                name = name,
+                argumentsJson = arguments.toString(),
             )
+            val plugin = PluginCatalog.resolve(context, name)
+            if (plugin == null || plugin.kind == io.github.mangi.eta.agent.plugin.EtaPluginTool.Kind.LOCAL) {
+                tools.execute(if (plugin == null) call else call.copy(name = plugin.target))
+            } else {
+                val snapshot = runBlocking { McpRunSnapshot.load() }
+                McpToolExecutor(snapshot, context).use { mcp ->
+                    val mapped = mcp.resolveRaw(plugin.mcpServerId, plugin.target)
+                    if (mapped == null) {
+                        AgentModelClient.ToolResult(JSONObject().put("ok", false)
+                            .put("code", "MCP_TOOL_UNAVAILABLE")
+                            .put("message", "插件依赖的 MCP 工具当前未启用").toString())
+                    } else mcp.executeMapped(mapped, call.argumentsJson)
+                }
+            }
         }
 }

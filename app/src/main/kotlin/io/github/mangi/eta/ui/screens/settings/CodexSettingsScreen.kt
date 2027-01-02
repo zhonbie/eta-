@@ -63,6 +63,7 @@ import io.github.mangi.eta.agent.terminal.codexObjects
 import io.github.mangi.eta.agent.terminal.string
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.ApiProtocol
+import io.github.mangi.eta.data.model.CustomHeader
 import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
@@ -520,6 +521,8 @@ private val codexChannelPresets = listOf(
     CodexChannelPreset("自定义"),
 )
 
+private data class CodexHeaderDraft(val name: String, val value: String)
+
 private val codexCatalogClient by lazy {
     AgentHttpClient.client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 }
@@ -529,17 +532,32 @@ private suspend fun fetchCodexChannelModels(
     address: String,
     secret: String,
     providerId: String?,
+    modelCatalogUrl: String = "",
+    authMode: String = io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY,
+    authHeaderName: String = "x-api-key",
+    customHeaders: List<CustomHeader> = emptyList(),
 ): List<Model> {
     val id = providerId ?: "codex-channel-catalog"
+    val requestHeaders = if (
+        authMode == io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY_HEADER && secret.isNotBlank()
+    ) customHeaders + CustomHeader(authHeaderName, secret) else customHeaders
+    val providerApiKey = secret.takeIf {
+        authMode == io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY
+    }.orEmpty()
     val provider = when (protocol) {
         CodexChannelProtocol.ANTHROPIC -> AnthropicProviderSetting(
-            id, protocol.label, address, apiKey = secret, isBuiltIn = providerId != null,
+            id, protocol.label, address, apiKey = providerApiKey, isBuiltIn = providerId != null,
+            customHeaders = requestHeaders,
         )
-        CodexChannelProtocol.GEMINI -> GeminiProviderSetting(id, protocol.label, address, apiKey = secret)
+        CodexChannelProtocol.GEMINI -> GeminiProviderSetting(id, protocol.label, address, apiKey = providerApiKey,
+            customHeaders = requestHeaders,
+        )
         CodexChannelProtocol.RESPONSES, CodexChannelProtocol.CHAT_COMPLETIONS ->
-            OpenAiCompatibleProviderSetting(id, protocol.label, address, apiKey = secret,
+            OpenAiCompatibleProviderSetting(id, protocol.label, address, apiKey = providerApiKey,
                 endpointMode = if (protocol == CodexChannelProtocol.RESPONSES) OpenAiEndpointMode.RESPONSES
-                else OpenAiEndpointMode.CHAT_COMPLETIONS)
+                else OpenAiEndpointMode.CHAT_COMPLETIONS, modelCatalogUrl = modelCatalogUrl,
+                customHeaders = requestHeaders,
+            )
     }
     return RemoteModelFetcher.fetchCatalog(provider, codexCatalogClient).getOrThrow().models
         .distinctBy { it.modelId }.sortedBy { it.modelId }
@@ -554,6 +572,8 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val name = rememberTextFieldState(existing?.name.orEmpty())
     val note = rememberTextFieldState(existing?.note.orEmpty())
+    val modelCatalog = rememberTextFieldState(existing?.modelCatalogUrl.orEmpty())
+    val authHeader = rememberTextFieldState(existing?.authHeaderName ?: "x-api-key")
     val manualModel = rememberTextFieldState()
     var savedModels by rememberSaveable { mutableStateOf(ArrayList(existing?.models.orEmpty())) }
     val initialAddresses = existing?.addresses ?: mapOf(CodexChannelProtocol.RESPONSES to "")
@@ -569,6 +589,12 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
     var addingAddress by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf<List<Model>?>(null) }
     var selectedModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var authMode by remember { mutableStateOf(existing?.authMode ?: io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY) }
+    val headerName = rememberTextFieldState()
+    val headerValue = rememberTextFieldState()
+    var customHeaders by remember(id) {
+        mutableStateOf(existing?.let(store::headers).orEmpty().entries.map { CodexHeaderDraft(it.key, it.value) })
+    }
     val modelSearch = rememberTextFieldState()
     val keyRequester = remember { BringIntoViewRequester() }
     var keyFocused by remember { mutableStateOf(false) }
@@ -638,9 +664,52 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
         item {
             SmallTitle("凭据与模型")
             CodingCard {
+                val authModes = listOf(
+                    io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY to "Authorization Bearer（API Key）",
+                    io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY_HEADER to "自定义请求头携带 API Key",
+                    io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.NONE to "不发送认证",
+                )
+                GlassDropdownPreference(
+                    title = "认证方式",
+                    items = authModes.map { it.second },
+                    selectedIndex = authModes.indexOfFirst { it.first == authMode }.coerceAtLeast(0),
+                    onSelectedIndexChange = { index -> authMode = authModes[index].first },
+                    enabled = !busy,
+                    backdrop = currentGlassOverlayBackdrop(),
+                )
+                if (authMode == io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY_HEADER) {
+                    ChannelField(authHeader, "API Key 请求头名称")
+                }
                 SecureTextField(key, if (existing == null) "API Key" else "API Key（地址不变时可留空）",
                     Modifier.padding(12.dp).bringIntoViewRequester(keyRequester)
                         .onFocusChanged { keyFocused = it.hasFocus }, enabled = !busy)
+                ChannelField(modelCatalog, "独立模型目录地址（可选）")
+                CodexNote("模型目录必须是与 Responses 地址相同主机的 HTTPS 地址。留空时使用该地址的 /models。")
+                Text("自定义请求头（加密保存）", Modifier.padding(start = 16.dp, top = 8.dp))
+                customHeaders.forEach { header ->
+                    BasicComponent(
+                        title = header.name,
+                        summary = "••••••••",
+                        endActions = {
+                            TextButton("移除", enabled = !busy, onClick = {
+                                customHeaders = customHeaders.filterNot { it == header }
+                            })
+                        },
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ChannelField(headerName, "请求头名称", Modifier.weight(1f))
+                    TextButton("添加", enabled = !busy && headerName.text.isNotBlank() && headerValue.text.isNotBlank(), onClick = {
+                        val nameValue = headerName.text.toString().trim()
+                        val valueValue = headerValue.text.toString()
+                        if (customHeaders.none { it.name.equals(nameValue, true) }) {
+                            customHeaders = customHeaders + CodexHeaderDraft(nameValue, valueValue)
+                        }
+                        headerName.setTextAndPlaceCursorAtEnd("")
+                        headerValue.setTextAndPlaceCursorAtEnd("")
+                    })
+                }
+                SecureTextField(headerValue, "请求头值", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), enabled = !busy)
                 for (modelId in savedModels) {
                     BasicComponent(title = modelId, endActions = {
                         TextButton("移除", enabled = !busy, onClick = {
@@ -676,8 +745,24 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
                         scope.launch {
                             try {
                                 val normalized = CodexChannel.validateUrl(address, protocol)
-                                val secret = withContext(Dispatchers.IO) { store.catalogKey(existing, protocol, normalized, entered) }
-                                val fetched = fetchCodexChannelModels(protocol, normalized, secret, providerId)
+                                val secret = if (authMode == io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.NONE) {
+                                    ""
+                                } else {
+                                    withContext(Dispatchers.IO) { store.catalogKey(existing, protocol, normalized, entered) }
+                                }
+                                val catalogUrl = modelCatalog.text.toString().trim().takeIf { it.isNotBlank() }?.let {
+                                    CodexChannel.validateCatalogUrl(it, addressFields.getValue(CodexChannelProtocol.RESPONSES).text.toString())
+                                }.orEmpty()
+                                val fetched = fetchCodexChannelModels(
+                                    protocol = protocol,
+                                    address = normalized,
+                                    secret = secret,
+                                    providerId = providerId,
+                                    modelCatalogUrl = catalogUrl,
+                                    authMode = authMode,
+                                    authHeaderName = authHeader.text.toString().trim(),
+                                    customHeaders = customHeaders.map { CustomHeader(it.name, it.value) },
+                                )
                                 if (addressFields.getValue(protocol).text.toString() == address && key.text.toString() == entered) {
                                     if (fetched.isEmpty()) error = "此接口没有返回可选模型，可以手动填写模型 ID。"
                                     else {
@@ -712,7 +797,20 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
                     error = null
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { store.save(id, channelName, addresses, modelIds, channelNote, secret) }
+                            withContext(Dispatchers.IO) {
+                                store.save(
+                                    id = id,
+                                    name = channelName,
+                                    addresses = addresses,
+                                    models = modelIds,
+                                    note = channelNote,
+                                    key = secret,
+                                    modelCatalogUrl = modelCatalog.text.toString(),
+                                    authMode = authMode,
+                                    authHeaderName = authHeader.text.toString(),
+                                    headers = customHeaders.associate { it.name to it.value },
+                                )
+                            }
                             onBack()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -767,7 +865,7 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ChannelField(state: TextFieldState, label: String) {
+private fun ChannelField(state: TextFieldState, label: String, modifier: Modifier = Modifier) {
     GlassTextField(state = state, label = label, lineLimits = TextFieldLineLimits.SingleLine,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp))
+        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp))
 }

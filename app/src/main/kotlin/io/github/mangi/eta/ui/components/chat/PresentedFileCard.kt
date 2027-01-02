@@ -47,6 +47,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,11 +130,16 @@ internal fun PresentedFileCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = payload.displayName,
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(brush = workTitleGradient())) { append(payload.displayName) }
+                    },
                     style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.SemiBold),
                     color = MiuixTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = file != null) {
+                        file?.let { openPresentedFile(context, it, payload) }
+                    },
                 )
                 Text(
                     text = if (file == null) {

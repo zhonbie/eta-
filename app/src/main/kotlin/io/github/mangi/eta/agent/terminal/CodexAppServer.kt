@@ -20,6 +20,9 @@ internal class CodexAppServer(
     terminal: TerminalExecutionContext,
     channel: CodexChannel? = null,
     private val secret: String? = null,
+    private val customHeaders: Map<String, String> = emptyMap(),
+    private val authMode: String = channel?.authMode ?: CodexChannelAuthModes.API_KEY,
+    private val authHeaderName: String = channel?.authHeaderName ?: "x-api-key",
     controller: AgentRunController = AgentRunController(),
 ) : Closeable {
     private val supervisor = ShellProcessSupervisor()
@@ -41,18 +44,25 @@ internal class CodexAppServer(
             val cwd = terminal.linuxWorkspacePath
             process = checkNotNull(supervisor.startShellProcess(
                 identity = "user",
-                command = "cd ${shellQuote(cwd)} && ${launchCommand(channel)}",
+                command = "cd ${shellQuote(cwd)} && ${launchCommand(channel, customHeaders, authMode, authHeaderName)}",
                 mergeStderr = false,
                 environment = terminal.linuxEnvironment,
                 linuxRootfsPath = terminal.linuxRootfsPath,
                 linuxSharedMounts = terminal.sharedMounts,
             )) { "无法启动 Codex，请检查 Linux 工具环境。" }
             input = process.outputStream.bufferedWriter(Charsets.UTF_8)
-            if (channel != null) {
+            if (channel != null && authMode != CodexChannelAuthModes.NONE) {
                 check(!secret.isNullOrBlank() && secret.all { it in '!'..'~' })
-                // Send the key over the private process pipe, without placing it in a shell command or config file.
+                // Send credentials over the private process pipe, without placing them in a shell command or config file.
                 input.write(secret)
                 input.newLine()
+            }
+            customHeaders.toSortedMap(String.CASE_INSENSITIVE_ORDER).values.forEach { value ->
+                check(value.all { it == '\\t' || it in ' '..'~' })
+                input.write(value)
+                input.newLine()
+            }
+            if ((channel != null && authMode != CodexChannelAuthModes.NONE) || customHeaders.isNotEmpty()) {
                 input.flush()
             }
             thread(name = "codex-stderr", isDaemon = true) {
@@ -181,7 +191,9 @@ internal class CodexAppServer(
         })
     }
 
-    fun redact(value: String): String = if (secret.isNullOrEmpty()) value else value.replace(secret, "••••")
+    fun redact(value: String): String = (listOfNotNull(secret) + customHeaders.values)
+        .filter { it.isNotEmpty() }
+        .fold(value) { result, sensitive -> result.replace(sensitive, "••••") }
 
     private fun closeProcesses() {
         supervisor.beginClosing()
@@ -223,27 +235,64 @@ internal class CodexAppServer(
             outside the Codex sandbox. If the user declines, respect that decision.
         """.trimIndent()
 
-        fun launchCommand(channel: CodexChannel?): String = buildString {
+        fun launchCommand(
+            channel: CodexChannel?,
+            customHeaders: Map<String, String> = emptyMap(),
+            authMode: String = channel?.authMode ?: CodexChannelAuthModes.API_KEY,
+            authHeaderName: String = channel?.authHeaderName ?: "x-api-key",
+        ): String = buildString {
+            val orderedHeaders = customHeaders.toSortedMap(String.CASE_INSENSITIVE_ORDER)
             append(CodexWorkspace.PREPARE_HOME).append(" ")
-            if (channel != null) {
+            if (channel != null && authMode != CodexChannelAuthModes.NONE) {
                 append("IFS= read -r ${CodexWorkspace.API_KEY_ENV} || exit 1; export ${CodexWorkspace.API_KEY_ENV}; ")
             }
+            orderedHeaders.keys.forEachIndexed { index, _ ->
+                val variable = headerEnvironmentName(index)
+                append("IFS= read -r $variable || exit 1; export $variable; ")
+            }
             append("exec codex app-server --listen stdio://")
+            val excludedSecrets = (listOf(CodexWorkspace.API_KEY_ENV, "OPENAI_API_KEY", "CODEX_API_KEY") +
+                orderedHeaders.keys.mapIndexed { index, _ -> headerEnvironmentName(index) })
+                .joinToString(",") { tomlString(it) }
             val config = mutableListOf(
                 "shell_environment_policy.inherit=\"none\"",
-                "shell_environment_policy.exclude=[\"${CodexWorkspace.API_KEY_ENV}\",\"OPENAI_API_KEY\",\"CODEX_API_KEY\"]",
+                "shell_environment_policy.exclude=[$excludedSecrets]",
             )
             if (channel != null) {
                 config += "model_provider=\"eta-channel-${channel.id}\""
                 val provider = "model_providers.eta-channel-${channel.id}"
                 config += "$provider.name=\"Eta custom Responses\""
                 config += "$provider.base_url=${JSONObject.quote(channel.endpoint).replace("\\/", "/")}"
-                config += "$provider.env_key=\"${CodexWorkspace.API_KEY_ENV}\""
                 config += "$provider.wire_api=\"responses\""
                 config += "$provider.requires_openai_auth=false"
+                if (channel.modelCatalogUrl.isNotBlank()) {
+                    config += "$provider.model_catalog_url=${JSONObject.quote(channel.modelCatalogUrl).replace("\\/", "/")}"
+                }
+                customHeaders.forEach { (name, value) ->
+                    require(name.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")))
+                    require(value.all { it == '\\t' || it in ' '..'~' })
+                }
+                val headerBindings = orderedHeaders.keys.mapIndexed { index, name ->
+                    "${tomlString(name)}=${tomlString(headerEnvironmentName(index))}"
+                }
+                if (authMode != CodexChannelAuthModes.NONE) {
+                    if (authMode == CodexChannelAuthModes.API_KEY_HEADER) {
+                        val authBinding = "${tomlString(authHeaderName)}=${tomlString(CodexWorkspace.API_KEY_ENV)}"
+                        config += "$provider.env_http_headers={${(headerBindings + authBinding).joinToString(",")}}"
+                    } else {
+                        config += "$provider.env_key=\"${CodexWorkspace.API_KEY_ENV}\""
+                    }
+                } else if (headerBindings.isNotEmpty()) {
+                    config += "$provider.env_http_headers={${headerBindings.joinToString(",")}}"
+                }
             }
             config.forEach { append(" -c ").append(shellQuote(it)) }
         }
+
+        private fun tomlString(value: String): String =
+            JSONObject.quote(value).replace("\\/", "/")
+
+        private fun headerEnvironmentName(index: Int): String = "ETA_CODEX_CHANNEL_HEADER_$index"
 
         fun threadListParams(cursor: String?): JSONObject = JSONObject()
             .put("modelProviders", JSONArray())

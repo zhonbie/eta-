@@ -80,7 +80,7 @@
   <string name="provider_i18n_add_codex_responses">添加 Codex Responses 提供商</string>
   <string name="provider_i18n_add_codex_responses_summary">使用中转地址和 API Key 接入 Responses 协议</string>
   <string name="provider_i18n_model_catalog_url">模型目录地址（可选）</string>
-  <string name="provider_i18n_model_catalog_url_invalid">模型目录地址必须和 Base URL 使用相同的协议、主机和端口，且不能包含登录凭据或片段。</string>
+  <string name="provider_i18n_model_catalog_url_invalid">模型目录地址必须使用 HTTP 或 HTTPS，且不能包含登录凭据或片段。</string>
   <string name="provider_i18n_api_protocol">API 协议</string>
   <string name="provider_i18n_protocol_responses_summary">主流标准协议</string>
   <string name="provider_i18n_protocol_messages_summary">主流标准协议</string>

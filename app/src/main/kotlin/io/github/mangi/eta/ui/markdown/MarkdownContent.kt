@@ -418,6 +418,8 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
                 MarkdownText(block, style.code, scope, softWrap = true)
@@ -427,6 +429,8 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
