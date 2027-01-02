@@ -13,3 +13,8 @@ DSH Go's name, logos, Deepy whale, Whale girl and Pink fish artwork are excluded
 ## Existing White Dragon GPT artwork
 
 The existing `app/src/main/assets/pets/bailong/` artwork comes from `hunmer/aboutme-pets`, `pets/gpt`, with base artwork credited to `lokicorvus/crosspet`. It retains the CC BY-NC-SA 4.0 attribution, noncommercial and share-alike conditions documented in `docs/design/pets.md` and the pet settings page. This adaptation does not alter or extend that artwork license.
+
+
+## Baize reference artwork
+
+The human-form Baize sprite sheets in `app/src/main/assets/pets/baize/` derive from the supplied illustration titled 《白泽》, credited in the reference to 印斯茅斯绘游人. The sprite sheets retain that credit in their manifest. The repository's source-code licenses do not grant a separate license to the illustration.

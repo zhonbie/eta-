@@ -28,6 +28,7 @@ internal data class ParsedPetPack(
     val minDisplayMs: Map<String, Int> = emptyMap(),
     val autoReturnMs: Map<String, Int> = emptyMap(),
     val reactions: Map<String, List<String>> = emptyMap(),
+    val playback: PetPlaybackOptions = PetPlaybackOptions(),
 )
 
 /** Pure JSON parser so archive validation and playback share the same interpretation. */
@@ -143,6 +144,38 @@ internal object PetPackParser {
             reactions[key] = references(obj.opt(key), "reactions.$key")
         } }
         val timing = root.optJSONObject("timings")
+        val pool = root.opt("idlePool")
+        val poolObject = pool as? JSONObject
+        val poolItems = (pool as? JSONArray) ?: poolObject?.optJSONArray("anims")
+        val idleActions = List(minOf(poolItems?.length() ?: 0, 128)) { index ->
+            val item = poolItems?.optJSONObject(index) ?: fail("idlePool 动画格式错误")
+            val name = references(item.opt("anim"), "idlePool").singleOrNull()
+                ?: fail("idlePool 的 anim 必须是一个动画名")
+            PetIdleAction(
+                animation = name,
+                durationMs = if (item.has("ms")) integer(item, "ms", null, 0..3_600_000).takeIf { it > 0 } else null,
+                weight = number(item, "weight", 1f, 0f..1000f).toDouble(),
+            )
+        }
+        val interval = poolObject?.optJSONObject("everyMs")?.let { obj ->
+            val min = integer(obj, "min", 45_000, 1..3_600_000)
+            val max = integer(obj, "max", maxOf(min, 300_000), min..3_600_000)
+            val mean = integer(obj, "mean", 120_000.coerceIn(min, max), min..max)
+            PetIdleInterval(min, mean, max)
+        } ?: PetIdleInterval()
+        val bonus = root.optJSONObject("bonus")?.let { obj ->
+            obj.keys().asSequence().associateWith { key ->
+                val item = obj.optJSONObject(key) ?: fail("bonus.$key 格式错误")
+                PetBonus(references(item.opt("anims"), "bonus.$key"), number(item, "chance", 0f, 0f..1f).toDouble())
+            }
+        }.orEmpty()
+        val roam = root.optJSONObject("roam")?.opt("anim")?.takeUnless { it == JSONObject.NULL }
+            ?.let { references(it, "roam.anim").singleOrNull() ?: fail("roam.anim 必须是一个动画名") }
+            ?: states["roam"]?.firstOrNull()
+        val playback = PetPlaybackOptions(
+            idlePool = idleActions, idleInterval = interval, bonus = bonus, roamAnimation = roam,
+            wakeMs = timing?.takeIf { it.has("wakeMs") }?.let { integer(it, "wakeMs", null, 1..60_000) },
+        )
         fun durations(key: String): Map<String, Int> {
             val obj = timing?.optJSONObject(key) ?: return emptyMap()
             return obj.keys().asSequence().associateWith { integer(obj, it, null, 1..3_600_000) }
@@ -153,7 +186,7 @@ internal object PetPackParser {
             pixelArt = boolean(root, "pixelArt", true), author = optionalText(root, "author"),
             license = optionalText(root, "license"), source = optionalText(root, "source"),
             sleepAfterMs = sleep.toLong(), playMs = durations("playMs"), minDisplayMs = durations("minDisplay"),
-            autoReturnMs = durations("autoReturn"), reactions = reactions)
+            autoReturnMs = durations("autoReturn"), reactions = reactions, playback = playback)
     }
 
     private fun checkImage(name: String, sizes: Map<String, Pair<Int, Int>>?) {

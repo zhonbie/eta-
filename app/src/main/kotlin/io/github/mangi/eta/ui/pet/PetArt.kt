@@ -1,6 +1,10 @@
 package io.github.mangi.eta.ui.pet
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -8,14 +12,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,11 +30,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import java.io.File
+import kotlin.random.Random
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -42,11 +42,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * 宠物形象：白龙 GPT 用真实动作包精灵图（assets/pets/bailong/，来源 hunmer/aboutme-pets
- * 与 lokicorvus/crosspet，CC BY-NC-SA 4.0 署名、非商用、相同方式共享，老大自用）；
- * 其余内置三只 Canvas 自绘；导入宠物按 pack.json 的 fps 播序列帧。mood 决定动作。
- */
 @Composable
 internal fun PetFigure(
     petId: String,
@@ -56,33 +51,16 @@ internal fun PetFigure(
     animationName: String? = null,
     playing: Boolean = true,
     tier: Int = 0,
+    live: Boolean = false,
+    roam: Boolean = false,
+    playbackRevision: Long = 0L,
 ) {
     if (imported != null) {
-        ImportedPetFigure(pet = imported, mood = mood, modifier = modifier, animationName = animationName, playing = playing, tier = tier)
-        return
-    }
-    if (petId == PET_ID_BAILONG) {
+        AtlasPetFigure(imported, mood, modifier, animationName, playing, tier, live, roam, playbackRevision)
+    } else if (petId == PET_ID_BAILONG) {
         BailongSpriteFigure(mood = mood.basicMood, modifier = modifier, playing = playing)
-        return
-    }
-    val phase = if (playing) {
-        val transition = rememberInfiniteTransition(label = "pet")
-        val animated by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "petPhase",
-        )
-        animated
-    } else 0f
-    Canvas(modifier = modifier) {
-        drawBuiltinPet(petId = petId, mood = mood, phase = phase)
     }
 }
-
 
 /** 白龙精灵图规格：每状态一张 WebP 大图，36 帧（原 12fps 抽 6fps，6 秒循环），6 列。 */
 private data class BailongSheet(val frameWidth: Int, val frameHeight: Int)
@@ -134,7 +112,7 @@ private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier, playing: Bool
             label = "petFallbackPhase",
         )
         Canvas(modifier = modifier) {
-            drawBuiltinPet(petId = PET_ID_BAILONG, mood = mood, phase = phase)
+            drawBailongFallback(mood, if (playing) phase else 0f)
         }
         return
     }
@@ -159,33 +137,99 @@ private fun BailongSpriteFigure(mood: PetMood, modifier: Modifier, playing: Bool
 }
 
 @Composable
-private fun ImportedPetFigure(
+private fun AtlasPetFigure(
     pet: ImportedPet,
     mood: PetMood,
     modifier: Modifier,
     animationName: String?,
     playing: Boolean,
     tier: Int,
+    live: Boolean,
+    roam: Boolean,
+    playbackRevision: Long,
 ) {
-    val animation = remember(pet, mood, animationName, tier) { pet.animationFor(mood, animationName, tier) }
-    var frameIndex by remember(pet.id, animation?.name) { mutableIntStateOf(0) }
-    LaunchedEffect(pet.id, animation, playing) {
-        if (!playing || animation == null || animation.frames.size <= 1) return@LaunchedEffect
-        while (true) {
-            delay(animation.frames[frameIndex.coerceIn(animation.frames.indices)].durationMs.toLong())
-            if (frameIndex + 1 == animation.frames.size && !animation.loop) break
-            frameIndex = (frameIndex + 1) % animation.frames.size
+    val random = Random.Default
+    val animation = remember(pet, mood, animationName, tier, live, playbackRevision) {
+        val name = animationName ?: if (live && mood in setOf(PetMood.Done, PetMood.Failed)) {
+            pet.bonusFor(mood, random)
+        } else null
+        pet.animationFor(mood, name, tier)
+    }
+    val context = LocalContext.current
+    var displayed by remember(pet.id) { mutableStateOf<DisplayFrame?>(null) }
+    LaunchedEffect(pet, mood, animationName, animation, playing, live, roam, playbackRevision) {
+        if (animation == null) return@LaunchedEffect
+
+        suspend fun display(animation: PetAnimation, index: Int): Boolean {
+            val frame = animation.frames[index]
+            val bitmap = withContext(PetFrameBitmaps.dispatcher) { PetFrameBitmaps.decode(context, pet, frame) }
+                ?: return false
+            displayed = DisplayFrame(animation, bitmap)
+            return true
+        }
+
+        suspend fun play(
+            animation: PetAnimation,
+            limitMs: Long = Long.MAX_VALUE,
+            loop: Boolean = animation.loop,
+        ) {
+            var remaining = limitMs
+            var index = 0
+            while (remaining > 0) {
+                if (!display(animation, index)) return
+                if (animation.frames.size == 1 && limitMs == Long.MAX_VALUE) return
+                val duration = minOf(animation.frames[index].durationMs.toLong(), remaining)
+                delay(duration)
+                remaining -= duration
+                if (!loop && index == animation.frames.lastIndex) {
+                    if (limitMs != Long.MAX_VALUE && remaining > 0) delay(remaining)
+                    return
+                }
+                index = (index + 1) % animation.frames.size
+            }
+        }
+
+        when {
+            !live || animationName != null -> if (playing) play(animation) else display(animation, 0)
+            !playing && mood != PetMood.Idle -> display(animation, 0)
+            mood in setOf(PetMood.Done, PetMood.Failed) -> {
+                val hold = pet.autoReturnMs[mood.stateKey]?.toLong() ?: 3200L
+                val minHold = pet.minDisplayMs[mood.stateKey]?.toLong() ?: 0L
+                play(animation, maxOf(hold, minHold, pet.actionDuration(animation)).coerceAtMost(60_000L), loop = false)
+                pet.animationFor(PetMood.Idle)?.let { play(it) }
+            }
+            mood == PetMood.Idle -> {
+                val idleExtras = pet.playback.idlePool.any { it.weight > 0 } || pet.states["idle"].orEmpty().size > 1
+                var cycles = 0
+                while (idleExtras || (roam && pet.playback.roamAnimation != null)) {
+                    val interval = pet.playback.idleInterval.next(random).coerceAtLeast(500)
+                    if (playing) play(animation, interval) else {
+                        display(animation, 0)
+                        delay(interval)
+                    }
+                    cycles++
+                    val walk = pet.animations[pet.playback.roamAnimation]
+                    if (roam && walk != null && (!idleExtras || cycles % 3 == 0)) {
+                        play(walk, pet.actionDuration(walk))
+                    } else {
+                        val action = pet.nextIdle(random)
+                        val extra = pet.animations[action?.animation]
+                        if (extra != null && action != null) {
+                            play(extra, action.durationMs?.toLong()?.coerceAtMost(60_000) ?: pet.actionDuration(extra))
+                        }
+                    }
+                }
+                if (playing) play(animation) else display(animation, 0)
+            }
+            else -> play(animation)
         }
     }
-    val frame = animation?.frames?.getOrNull(frameIndex)
-    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, pet.id, frame) {
-        value = if (frame == null) null else withContext(Dispatchers.IO) { PetFrameBitmaps.decode(pet.dir, frame) }
-    }
     Canvas(modifier = modifier) {
-        val image = bitmap ?: return@Canvas
+        val frame = displayed ?: return@Canvas
+        val image = frame.bitmap
         val canvasW = pet.canvasWidth.takeIf { it > 0 } ?: image.width.toFloat()
         val canvasH = pet.canvasHeight.takeIf { it > 0 } ?: image.height.toFloat()
-        val box = animation?.box ?: PetArtBox(0f, 0f, canvasW, canvasH)
+        val box = frame.animation.box ?: PetArtBox(0f, 0f, canvasW, canvasH)
         val anchorX = if (pet.canvasWidth > 0) pet.anchorX else canvasW / 2
         val baseline = if (pet.canvasHeight > 0) pet.baseline else canvasH
         val scale = minOf(size.width / canvasW, size.height / canvasH)
@@ -196,399 +240,71 @@ private fun ImportedPetFigure(
                 (size.height - (baseline - box.y) * scale).toInt(),
             ),
             dstSize = IntSize((box.width * scale).toInt().coerceAtLeast(1), (box.height * scale).toInt().coerceAtLeast(1)),
-            filterQuality = if (pet.pixelArt) FilterQuality.None else FilterQuality.Low,
+            filterQuality = if (pet.pixelArt) FilterQuality.None else FilterQuality.Medium,
         )
     }
 }
 
-/** Region decoding avoids allocating the whole sprite atlas on every animation frame. */
+private data class DisplayFrame(val animation: PetAnimation, val bitmap: Bitmap)
+
+/** Keep decoding off the UI thread and bound concurrent thumbnail reads. */
 internal object PetFrameBitmaps {
-    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(12 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.allocationByteCount
+    val dispatcher = Dispatchers.IO.limitedParallelism(2)
+
+    private val cache = object : android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    fun decode(dir: File, frame: PetSpriteFrame): android.graphics.Bitmap? {
-        val file = File(dir, frame.sheet)
-        val key = "${file.absolutePath}:${file.lastModified()}:${frame.x}:${frame.y}:${frame.width}:${frame.height}"
+    @Suppress("DEPRECATION")
+    fun decode(context: Context, pet: ImportedPet, frame: PetSpriteFrame): Bitmap? {
+        val assetPath = pet.assetRoot?.let { "$it/${frame.sheet}" }
+        val file = File(pet.dir, frame.sheet)
+        val source = assetPath ?: "${file.absolutePath}:${file.lastModified()}"
+        val key = "$source:${frame.x}:${frame.y}:${frame.width}:${frame.height}"
         cache.get(key)?.let { return it }
         val bitmap = runCatching {
             if (frame.width > 0 && frame.height > 0) {
-                @Suppress("DEPRECATION")
-                val decoder = android.graphics.BitmapRegionDecoder.newInstance(file.absolutePath, false)
-                    ?: return@runCatching null
-                try {
-                    if (frame.x + frame.width > decoder.width || frame.y + frame.height > decoder.height) return@runCatching null
-                    var sample = 1
-                    while (frame.width / sample > 512 || frame.height / sample > 512) sample *= 2
-                    decoder.decodeRegion(android.graphics.Rect(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height),
-                        BitmapFactory.Options().apply { inSampleSize = sample })
-                } finally {
-                    decoder.recycle()
+                val rect = Rect(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height)
+                fun decode(decoder: BitmapRegionDecoder?): Bitmap? {
+                    decoder ?: return null
+                    return try {
+                        if (rect.right > decoder.width || rect.bottom > decoder.height) null
+                        else decoder.decodeRegion(rect, options(frame.width, frame.height))
+                    } finally {
+                        decoder.recycle()
+                    }
                 }
-            } else {
+                if (assetPath != null) context.assets.open(assetPath).use { decode(BitmapRegionDecoder.newInstance(it, false)) }
+                else decode(BitmapRegionDecoder.newInstance(file.absolutePath, false))
+            } else if (assetPath == null) {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
-                BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-            }
+                BitmapFactory.decodeFile(file.absolutePath, options(bounds.outWidth, bounds.outHeight))
+            } else null
         }.getOrNull()
         bitmap?.let { cache.put(key, it) }
         return bitmap
     }
+
+    private fun options(width: Int, height: Int): BitmapFactory.Options {
+        var sample = 1
+        while (width / sample > 512 || height / sample > 512) sample *= 2
+        return BitmapFactory.Options().apply { inSampleSize = sample }
+    }
 }
 
-private data class PetPalette(
-    val body: Color,
-    val belly: Color,
-    val accent: Color,
-    val earInner: Color,
-    val eye: Color,
-    val blush: Color,
-)
-
-private fun paletteFor(petId: String): PetPalette = when (petId) {
-    PET_ID_MOTUAN -> PetPalette(
-        body = Color(0xFF3A3F52), belly = Color(0xFF565E7A),
-        accent = Color(0xFFFFC24B), earInner = Color(0xFF8E7CC3),
-        eye = Color(0xFFFFE9A8), blush = Color(0xFF7A6FA8),
-    )
-    else -> PetPalette( // 难安小兽：奶白 + 紫
-        body = Color(0xFFF4EFFA), belly = Color(0xFFFFFFFF),
-        accent = Color(0xFF7C5CD6), earInner = Color(0xFFD9C8F5),
-        eye = Color(0xFF3B2E5A), blush = Color(0xFFF2B8C6),
-    )
-}
-
-private fun DrawScope.drawBuiltinPet(petId: String, mood: PetMood, phase: Float) {
+private fun DrawScope.drawBailongFallback(mood: PetMood, phase: Float) {
     val u = size.minDimension
     if (u <= 0f) return
-    val cx = size.width / 2f
-    val groundY = size.height * 0.92f
-    val t = phase * 2f * PI.toFloat()
-
-    // 动作参数：呼吸浮动、眨眼、完成跳跃、失败垂头、点击压扁。
-    val breath = sin(t) * 0.012f
-    val jump = if (mood == PetMood.Done) abs(sin(t * 1.5f)) * 0.10f else 0f
-    val droop = if (mood == PetMood.Failed) 0.045f else 0f
-    val squash = if (mood == PetMood.Tap) 1f - abs(sin(t * 2f)) * 0.14f else 1f
-    val toolBounce = if (mood == PetMood.Tool) abs(sin(t * 3f)) * 0.03f else 0f
-    val lift = (breath + jump + toolBounce - droop) * u
+    val cx = size.width / 2
+    val t = phase * 2 * PI.toFloat()
+    val bounce = if (mood == PetMood.Done) abs(sin(t * 1.5f)) * .10f else 0f
+    val ground = u * (.92f - sin(t) * .012f - bounce)
+    val squash = if (mood == PetMood.Tap) 1f - abs(sin(t * 2)) * .14f else 1f
     val blink = phase in 0.46f..0.50f || phase in 0.92f..0.96f
-
-    // 地面影子（跳起时变小变淡）
-    val shadowScale = 1f - jump * 2.2f
-    drawOval(
-        color = Color.Black.copy(alpha = 0.14f * shadowScale.coerceIn(0.4f, 1f)),
-        topLeft = Offset(cx - u * 0.30f * shadowScale, groundY - u * 0.035f),
-        size = Size(u * 0.60f * shadowScale, u * 0.07f),
-    )
-
-    if (petId == PET_ID_BAILONG) {
-        drawWhiteDragon(cx = cx, groundY = groundY - lift, u = u, mood = mood, blink = blink, squash = squash, phase = phase)
-    } else if (petId == PET_ID_BAIZE) {
-        drawPixelBaize(cx = cx, groundY = groundY - lift, u = u, mood = mood, blink = blink, squash = squash, phase = phase)
-    } else {
-        drawRoundPet(
-            petId = petId, palette = paletteFor(petId), cx = cx,
-            groundY = groundY - lift, u = u, mood = mood,
-            blink = blink, squash = squash, phase = phase,
-        )
-    }
-    drawMoodMarks(cx = cx, topY = groundY - lift - u * 0.88f, u = u, mood = mood, phase = phase)
+    drawWhiteDragon(cx, ground, u, mood, blink, squash, phase)
+    drawMoodMarks(cx, ground - u * .88f, u, mood, phase)
 }
-
-/** 圆滚滚小兽（难安小兽 / 墨团猫共用骨架，配色与角/耳不同）。 */
-private fun DrawScope.drawRoundPet(
-    petId: String,
-    palette: PetPalette,
-    cx: Float,
-    groundY: Float,
-    u: Float,
-    mood: PetMood,
-    blink: Boolean,
-    squash: Float,
-    phase: Float,
-) {
-    val bodyW = u * 0.62f / squash
-    val bodyH = u * 0.66f * squash
-    val bodyTop = groundY - bodyH
-    val earDroop = if (mood == PetMood.Failed) u * 0.06f else 0f
-    val tailWag = sin(phase * 2f * PI.toFloat() * 2f) * u * 0.03f
-
-    // 尾巴
-    drawLine(
-        color = palette.accent,
-        start = Offset(cx + bodyW * 0.42f, groundY - u * 0.10f),
-        end = Offset(cx + bodyW * 0.62f + tailWag, groundY - u * 0.30f),
-        strokeWidth = u * 0.07f,
-        cap = StrokeCap.Round,
-    )
-    drawCircle(
-        color = palette.accent,
-        radius = u * 0.055f,
-        center = Offset(cx + bodyW * 0.62f + tailWag, groundY - u * 0.32f),
-    )
-
-    // 耳朵 / 角
-    if (petId == PET_ID_MOTUAN) {
-        listOf(-1f, 1f).forEach { side ->
-            val ear = Path().apply {
-                moveTo(cx + side * bodyW * 0.34f, bodyTop + u * 0.10f + earDroop)
-                lineTo(cx + side * bodyW * 0.46f, bodyTop - u * 0.13f + earDroop * 1.6f)
-                lineTo(cx + side * bodyW * 0.10f, bodyTop + u * 0.02f + earDroop)
-                close()
-            }
-            drawPath(ear, palette.body)
-            val inner = Path().apply {
-                moveTo(cx + side * bodyW * 0.33f, bodyTop + u * 0.06f + earDroop)
-                lineTo(cx + side * bodyW * 0.41f, bodyTop - u * 0.07f + earDroop * 1.6f)
-                lineTo(cx + side * bodyW * 0.19f, bodyTop + u * 0.01f + earDroop)
-                close()
-            }
-            drawPath(inner, palette.earInner)
-        }
-    } else {
-        // 难安小兽：两只小弯角 + 呆毛
-        listOf(-1f, 1f).forEach { side ->
-            drawArc(
-                color = palette.accent,
-                startAngle = if (side < 0) 200f else -20f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(cx + side * bodyW * 0.30f - u * 0.09f, bodyTop - u * 0.12f + earDroop),
-                size = Size(u * 0.18f, u * 0.18f),
-                style = Stroke(width = u * 0.045f, cap = StrokeCap.Round),
-            )
-        }
-        drawLine(
-            color = palette.accent,
-            start = Offset(cx, bodyTop + u * 0.01f),
-            end = Offset(cx + u * 0.05f, bodyTop - u * 0.11f + earDroop),
-            strokeWidth = u * 0.035f,
-            cap = StrokeCap.Round,
-        )
-        drawCircle(palette.accent, u * 0.035f, Offset(cx + u * 0.06f, bodyTop - u * 0.12f + earDroop))
-    }
-
-    // 身体 + 肚皮
-    drawOval(
-        color = palette.body,
-        topLeft = Offset(cx - bodyW / 2f, bodyTop),
-        size = Size(bodyW, bodyH),
-    )
-    drawOval(
-        color = palette.belly,
-        topLeft = Offset(cx - bodyW * 0.30f, groundY - bodyH * 0.52f),
-        size = Size(bodyW * 0.60f, bodyH * 0.48f),
-    )
-    // 围巾/项圈
-    drawRoundRect(
-        color = palette.accent,
-        topLeft = Offset(cx - bodyW * 0.34f, bodyTop + bodyH * 0.34f),
-        size = Size(bodyW * 0.68f, u * 0.075f),
-        cornerRadius = CornerRadius(u * 0.04f, u * 0.04f),
-    )
-    if (petId == PET_ID_MOTUAN) {
-        drawCircle(Color(0xFFFFC24B), u * 0.045f, Offset(cx, bodyTop + bodyH * 0.46f))
-    }
-
-    // 脚
-    listOf(-1f, 1f).forEach { side ->
-        drawOval(
-            color = palette.accent.copy(alpha = 0.85f),
-            topLeft = Offset(cx + side * bodyW * 0.26f - u * 0.075f, groundY - u * 0.045f),
-            size = Size(u * 0.15f, u * 0.06f),
-        )
-    }
-
-    // 手：工具状态举起右手挥动，其余垂在两侧
-    val wave = if (mood == PetMood.Tool || mood == PetMood.Done) {
-        sin(phase * 2f * PI.toFloat() * 3f) * u * 0.04f
-    } else {
-        0f
-    }
-    drawLine(
-        color = palette.body,
-        start = Offset(cx - bodyW * 0.46f, bodyTop + bodyH * 0.55f),
-        end = Offset(cx - bodyW * 0.58f, bodyTop + bodyH * 0.78f),
-        strokeWidth = u * 0.09f, cap = StrokeCap.Round,
-    )
-    val rightHandEnd = if (mood == PetMood.Tool || mood == PetMood.Done) {
-        Offset(cx + bodyW * 0.60f + wave, bodyTop + bodyH * 0.22f)
-    } else {
-        Offset(cx + bodyW * 0.58f, bodyTop + bodyH * 0.78f)
-    }
-    drawLine(
-        color = palette.body,
-        start = Offset(cx + bodyW * 0.46f, bodyTop + bodyH * 0.55f),
-        end = rightHandEnd,
-        strokeWidth = u * 0.09f, cap = StrokeCap.Round,
-    )
-
-    drawFace(
-        palette = palette, cx = cx, faceY = bodyTop + bodyH * 0.30f,
-        u = u, mood = mood, blink = blink,
-    )
-}
-
-private fun DrawScope.drawFace(
-    palette: PetPalette,
-    cx: Float,
-    faceY: Float,
-    u: Float,
-    mood: PetMood,
-    blink: Boolean,
-) {
-    val eyeDx = u * 0.13f
-    val lookUp = if (mood == PetMood.Thinking) -u * 0.02f else 0f
-    val lookSide = if (mood == PetMood.Thinking) u * 0.02f else 0f
-    listOf(-1f, 1f).forEach { side ->
-        val ex = cx + side * eyeDx + lookSide
-        val ey = faceY + lookUp
-        when {
-            mood == PetMood.Failed -> {
-                // >< 闭眼
-                drawLine(palette.eye, Offset(ex - u * 0.035f, ey - u * 0.03f),
-                    Offset(ex + u * 0.035f, ey + u * 0.03f), u * 0.022f, StrokeCap.Round)
-                drawLine(palette.eye, Offset(ex - u * 0.035f, ey + u * 0.03f),
-                    Offset(ex + u * 0.035f, ey - u * 0.03f), u * 0.022f, StrokeCap.Round)
-            }
-            blink || mood == PetMood.Done || mood == PetMood.Tap -> {
-                // 眯眯眼（完成/被摸时是弯弯的笑眼）
-                drawArc(
-                    color = palette.eye,
-                    startAngle = 15f, sweepAngle = 150f, useCenter = false,
-                    topLeft = Offset(ex - u * 0.045f, ey - u * 0.045f),
-                    size = Size(u * 0.09f, u * 0.09f),
-                    style = Stroke(width = u * 0.024f, cap = StrokeCap.Round),
-                )
-            }
-            else -> {
-                drawOval(
-                    color = palette.eye,
-                    topLeft = Offset(ex - u * 0.032f, ey - u * 0.045f),
-                    size = Size(u * 0.064f, u * 0.09f),
-                )
-                drawCircle(Color.White, u * 0.016f, Offset(ex + u * 0.012f, ey - u * 0.018f))
-            }
-        }
-        // 腮红
-        drawOval(
-            color = palette.blush.copy(alpha = 0.75f),
-            topLeft = Offset(cx + side * u * 0.21f - u * 0.045f, faceY + u * 0.045f),
-            size = Size(u * 0.09f, u * 0.05f),
-        )
-    }
-    // 嘴
-    when (mood.basicMood) {
-        PetMood.Done, PetMood.Tap -> drawArc(
-            color = palette.eye, startAngle = 20f, sweepAngle = 140f, useCenter = false,
-            topLeft = Offset(cx - u * 0.05f, faceY + u * 0.015f),
-            size = Size(u * 0.10f, u * 0.09f),
-            style = Stroke(width = u * 0.022f, cap = StrokeCap.Round),
-        )
-        PetMood.Failed -> drawArc(
-            color = palette.eye, startAngle = 200f, sweepAngle = 140f, useCenter = false,
-            topLeft = Offset(cx - u * 0.045f, faceY + u * 0.055f),
-            size = Size(u * 0.09f, u * 0.08f),
-            style = Stroke(width = u * 0.022f, cap = StrokeCap.Round),
-        )
-        PetMood.Thinking, PetMood.Tool -> drawCircle(
-            palette.eye, u * 0.022f, Offset(cx, faceY + u * 0.075f),
-        )
-        else -> drawArc(
-            color = palette.eye, startAngle = 30f, sweepAngle = 120f, useCenter = false,
-            topLeft = Offset(cx - u * 0.04f, faceY + u * 0.02f),
-            size = Size(u * 0.08f, u * 0.07f),
-            style = Stroke(width = u * 0.02f, cap = StrokeCap.Round),
-        )
-    }
-}
-
-/** 白泽像素风：16x14 像素图自绘（独角、鬃毛、小翅膀），眨眼时换眼行。 */
-private fun DrawScope.drawPixelBaize(
-    cx: Float,
-    groundY: Float,
-    u: Float,
-    mood: PetMood,
-    blink: Boolean,
-    squash: Float,
-    phase: Float,
-) {
-    val rows = if (blink || mood == PetMood.Done || mood == PetMood.Tap) {
-        BAIZE_PIXELS_BLINK
-    } else {
-        BAIZE_PIXELS
-    }
-    val cols = rows.maxOf { it.length }
-    val cell = u * 0.78f / cols
-    val width = cell * cols
-    val height = cell * rows.size * squash
-    val left = cx - width / 2f
-    val top = groundY - height
-    val wingFlap = if (mood == PetMood.Tool || mood == PetMood.Done) {
-        (sin(phase * 2f * PI.toFloat() * 3f) * 0.5f + 0.5f)
-    } else {
-        0.3f
-    }
-    rows.forEachIndexed { rowIndex, row ->
-        row.forEachIndexed { colIndex, ch ->
-            val color = BAIZE_COLORS[ch] ?: return@forEachIndexed
-            val isWing = ch == 'W'
-            val yOffset = if (isWing) -wingFlap * cell * 0.8f else 0f
-            drawRect(
-                color = color,
-                topLeft = Offset(left + colIndex * cell, top + rowIndex * cell * squash + yOffset),
-                size = Size(cell + 0.5f, cell * squash + 0.5f),
-            )
-        }
-    }
-}
-
-private val BAIZE_COLORS = mapOf(
-    'H' to Color(0xFFFFC24B), // 角
-    'M' to Color(0xFF7C5CD6), // 鬃毛
-    'B' to Color(0xFFF7F3FF), // 身体
-    'E' to Color(0xFF3B2E5A), // 眼睛
-    'P' to Color(0xFFF2B8C6), // 腮红
-    'W' to Color(0xFFB9A7E8), // 翅膀
-    'F' to Color(0xFF7C5CD6), // 脚
-    'N' to Color(0xFFD9C8F5), // 鼻尖
-)
-
-private val BAIZE_PIXELS = listOf(
-    ".......HH.......",
-    "......HHHH......",
-    "..MM..HHHH..MM..",
-    ".MMMM.BBBB.MMMM.",
-    ".MMMBBBBBBBBMMM.",
-    "WW.MBBBBBBBBM.WW",
-    "WWWMBEEBBEEBMWWW",
-    ".WWMBBBBBBBBMWW.",
-    "...MBPPBBPPBM...",
-    "...MBBBNNBBBM...",
-    "....BBBBBBBB....",
-    "....BBBBBBBB....",
-    "....FF....FF....",
-)
-
-private val BAIZE_PIXELS_BLINK = listOf(
-    ".......HH.......",
-    "......HHHH......",
-    "..MM..HHHH..MM..",
-    ".MMMM.BBBB.MMMM.",
-    ".MMMBBBBBBBBMMM.",
-    "WW.MBBBBBBBBM.WW",
-    "WWWMBEEBBEEBMWWW".replace("EE", "BB"),
-    ".WWMBBBBBBBBMWW.",
-    "...MBPPBBPPBM...",
-    "...MBBBNNBBBM...",
-    "....BBBBBBBB....",
-    "....BBBBBBBB....",
-    "....FF....FF....",
-)
-
 
 /**
  * 白龙 GPT：原创自绘 Q 版白发龙角小女孩（白发、白裙、小翅膀、龙尾）。

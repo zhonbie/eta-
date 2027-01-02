@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
@@ -65,7 +66,7 @@ internal const val PET_MAKE_WITH_AI_PROMPT =
         "用 present_file 发送最终 ZIP，说明宠物名称、动作和素材来源。我会在宠物设置中直接导入。"
 
 /**
- * 宠物设置页：网格选择（内置自绘 + 已导入 + 不显示 + 导入）、
+ * 宠物设置页：网格选择（内置 + 已导入 + 不显示 + 导入）、
  * 让 AI 做一只、创意工坊（本地已导入列表）、大小、安静模式。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -79,11 +80,12 @@ internal fun PetSettingsScreen(
     val shareTitle = stringResource(R.string.pet_port_share)
     val scope = rememberCoroutineScope()
     val store = remember { PetPackStore(context) }
+    val baize = remember(store) { store.get(PET_ID_BAIZE) }
     var importedPets by remember { mutableStateOf(store.list()) }
     var deleteTarget by remember { mutableStateOf<ImportedPet?>(null) }
     var workshopExpanded by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
-    var previewExpanded by remember { mutableStateOf(false) }
+    var previewExpanded by remember { mutableStateOf(true) }
     var previewRevision by remember { mutableStateOf(0) }
     var previewMood by remember { mutableStateOf(PetMood.Idle) }
     var previewAnimation by remember { mutableStateOf<String?>(null) }
@@ -172,6 +174,12 @@ internal fun PetSettingsScreen(
         previewAnimation = null
     }
     val selectedImported = importedPets.firstOrNull { it.id == settings.selectedId }
+    val selectedPack = if (settings.selectedId == PET_ID_BAIZE) baize else selectedImported
+    val previewActions = selectedPack?.animations?.values?.toList().orEmpty()
+    LaunchedEffect(settings.selectedId) {
+        previewMood = PetMood.Idle
+        previewAnimation = null
+    }
 
     ScaffoldPage(title = stringResource(R.string.pet_title), onBack = onBack) {
         item(key = "pet_grid") {
@@ -203,6 +211,8 @@ internal fun PetSettingsScreen(
                                             PetFigure(
                                                 petId = cell.petId,
                                                 mood = PetMood.Idle,
+                                                imported = baize.takeIf { cell.petId == PET_ID_BAIZE },
+                                                playing = settings.selectedId == cell.petId,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .aspectRatio(1f)
@@ -219,6 +229,7 @@ internal fun PetSettingsScreen(
                                                 petId = cell.pet.id,
                                                 mood = PetMood.Idle,
                                                 imported = cell.pet,
+                                                playing = settings.selectedId == cell.pet.id,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .aspectRatio(1f)
@@ -318,9 +329,13 @@ internal fun PetSettingsScreen(
                     AnimatedVisibility(previewExpanded) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                             key(settings.selectedId, previewMood, previewAnimation, previewRevision) {
-                                PetFigure(settings.selectedId, previewMood, Modifier.size(160.dp), selectedImported, previewAnimation)
+                                PetFigure(
+                                    settings.selectedId, previewMood,
+                                    Modifier.size(if (settings.selectedId == PET_ID_BAIZE) 232.dp else 160.dp),
+                                    selectedPack, previewAnimation,
+                                )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            if (previewActions.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                                 PetMood.entries.forEach { mood ->
                                     Text(
                                         petMoodLabel(mood),
@@ -334,28 +349,57 @@ internal fun PetSettingsScreen(
                                     )
                                 }
                             }
-                            selectedImported?.animationNames?.takeIf { it.isNotEmpty() }?.let { animations ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState())) {
-                                    animations.forEach { animation ->
-                                        Text(animation, fontSize = 12.sp,
-                                            color = if (previewAnimation == animation) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { previewAnimation = animation; previewRevision++ }
-                                                .background(MiuixTheme.colorScheme.surfaceContainer).padding(10.dp))
-                                    }
-                                }
-                            }
                         }
                     }
+                    val credits = selectedPack?.let { listOfNotNull(it.author, it.license, it.source).filter(String::isNotBlank) }.orEmpty()
+                    if (credits.isNotEmpty()) {
+                        Text(credits.joinToString(" · "), fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
                     selectedImported?.let { pet ->
-                        if (!pet.author.isNullOrBlank() || !pet.license.isNullOrBlank()) {
-                            Text(listOfNotNull(pet.author, pet.license, pet.source).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                        }
                         BasicComponent(title = stringResource(R.string.pet_port_export), onClick = {
                             exportTarget = pet
                             exportLauncher.launch("${pet.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(50)}.zip")
                         })
                         BasicComponent(title = stringResource(R.string.pet_port_share), onClick = { share(pet) })
+                    }
+                }
+            }
+            if (previewExpanded && selectedPack != null) {
+                previewActions.chunked(3).forEachIndexed { index, actions ->
+                    item(key = "pet_actions:${selectedPack.id}:$index") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            for (action in actions) {
+                                val selected = action.name == (previewAnimation ?: selectedPack.animationFor(previewMood)?.name)
+                                Column(
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                        .background(MiuixTheme.colorScheme.surfaceContainer)
+                                        .clickable { previewAnimation = action.name; previewRevision++ }
+                                        .padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    PetFigure(
+                                        petId = selectedPack.id, mood = PetMood.Idle, imported = selectedPack,
+                                        animationName = action.name, playing = selected,
+                                        playbackRevision = if (selected) previewRevision.toLong() else 0L,
+                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                    )
+                                    Text(
+                                        text = petActionLabel(action.name), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                                        fontSize = 13.sp, textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.pet_port_frame_count, action.frames.size),
+                                        fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                                    )
+                                }
+                            }
+                            repeat(3 - actions.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
@@ -552,8 +596,7 @@ private sealed interface PetCell {
 private fun builtinPetNameRes(petId: String): Int = when (petId) {
     PET_ID_BAILONG -> R.string.pet_builtin_bailong
     PET_ID_BAIZE -> R.string.pet_builtin_baize
-    PET_ID_MOTUAN -> R.string.pet_builtin_motuan
-    else -> R.string.pet_builtin_nanan
+    else -> R.string.pet_builtin_bailong
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -626,3 +669,45 @@ private fun petMoodLabel(mood: PetMood): String = stringResource(when (mood.name
     "Docked", "DockedLeft", "DockedRight" -> R.string.pet_port_mood_docked
     else -> R.string.pet_port_mood_idle
 })
+
+@Composable
+private fun petActionLabel(name: String): String {
+    val mood = when (name) {
+        "idle" -> PetMood.Idle
+        "thinking" -> PetMood.Thinking
+        "tool", "working" -> PetMood.Tool
+        "juggling" -> PetMood.Juggling
+        "done", "attention" -> PetMood.Done
+        "error", "failed" -> PetMood.Failed
+        "tap" -> PetMood.Tap
+        "notification" -> PetMood.Notification
+        "sweeping" -> PetMood.Sweeping
+        "carrying" -> PetMood.Carrying
+        "sleep", "sleeping" -> PetMood.Sleeping
+        "waking" -> PetMood.Waking
+        "docked" -> PetMood.Docked
+        else -> null
+    }
+    if (mood != null) return petMoodLabel(mood)
+    val label = when (name) {
+        "working2" -> R.string.pet_port_action_working2
+        "juggling2" -> R.string.pet_port_action_juggling2
+        "cheer2" -> R.string.pet_port_action_cheer
+        "walk" -> R.string.pet_port_action_walk
+        "gaze" -> R.string.pet_port_action_gaze
+        "blink" -> R.string.pet_port_action_blink
+        "stretch" -> R.string.pet_port_action_stretch
+        "praise" -> R.string.pet_port_action_praise
+        "tickle" -> R.string.pet_port_action_tickle
+        "tickle2" -> R.string.pet_port_action_tickle2
+        "annoyed" -> R.string.pet_port_action_annoyed
+        "drag" -> R.string.pet_port_action_drag
+        "flower" -> R.string.pet_port_action_flower
+        "smile" -> R.string.pet_port_action_smile
+        "yawn" -> R.string.pet_port_action_yawn
+        "butterfly" -> R.string.pet_port_action_butterfly
+        "hair" -> R.string.pet_port_action_hair
+        else -> return name
+    }
+    return stringResource(label)
+}

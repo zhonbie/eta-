@@ -49,6 +49,7 @@ import io.github.mangi.eta.agent.overlay.AgentOverlayClearance
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.pet.ImportedPet
+import io.github.mangi.eta.ui.pet.PET_ID_BAIZE
 import io.github.mangi.eta.ui.pet.PET_ID_NONE
 import io.github.mangi.eta.ui.pet.PetMood
 import io.github.mangi.eta.ui.pet.PetLaunchRequest
@@ -100,9 +101,13 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
     private var lastActivity = System.currentTimeMillis()
     private var lastTouch = SystemClock.elapsedRealtime()
     private var tapUntil = 0L
+    private var tapAnimation: String? = null
+    private var tapRevision = 0L
+    private val sleepAfterMs: Long get() = imported?.sleepAfterMs ?: PetDesktopPolicy.SLEEP_IDLE_MS
     private var wakeUntil = 0L
     private var pendingTap: Runnable? = null
     private var pendingTapPosition = Offset.Unspecified
+    private var pendingTapRight = false
     private var restoreRunnable: Runnable? = null
     private var screenReceiverRegistered = false
 
@@ -264,8 +269,11 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
         if (settings.selectedId != importedId) {
             importedId = settings.selectedId
             imported = null
+            tapUntil = 0L
+            tapAnimation = null
+            wakeUntil = 0L
             val selectedId = settings.selectedId
-            if (selectedId.startsWith(PetPackStore.IMPORTED_PREFIX)) scope.launch {
+            if (selectedId == PET_ID_BAIZE || selectedId.startsWith(PetPackStore.IMPORTED_PREFIX)) scope.launch {
                 val loaded = withContext(Dispatchers.IO) { PetPackStore(this@PetDesktopService).get(selectedId) }
                 if (importedId == selectedId) {
                     imported = loaded
@@ -298,14 +306,21 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
             elapsed < tapUntil -> PetMood.Tap
             elapsed < wakeUntil -> PetMood.Waking
             busy -> snapshot.mood
-            idleFor >= PetDesktopPolicy.SLEEP_IDLE_MS -> PetMood.Sleeping
+            idleFor >= sleepAfterMs -> PetMood.Sleeping
             docked -> PetMood.Docked
             else -> snapshot.mood
         }
         ui = PetDesktopUi(
             mood = mood,
+            animationName = when {
+                dragging -> imported?.reactions?.get("drag")?.firstOrNull()
+                mood == PetMood.Tap -> tapAnimation
+                else -> null
+            },
+            tier = snapshot.subagentCount,
+            playbackRevision = if (mood == PetMood.Tap) tapRevision else snapshot.updatedAt,
             opacity = PetDesktopPolicy.opacity(desktop, idleFor, busy),
-            playing = busy || elapsed < tapUntil || elapsed < wakeUntil ||
+            playing = dragging || busy || elapsed < tapUntil || elapsed < wakeUntil ||
                 desktop.continuousIdleAnimation || idleFor < PetDesktopPolicy.DOCK_IDLE_MS,
             bubble = bubble,
             menuOpen = menuOpen,
@@ -406,25 +421,31 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
 
     private fun touch() {
         val elapsed = SystemClock.elapsedRealtime()
-        if (elapsed - lastTouch >= PetDesktopPolicy.SLEEP_IDLE_MS) wakeUntil = elapsed + 1200L
+        if (elapsed - lastTouch >= sleepAfterMs) wakeUntil = elapsed + (imported?.wakeDuration() ?: 1200L)
         lastTouch = elapsed
         lastActivity = System.currentTimeMillis()
         docked = false
     }
 
-    private fun tap() {
+    private fun tap(right: Boolean) {
         val wasDocked = docked
         touch()
         if (!wasDocked && desktop.singleTapAsk) {
             actionTarget = snapshot
             askOpen = true
             menuOpen = false
-        } else tapUntil = SystemClock.elapsedRealtime() + 1600L
+        } else if (SystemClock.elapsedRealtime() >= wakeUntil) {
+            val action = imported?.reaction(if (right) "tapRight" else "tapLeft")
+            tapAnimation = action?.name
+            tapRevision++
+            tapUntil = SystemClock.elapsedRealtime() + (action?.let { imported?.actionDuration(it) } ?: 1600L)
+        }
         refresh()
     }
 
-    private fun scheduleTap(position: Offset) {
+    private fun scheduleTap(position: Offset, right: Boolean) {
         val previous = pendingTapPosition
+        val previousRight = pendingTapRight
         val hadPendingTap = pendingTap != null
         cancelPendingTap()
         if (hadPendingTap) {
@@ -435,12 +456,13 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
                 performAction("open")
                 return
             }
-            tap()
+            tap(previousRight)
         }
         pendingTapPosition = position
+        pendingTapRight = right
         pendingTap = Runnable {
             cancelPendingTap()
-            tap()
+            tap(right)
         }.also { handler.postDelayed(it, ViewConfiguration.getDoubleTapTimeout().toLong()) }
     }
 
@@ -475,7 +497,10 @@ internal class PetDesktopService : Service(), LifecycleOwner, SavedStateRegistry
     private fun drag(dx: Float, dy: Float) {
         cancelPendingTap()
         touch()
-        dragging = true
+        if (!dragging) {
+            dragging = true
+            refresh()
+        }
         val layout = params ?: return
         val (width, height) = viewport()
         val currentWidth = view?.width ?: dp(PetPrefs.settings.sizeDp)

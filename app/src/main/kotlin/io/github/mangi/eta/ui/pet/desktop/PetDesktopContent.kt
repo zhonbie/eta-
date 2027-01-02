@@ -52,6 +52,9 @@ internal data class PetDesktopUi(
     val mood: PetMood = PetMood.Idle,
     val opacity: Float = 1f,
     val playing: Boolean = true,
+    val animationName: String? = null,
+    val tier: Int = 0,
+    val playbackRevision: Long = 0L,
     val bubble: String? = null,
     val menuOpen: Boolean = false,
     val askOpen: Boolean = false,
@@ -69,7 +72,7 @@ internal fun PetDesktopContent(
     settings: PetSettings,
     imported: ImportedPet?,
     ui: PetDesktopUi,
-    onTap: (Offset) -> Unit,
+    onTap: (Offset, Boolean) -> Unit,
     onWheelStart: () -> Unit,
     onWheelFinish: (PetWheelRelease) -> Unit,
     onDrag: (Float, Float) -> Unit,
@@ -196,6 +199,10 @@ internal fun PetDesktopContent(
             mood = ui.mood,
             imported = imported,
             playing = ui.playing,
+            animationName = ui.animationName,
+            tier = ui.tier,
+            live = true,
+            playbackRevision = ui.playbackRevision,
             modifier = Modifier.size(settings.sizeDp.dp).alpha(ui.opacity)
                 .onGloballyPositioned { petCoordinates = it }
                 .pointerInput(Unit) {
@@ -226,7 +233,7 @@ internal fun PetDesktopContent(
                             }
                             phase
                         }
-                        if (beforeLongPress == 1) currentTap(origin)
+                        if (beforeLongPress == 1) currentTap(origin, down.position.x > size.width / 2f)
                         else if (beforeLongPress == 2) {
                             try {
                                 while (true) {

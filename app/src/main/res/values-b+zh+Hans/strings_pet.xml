@@ -2,9 +2,7 @@
 <resources>
   <string name="pet_builtin_bailong">白龙 GPT</string>
   <string name="pet_title">宠物</string>
-  <string name="pet_builtin_nanan">难安小兽</string>
-  <string name="pet_builtin_baize">白泽像素</string>
-  <string name="pet_builtin_motuan">墨团猫</string>
+  <string name="pet_builtin_baize">白泽 · 人形</string>
   <string name="pet_none">不显示</string>
   <string name="pet_import">导入</string>
   <string name="pet_importing">导入中…</string>

@@ -496,7 +496,10 @@ internal fun AgentChatBody(
         val petRuntime by io.github.mangi.eta.ui.pet.PetRuntimeState.state.collectAsStateWithLifecycle()
         val petMatches = petRuntime.engine == "eta" && petRuntime.conversationId == conversationKey
         ChatPetOverlay(messages = messages, isStreaming = isStreaming,
-            runtimeMood = petRuntime.mood.takeIf { petMatches && (petRuntime.running || petRuntime.bubble != null) })
+            runtimeMood = petRuntime.mood.takeIf { petMatches && (petRuntime.running || petRuntime.bubble != null) },
+            runtimeTier = if (petMatches) petRuntime.subagentCount else 0,
+            runtimeRevision = if (petMatches) petRuntime.updatedAt else 0L,
+        )
         }
     }
 }

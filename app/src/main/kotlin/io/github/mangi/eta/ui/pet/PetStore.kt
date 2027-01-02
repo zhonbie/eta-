@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import kotlin.random.Random
 
 /** 宠物动作状态：对话界面按运行状态切换，导入包用同名键映射序列帧。 */
 internal enum class PetMood(val packKey: String) {
@@ -65,14 +66,16 @@ internal data class PetSettings(
 
 internal const val PET_ID_NONE = "none"
 internal const val PET_ID_BAILONG = "builtin:bailong"
-internal const val PET_ID_NANAN = "builtin:nanan"
 internal const val PET_ID_BAIZE = "builtin:baize"
-internal const val PET_ID_MOTUAN = "builtin:motuan"
 internal const val PET_MIN_SIZE_DP = 42
 internal const val PET_MAX_SIZE_DP = 252
 
-/** 内置宠物：白龙 GPT 为 CC BY-NC-SA 精灵图（署名见宠物页），其余自绘。 */
-internal val BUILTIN_PET_IDS = listOf(PET_ID_BAILONG, PET_ID_NANAN, PET_ID_BAIZE, PET_ID_MOTUAN)
+internal val BUILTIN_PET_IDS = listOf(PET_ID_BAILONG, PET_ID_BAIZE)
+
+internal fun migratePetId(id: String): String = when (id) {
+    "builtin:nanan", "builtin:motuan" -> PET_ID_BAILONG
+    else -> id
+}
 
 /** 宠物设置持久化：SharedPreferences + 进程内状态，设置页改完对话页立即生效。 */
 internal object PetPrefs {
@@ -88,7 +91,7 @@ internal object PetPrefs {
         appContext = app
         val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         settings = PetSettings(
-            selectedId = prefs.getString("selected_id", PET_ID_BAILONG) ?: PET_ID_BAILONG,
+            selectedId = migratePetId(prefs.getString("selected_id", PET_ID_BAILONG) ?: PET_ID_BAILONG),
             sizeMode = runCatching {
                 PetSizeMode.valueOf(prefs.getString("size_mode", null) ?: "")
             }.getOrDefault(PetSizeMode.Standard),
@@ -142,6 +145,30 @@ internal data class PetAnimation(
 
 internal data class PetTier(val min: Int, val animation: String)
 
+internal data class PetIdleAction(val animation: String, val durationMs: Int?, val weight: Double = 1.0)
+
+internal data class PetBonus(val animations: List<String>, val chance: Double)
+
+internal data class PetIdleInterval(val min: Int = 45_000, val mean: Int = 120_000, val max: Int = 300_000) {
+    fun next(random: Random): Long {
+        // Triangular distribution with the manifest's preferred interval as the mode.
+        val span = (max - min).toDouble()
+        if (span == 0.0) return min.toLong()
+        val u = random.nextDouble()
+        val mode = (mean - min) / span
+        return if (u < mode) (min + kotlin.math.sqrt(u * span * (mean - min))).toLong()
+        else (max - kotlin.math.sqrt((1 - u) * span * (max - mean))).toLong()
+    }
+}
+
+internal data class PetPlaybackOptions(
+    val idlePool: List<PetIdleAction> = emptyList(),
+    val idleInterval: PetIdleInterval = PetIdleInterval(),
+    val bonus: Map<String, PetBonus> = emptyMap(),
+    val roamAnimation: String? = null,
+    val wakeMs: Int? = null,
+)
+
 /** 已导入的旧版序列帧、DSH 图集和 Codex Pet 均使用同一个播放器。 */
 internal data class ImportedPet(
     val id: String,
@@ -165,6 +192,8 @@ internal data class ImportedPet(
     val minDisplayMs: Map<String, Int> = emptyMap(),
     val autoReturnMs: Map<String, Int> = emptyMap(),
     val reactions: Map<String, List<String>> = emptyMap(),
+    val playback: PetPlaybackOptions = PetPlaybackOptions(),
+    val assetRoot: String? = null,
 ) {
     val animationNames: List<String> get() = animations.keys.toList()
 
@@ -182,6 +211,40 @@ internal data class ImportedPet(
             ?: animations[states["idle"]?.firstOrNull()] ?: animations.values.firstOrNull()
     }
 
+    fun reaction(key: String, random: Random = Random.Default): PetAnimation? =
+        animations[reactions[key]?.randomOrNull(random)]
+
+    fun nextIdle(random: Random = Random.Default): PetIdleAction? {
+        val actions = playback.idlePool.ifEmpty {
+            states["idle"].orEmpty().drop(1).map { name ->
+                PetIdleAction(name, (playMs[name]?.toLong() ?: (animations.getValue(name).durationMs * 2))
+                    .coerceAtMost(60_000).toInt())
+            }
+        }
+        val weight = actions.sumOf { it.weight }
+        if (weight <= 0.0) return null
+        var draw = random.nextDouble() * weight
+        return actions.firstOrNull { action ->
+            draw -= action.weight
+            draw < 0.0
+        }
+    }
+
+    fun bonusFor(mood: PetMood, random: Random = Random.Default): String? {
+        if (mood == PetMood.Idle) return null
+        val bonus = playback.bonus[mood.stateKey] ?: PetBonus(states[mood.stateKey].orEmpty().drop(1), 1.0 / 3.0)
+        return if (bonus.animations.isNotEmpty() && random.nextDouble() < bonus.chance) {
+            bonus.animations.random(random)
+        } else null
+    }
+
+    fun actionDuration(animation: PetAnimation): Long =
+        (playMs[animation.name]?.toLong() ?: animation.durationMs).coerceIn(1L, 60_000L)
+
+    fun wakeDuration(): Long = playback.wakeMs?.toLong()
+        ?: states["waking"]?.firstOrNull()?.let(animations::get)?.let(::actionDuration)
+        ?: 1200L
+
     fun framesFor(mood: PetMood): List<File> {
         val names = animationFor(mood)?.frames?.map { it.sheet }
             ?: frames[mood.packKey] ?: frames[PetMood.Idle.packKey] ?: emptyList()
@@ -193,7 +256,8 @@ internal class PetImportException(message: String) : Exception(message)
 
 /** 私有目录内原子保存并校验宠物包，保留旧包与已选中的 UUID。 */
 internal class PetPackStore(context: Context) {
-    private val rootDir = File(context.applicationContext.filesDir, "pets")
+    private val app = context.applicationContext
+    private val rootDir = File(app.filesDir, "pets")
 
     @Synchronized
     fun list(): List<ImportedPet> = rootDir.listFiles()?.filter {
@@ -201,6 +265,13 @@ internal class PetPackStore(context: Context) {
     }?.mapNotNull { runCatching { readPack(it) }.getOrNull() }?.sortedBy { it.name } ?: emptyList()
 
     fun get(id: String): ImportedPet? {
+        if (id == PET_ID_BAIZE) {
+            val root = "pets/baize"
+            return runCatching {
+                val text = app.assets.open("$root/pack.json").bufferedReader().use { it.readText() }
+                PetPackParser.parse(text).toImported(rootDir, id, root)
+            }.getOrNull()
+        }
         if (!id.startsWith(IMPORTED_PREFIX)) return null
         val name = id.removePrefix(IMPORTED_PREFIX)
         if (!name.matches(Regex("[A-Za-z0-9_-]{1,100}"))) return null
@@ -210,7 +281,8 @@ internal class PetPackStore(context: Context) {
     }
 
     @Synchronized
-    fun delete(id: String): Boolean = get(id)?.dir?.deleteRecursively() ?: false
+    fun delete(id: String): Boolean =
+        id.startsWith(IMPORTED_PREFIX) && (get(id)?.dir?.deleteRecursively() ?: false)
 
     @Synchronized
     fun importZip(input: InputStream): ImportedPet {
@@ -269,7 +341,7 @@ internal class PetPackStore(context: Context) {
 
     /** 导出本机已导入包，包含原始许可和来源信息。调用方管理输出流。 */
     fun exportZip(id: String, output: java.io.OutputStream) {
-        val pet = get(id) ?: throw PetImportException("找不到要导出的宠物")
+        val pet = get(id)?.takeIf { it.assetRoot == null } ?: throw PetImportException("找不到要导出的宠物")
         java.util.zip.ZipOutputStream(output).use { zip ->
             pet.dir.walkTopDown().filter { it.isFile }.sortedBy { it.relativeTo(pet.dir).path }.forEach { file ->
                 val path = file.relativeTo(pet.dir).invariantSeparatorsPath
@@ -287,13 +359,17 @@ internal class PetPackStore(context: Context) {
         return PetPackParser.parse(text).toImported(dir)
     }
 
-    private fun ParsedPetPack.toImported(dir: File): ImportedPet = ImportedPet(
-        id = IMPORTED_PREFIX + dir.name, name = name, fps = fps, frames = legacyFrames, dir = dir,
+    private fun ParsedPetPack.toImported(
+        dir: File,
+        id: String = IMPORTED_PREFIX + dir.name,
+        assetRoot: String? = null,
+    ): ImportedPet = ImportedPet(
+        id = id, name = name, fps = fps, frames = legacyFrames, dir = dir,
         animations = animations, states = states, tiers = tiers,
         canvasWidth = canvasWidth, canvasHeight = canvasHeight, anchorX = anchorX, baseline = baseline,
         pixelArt = pixelArt, author = author, license = license, source = source,
         sleepAfterMs = sleepAfterMs, playMs = playMs, minDisplayMs = minDisplayMs,
-        autoReturnMs = autoReturnMs, reactions = reactions,
+        autoReturnMs = autoReturnMs, reactions = reactions, playback = playback, assetRoot = assetRoot,
     )
 
     companion object {

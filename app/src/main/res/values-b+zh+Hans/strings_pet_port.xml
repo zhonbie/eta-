@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pet_port_preview">动作预览</string>
-    <string name="pet_port_preview_hint">在这里试播，不影响聊天或桌面宠物</string>
+    <string name="pet_port_preview_hint">点击任意动作即可试播</string>
     <string name="pet_port_export">导出宠物包</string>
     <string name="pet_port_share">分享宠物包</string>
     <string name="pet_port_import_hint">支持白泽序列帧包、dsh-Go / Clawd 图集包和 Codex Pet 包。选择 ZIP 导入，长按已导入的宠物可删除。</string>
@@ -59,4 +59,22 @@
     <string name="pet_port_more_apps">更多应用</string>
     <string name="pet_port_previous_page">上一页</string>
     <string name="pet_port_next_page">下一页</string>
+    <string name="pet_port_frame_count">%1$d 帧</string>
+    <string name="pet_port_action_working2">协作工作</string>
+    <string name="pet_port_action_juggling2">多子代理</string>
+    <string name="pet_port_action_cheer">庆祝</string>
+    <string name="pet_port_action_walk">游走</string>
+    <string name="pet_port_action_gaze">张望</string>
+    <string name="pet_port_action_blink">眨眼</string>
+    <string name="pet_port_action_stretch">伸懒腰</string>
+    <string name="pet_port_action_praise">夸奖</string>
+    <string name="pet_port_action_tickle">挠痒</string>
+    <string name="pet_port_action_tickle2">继续挠痒</string>
+    <string name="pet_port_action_annoyed">生气</string>
+    <string name="pet_port_action_drag">被拖动</string>
+    <string name="pet_port_action_flower">摸花</string>
+    <string name="pet_port_action_smile">微笑</string>
+    <string name="pet_port_action_yawn">打哈欠</string>
+    <string name="pet_port_action_butterfly">蝴蝶</string>
+    <string name="pet_port_action_hair">理头发</string>
 </resources>

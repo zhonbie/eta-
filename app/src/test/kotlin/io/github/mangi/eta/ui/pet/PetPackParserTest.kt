@@ -31,6 +31,34 @@ class PetPackParserTest {
         assertEquals("typing", pet.animationFor(PetMood.Idle, animationName = "typing")?.name)
     }
 
+    @Test fun `schema one playback uses weighted idles bonuses roam and wake duration`() {
+        val manifest = JSONObject(atlas()).apply {
+            put("idlePool", JSONObject("""{"everyMs":{"min":900,"mean":900,"max":900},
+                "anims":[{"anim":"idle","weight":0},{"anim":"typing","weight":2,"ms":400}]}"""))
+            put("bonus", JSONObject("""{"attention":{"anims":["typing"],"chance":1}}"""))
+            put("roam", JSONObject("""{"anim":"typing","faces":"front"}"""))
+            put("timings", JSONObject("""{"wakeMs":1480}"""))
+        }
+        val parsed = PetPackParser.parse(manifest.toString())
+        val pet = ImportedPet("imported:test", parsed.name, parsed.fps, emptyMap(), File("."),
+            parsed.animations, parsed.states, playback = parsed.playback)
+        val random = kotlin.random.Random(5)
+        assertEquals(PetIdleAction("typing", 400, 2.0), pet.nextIdle(random))
+        assertEquals(900L, pet.playback.idleInterval.next(random))
+        assertEquals("typing", pet.bonusFor(PetMood.Done, random))
+        assertNull(pet.bonusFor(PetMood.Idle, random))
+        assertEquals("typing", pet.playback.roamAnimation)
+        assertEquals(1480L, pet.wakeDuration())
+    }
+
+    @Test fun `removed builtin selections migrate while user pets and new Baize stay selected`() {
+        assertEquals(PET_ID_BAILONG, migratePetId("builtin:nanan"))
+        assertEquals(PET_ID_BAILONG, migratePetId("builtin:motuan"))
+        assertEquals(PET_ID_BAIZE, migratePetId(PET_ID_BAIZE))
+        assertEquals("imported:pet", migratePetId("imported:pet"))
+        assertEquals(PET_ID_NONE, migratePetId(PET_ID_NONE))
+    }
+
     @Test fun `atlas rejects missing images invalid references and crop overflow`() {
         rejects { PetPackParser.parse(atlas(), emptyMap()) }
         rejects { PetPackParser.parse(atlas(), mapOf("sheet.webp" to (20 to 20))) }

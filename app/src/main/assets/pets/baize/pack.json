@@ -1,0 +1,1108 @@
+{
+  "schema": 1,
+  "id": "baize",
+  "name": "白泽 · 人形",
+  "pixelArt": false,
+  "source": "用户提供的《白泽》参考图（原图署名：印斯茅斯绘游人）",
+  "canvas": {
+    "w": 324,
+    "h": 512
+  },
+  "animations": {
+    "idle": {
+      "sheet": "idle.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 210
+        },
+        {
+          "i": 1,
+          "ms": 210
+        },
+        {
+          "i": 2,
+          "ms": 210
+        },
+        {
+          "i": 3,
+          "ms": 210
+        },
+        {
+          "i": 4,
+          "ms": 210
+        },
+        {
+          "i": 5,
+          "ms": 210
+        },
+        {
+          "i": 6,
+          "ms": 210
+        },
+        {
+          "i": 7,
+          "ms": 210
+        },
+        {
+          "i": 8,
+          "ms": 210
+        },
+        {
+          "i": 9,
+          "ms": 210
+        },
+        {
+          "i": 10,
+          "ms": 210
+        },
+        {
+          "i": 11,
+          "ms": 210
+        }
+      ]
+    },
+    "thinking": {
+      "sheet": "thinking.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 170
+        },
+        {
+          "i": 1,
+          "ms": 170
+        },
+        {
+          "i": 2,
+          "ms": 170
+        },
+        {
+          "i": 3,
+          "ms": 170
+        },
+        {
+          "i": 4,
+          "ms": 170
+        },
+        {
+          "i": 5,
+          "ms": 170
+        },
+        {
+          "i": 6,
+          "ms": 170
+        },
+        {
+          "i": 7,
+          "ms": 170
+        }
+      ]
+    },
+    "working": {
+      "sheet": "working.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 130
+        },
+        {
+          "i": 1,
+          "ms": 130
+        },
+        {
+          "i": 2,
+          "ms": 130
+        },
+        {
+          "i": 3,
+          "ms": 130
+        },
+        {
+          "i": 4,
+          "ms": 130
+        },
+        {
+          "i": 5,
+          "ms": 130
+        },
+        {
+          "i": 6,
+          "ms": 130
+        },
+        {
+          "i": 7,
+          "ms": 130
+        }
+      ]
+    },
+    "working2": {
+      "sheet": "working2.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 100
+        },
+        {
+          "i": 1,
+          "ms": 100
+        },
+        {
+          "i": 2,
+          "ms": 100
+        },
+        {
+          "i": 3,
+          "ms": 100
+        },
+        {
+          "i": 4,
+          "ms": 100
+        },
+        {
+          "i": 5,
+          "ms": 100
+        },
+        {
+          "i": 6,
+          "ms": 100
+        },
+        {
+          "i": 7,
+          "ms": 100
+        }
+      ]
+    },
+    "juggling": {
+      "sheet": "juggling.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 120
+        },
+        {
+          "i": 1,
+          "ms": 120
+        },
+        {
+          "i": 2,
+          "ms": 120
+        },
+        {
+          "i": 3,
+          "ms": 120
+        },
+        {
+          "i": 4,
+          "ms": 120
+        },
+        {
+          "i": 5,
+          "ms": 120
+        },
+        {
+          "i": 6,
+          "ms": 120
+        },
+        {
+          "i": 7,
+          "ms": 120
+        }
+      ]
+    },
+    "juggling2": {
+      "sheet": "juggling2.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 90
+        },
+        {
+          "i": 1,
+          "ms": 90
+        },
+        {
+          "i": 2,
+          "ms": 90
+        },
+        {
+          "i": 3,
+          "ms": 90
+        },
+        {
+          "i": 4,
+          "ms": 90
+        },
+        {
+          "i": 5,
+          "ms": 90
+        },
+        {
+          "i": 6,
+          "ms": 90
+        },
+        {
+          "i": 7,
+          "ms": 90
+        }
+      ]
+    },
+    "done": {
+      "sheet": "done.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 100
+        },
+        {
+          "i": 1,
+          "ms": 100
+        },
+        {
+          "i": 2,
+          "ms": 100
+        },
+        {
+          "i": 3,
+          "ms": 100
+        },
+        {
+          "i": 4,
+          "ms": 100
+        },
+        {
+          "i": 5,
+          "ms": 100
+        },
+        {
+          "i": 6,
+          "ms": 100
+        },
+        {
+          "i": 7,
+          "ms": 100
+        },
+        {
+          "i": 8,
+          "ms": 100
+        },
+        {
+          "i": 9,
+          "ms": 100
+        }
+      ]
+    },
+    "cheer2": {
+      "sheet": "cheer2.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 120
+        },
+        {
+          "i": 1,
+          "ms": 120
+        },
+        {
+          "i": 2,
+          "ms": 120
+        },
+        {
+          "i": 3,
+          "ms": 120
+        },
+        {
+          "i": 4,
+          "ms": 120
+        },
+        {
+          "i": 5,
+          "ms": 120
+        },
+        {
+          "i": 6,
+          "ms": 120
+        },
+        {
+          "i": 7,
+          "ms": 120
+        },
+        {
+          "i": 8,
+          "ms": 120
+        },
+        {
+          "i": 9,
+          "ms": 120
+        }
+      ]
+    },
+    "error": {
+      "sheet": "error.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 135
+        },
+        {
+          "i": 1,
+          "ms": 135
+        },
+        {
+          "i": 2,
+          "ms": 135
+        },
+        {
+          "i": 3,
+          "ms": 135
+        },
+        {
+          "i": 4,
+          "ms": 135
+        },
+        {
+          "i": 5,
+          "ms": 135
+        },
+        {
+          "i": 6,
+          "ms": 135
+        },
+        {
+          "i": 7,
+          "ms": 135
+        }
+      ]
+    },
+    "notification": {
+      "sheet": "notification.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 150
+        },
+        {
+          "i": 1,
+          "ms": 150
+        },
+        {
+          "i": 2,
+          "ms": 150
+        },
+        {
+          "i": 3,
+          "ms": 150
+        },
+        {
+          "i": 4,
+          "ms": 150
+        },
+        {
+          "i": 5,
+          "ms": 150
+        },
+        {
+          "i": 6,
+          "ms": 150
+        },
+        {
+          "i": 7,
+          "ms": 150
+        }
+      ]
+    },
+    "sweeping": {
+      "sheet": "sweeping.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 130
+        },
+        {
+          "i": 1,
+          "ms": 130
+        },
+        {
+          "i": 2,
+          "ms": 130
+        },
+        {
+          "i": 3,
+          "ms": 130
+        },
+        {
+          "i": 4,
+          "ms": 130
+        },
+        {
+          "i": 5,
+          "ms": 130
+        },
+        {
+          "i": 6,
+          "ms": 130
+        },
+        {
+          "i": 7,
+          "ms": 130
+        }
+      ]
+    },
+    "carrying": {
+      "sheet": "carrying.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 145
+        },
+        {
+          "i": 1,
+          "ms": 145
+        },
+        {
+          "i": 2,
+          "ms": 145
+        },
+        {
+          "i": 3,
+          "ms": 145
+        },
+        {
+          "i": 4,
+          "ms": 145
+        },
+        {
+          "i": 5,
+          "ms": 145
+        },
+        {
+          "i": 6,
+          "ms": 145
+        },
+        {
+          "i": 7,
+          "ms": 145
+        }
+      ]
+    },
+    "sleep": {
+      "sheet": "sleep.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 240
+        },
+        {
+          "i": 1,
+          "ms": 240
+        },
+        {
+          "i": 2,
+          "ms": 240
+        },
+        {
+          "i": 3,
+          "ms": 240
+        },
+        {
+          "i": 4,
+          "ms": 240
+        },
+        {
+          "i": 5,
+          "ms": 240
+        },
+        {
+          "i": 6,
+          "ms": 240
+        },
+        {
+          "i": 7,
+          "ms": 240
+        }
+      ]
+    },
+    "waking": {
+      "sheet": "waking.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 145
+        },
+        {
+          "i": 1,
+          "ms": 145
+        },
+        {
+          "i": 2,
+          "ms": 145
+        },
+        {
+          "i": 3,
+          "ms": 145
+        },
+        {
+          "i": 4,
+          "ms": 145
+        },
+        {
+          "i": 5,
+          "ms": 145
+        },
+        {
+          "i": 6,
+          "ms": 145
+        },
+        {
+          "i": 7,
+          "ms": 145
+        }
+      ]
+    },
+    "walk": {
+      "sheet": "walk.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 115
+        },
+        {
+          "i": 1,
+          "ms": 115
+        },
+        {
+          "i": 2,
+          "ms": 115
+        },
+        {
+          "i": 3,
+          "ms": 115
+        },
+        {
+          "i": 4,
+          "ms": 115
+        },
+        {
+          "i": 5,
+          "ms": 115
+        },
+        {
+          "i": 6,
+          "ms": 115
+        },
+        {
+          "i": 7,
+          "ms": 115
+        }
+      ]
+    },
+    "gaze": {
+      "sheet": "gaze.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 150
+        },
+        {
+          "i": 1,
+          "ms": 150
+        },
+        {
+          "i": 2,
+          "ms": 150
+        },
+        {
+          "i": 3,
+          "ms": 150
+        },
+        {
+          "i": 4,
+          "ms": 150
+        },
+        {
+          "i": 5,
+          "ms": 150
+        },
+        {
+          "i": 6,
+          "ms": 150
+        },
+        {
+          "i": 7,
+          "ms": 150
+        }
+      ]
+    },
+    "blink": {
+      "sheet": "blink.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 120
+        },
+        {
+          "i": 1,
+          "ms": 120
+        },
+        {
+          "i": 2,
+          "ms": 120
+        },
+        {
+          "i": 3,
+          "ms": 120
+        },
+        {
+          "i": 4,
+          "ms": 120
+        },
+        {
+          "i": 5,
+          "ms": 120
+        },
+        {
+          "i": 6,
+          "ms": 120
+        },
+        {
+          "i": 7,
+          "ms": 120
+        }
+      ]
+    },
+    "stretch": {
+      "sheet": "stretch.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 155
+        },
+        {
+          "i": 1,
+          "ms": 155
+        },
+        {
+          "i": 2,
+          "ms": 155
+        },
+        {
+          "i": 3,
+          "ms": 155
+        },
+        {
+          "i": 4,
+          "ms": 155
+        },
+        {
+          "i": 5,
+          "ms": 155
+        },
+        {
+          "i": 6,
+          "ms": 155
+        },
+        {
+          "i": 7,
+          "ms": 155
+        }
+      ]
+    },
+    "tap": {
+      "sheet": "tap.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 110
+        },
+        {
+          "i": 1,
+          "ms": 110
+        },
+        {
+          "i": 2,
+          "ms": 110
+        },
+        {
+          "i": 3,
+          "ms": 110
+        },
+        {
+          "i": 4,
+          "ms": 110
+        },
+        {
+          "i": 5,
+          "ms": 110
+        },
+        {
+          "i": 6,
+          "ms": 110
+        },
+        {
+          "i": 7,
+          "ms": 110
+        }
+      ]
+    },
+    "praise": {
+      "sheet": "praise.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 130
+        },
+        {
+          "i": 1,
+          "ms": 130
+        },
+        {
+          "i": 2,
+          "ms": 130
+        },
+        {
+          "i": 3,
+          "ms": 130
+        },
+        {
+          "i": 4,
+          "ms": 130
+        },
+        {
+          "i": 5,
+          "ms": 130
+        },
+        {
+          "i": 6,
+          "ms": 130
+        },
+        {
+          "i": 7,
+          "ms": 130
+        }
+      ]
+    },
+    "tickle": {
+      "sheet": "tickle.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 105
+        },
+        {
+          "i": 1,
+          "ms": 105
+        },
+        {
+          "i": 2,
+          "ms": 105
+        },
+        {
+          "i": 3,
+          "ms": 105
+        },
+        {
+          "i": 4,
+          "ms": 105
+        },
+        {
+          "i": 5,
+          "ms": 105
+        },
+        {
+          "i": 6,
+          "ms": 105
+        },
+        {
+          "i": 7,
+          "ms": 105
+        }
+      ]
+    },
+    "tickle2": {
+      "sheet": "tickle2.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 110
+        },
+        {
+          "i": 1,
+          "ms": 110
+        },
+        {
+          "i": 2,
+          "ms": 110
+        },
+        {
+          "i": 3,
+          "ms": 110
+        },
+        {
+          "i": 4,
+          "ms": 110
+        },
+        {
+          "i": 5,
+          "ms": 110
+        },
+        {
+          "i": 6,
+          "ms": 110
+        },
+        {
+          "i": 7,
+          "ms": 110
+        }
+      ]
+    },
+    "annoyed": {
+      "sheet": "annoyed.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": false,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 115
+        },
+        {
+          "i": 1,
+          "ms": 115
+        },
+        {
+          "i": 2,
+          "ms": 115
+        },
+        {
+          "i": 3,
+          "ms": 115
+        },
+        {
+          "i": 4,
+          "ms": 115
+        },
+        {
+          "i": 5,
+          "ms": 115
+        },
+        {
+          "i": 6,
+          "ms": 115
+        },
+        {
+          "i": 7,
+          "ms": 115
+        }
+      ]
+    },
+    "drag": {
+      "sheet": "drag.webp",
+      "frameW": 324,
+      "frameH": 512,
+      "cols": 4,
+      "loop": true,
+      "frames": [
+        {
+          "i": 0,
+          "ms": 115
+        },
+        {
+          "i": 1,
+          "ms": 115
+        },
+        {
+          "i": 2,
+          "ms": 115
+        },
+        {
+          "i": 3,
+          "ms": 115
+        },
+        {
+          "i": 4,
+          "ms": 115
+        },
+        {
+          "i": 5,
+          "ms": 115
+        },
+        {
+          "i": 6,
+          "ms": 115
+        },
+        {
+          "i": 7,
+          "ms": 115
+        }
+      ]
+    }
+  },
+  "states": {
+    "idle": "idle",
+    "thinking": "thinking",
+    "working": "working",
+    "juggling": "juggling",
+    "attention": "done",
+    "error": "error",
+    "notification": "notification",
+    "sweeping": "sweeping",
+    "carrying": "carrying",
+    "sleeping": "sleep",
+    "waking": "waking",
+    "roam": "walk"
+  },
+  "reactions": {
+    "tapLeft": "tap",
+    "tapRight": "praise",
+    "tickle": "tickle",
+    "tickle2": "tickle2",
+    "annoyed": "annoyed",
+    "drag": "drag"
+  },
+  "tiers": {
+    "working": [
+      {
+        "min": 2,
+        "anim": "working2"
+      }
+    ],
+    "juggling": [
+      {
+        "min": 2,
+        "anim": "juggling2"
+      }
+    ]
+  },
+  "idlePool": {
+    "everyMs": {
+      "min": 8000,
+      "mean": 13000,
+      "max": 20000
+    },
+    "anims": [
+      {
+        "anim": "gaze",
+        "weight": 1
+      },
+      {
+        "anim": "blink",
+        "weight": 1
+      },
+      {
+        "anim": "stretch",
+        "weight": 1
+      }
+    ]
+  },
+  "bonus": {
+    "attention": {
+      "anims": [
+        "cheer2"
+      ],
+      "chance": 0.3
+    }
+  },
+  "roam": {
+    "anim": "walk",
+    "faces": "front"
+  },
+  "timings": {
+    "wakeMs": 1160,
+    "autoReturn": {
+      "attention": 3200,
+      "error": 3600
+    }
+  },
+  "sleep": {
+    "afterMs": 60000
+  }
+}

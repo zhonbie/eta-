@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pet_port_preview">Animation preview</string>
-    <string name="pet_port_preview_hint">Try animations without affecting the chat or desktop pet</string>
+    <string name="pet_port_preview_hint">Tap any action to play it</string>
     <string name="pet_port_export">Export pet pack</string>
     <string name="pet_port_share">Share pet pack</string>
     <string name="pet_port_import_hint">Import a ZIP containing a Baize frame pack, dsh-Go / Clawd sprite pack, or Codex Pet. Long-press an imported pet to delete it.</string>
@@ -59,4 +59,22 @@
     <string name="pet_port_more_apps">More apps</string>
     <string name="pet_port_previous_page">Previous page</string>
     <string name="pet_port_next_page">Next page</string>
+    <string name="pet_port_frame_count">%1$d frames</string>
+    <string name="pet_port_action_working2">Working with subagents</string>
+    <string name="pet_port_action_juggling2">Multiple subagents</string>
+    <string name="pet_port_action_cheer">Celebration</string>
+    <string name="pet_port_action_walk">Wander</string>
+    <string name="pet_port_action_gaze">Look around</string>
+    <string name="pet_port_action_blink">Blink</string>
+    <string name="pet_port_action_stretch">Stretch</string>
+    <string name="pet_port_action_praise">Praise</string>
+    <string name="pet_port_action_tickle">Tickle</string>
+    <string name="pet_port_action_tickle2">Tickle again</string>
+    <string name="pet_port_action_annoyed">Annoyed</string>
+    <string name="pet_port_action_drag">Picked up</string>
+    <string name="pet_port_action_flower">Flower</string>
+    <string name="pet_port_action_smile">Smile</string>
+    <string name="pet_port_action_yawn">Yawn</string>
+    <string name="pet_port_action_butterfly">Butterfly</string>
+    <string name="pet_port_action_hair">Fix hair</string>
 </resources>

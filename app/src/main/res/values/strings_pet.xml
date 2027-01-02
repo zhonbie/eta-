@@ -2,9 +2,7 @@
 <resources>
   <string name="pet_builtin_bailong">White Dragon GPT</string>
   <string name="pet_title">Pet</string>
-  <string name="pet_builtin_nanan">Nanan Cub</string>
-  <string name="pet_builtin_baize">Baize Pixel</string>
-  <string name="pet_builtin_motuan">Ink Cat</string>
+  <string name="pet_builtin_baize">Baize</string>
   <string name="pet_none">Hidden</string>
   <string name="pet_import">Import</string>
   <string name="pet_importing">Importing…</string>

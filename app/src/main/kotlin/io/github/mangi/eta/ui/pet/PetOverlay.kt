@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,8 @@ internal fun ChatPetOverlay(
     modifier: Modifier = Modifier,
     runtimeMood: PetMood? = null,
     runtimeBubble: String? = null,
+    runtimeTier: Int = 0,
+    runtimeRevision: Long = 0L,
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { PetPrefs.init(context) }
@@ -72,20 +75,18 @@ internal fun ChatPetOverlay(
     }
     if (settings.selectedId == PET_ID_NONE || settings.hiddenUntil > clock) return
 
-    val imported = remember(settings.selectedId) {
-        if (settings.selectedId.startsWith(PetPackStore.IMPORTED_PREFIX)) {
-            PetPackStore(context).get(settings.selectedId)
-        } else {
-            null
-        }
-    }
-    // 选中的导入宠物已被删：不显示（设置页里重新选）。
+    val imported = remember(settings.selectedId) { PetPackStore(context).get(settings.selectedId) }
     if (settings.selectedId.startsWith(PetPackStore.IMPORTED_PREFIX) && imported == null) return
 
     var showMenu by remember { mutableStateOf(false) }
     if (showMenu) PetChatMenu(onDismiss = { showMenu = false })
-    var tapUntilMs by remember { mutableLongStateOf(0L) }
+    var tapUntilMs by remember(settings.selectedId) { mutableLongStateOf(0L) }
+    var reaction by remember(settings.selectedId) { mutableStateOf<PetAnimation?>(null) }
     var tapBubbleIndex by remember { mutableStateOf(0) }
+    var lastTapAt by remember(settings.selectedId) { mutableLongStateOf(0L) }
+    var tapStreak by remember(settings.selectedId) { mutableStateOf(0) }
+    var dragging by remember(settings.selectedId) { mutableStateOf(false) }
+    var revision by remember(settings.selectedId) { mutableLongStateOf(0L) }
     var transientMood by remember { mutableStateOf<PetMood?>(null) }
     var wasStreaming by remember { mutableStateOf(isStreaming) }
 
@@ -93,7 +94,7 @@ internal fun ChatPetOverlay(
     LaunchedEffect(isStreaming) {
         if (wasStreaming && !isStreaming) {
             transientMood = if (lastTurnFailed(messages)) PetMood.Failed else PetMood.Done
-            delay(2800)
+            delay(imported?.autoReturnMs?.get(transientMood?.stateKey)?.toLong() ?: 2800L)
             transientMood = null
         }
         wasStreaming = isStreaming
@@ -116,6 +117,24 @@ internal fun ChatPetOverlay(
         transientMood != null -> transientMood!!
         else -> PetMood.Idle
     }
+
+    val animationOverride = if (dragging) imported?.reactions?.get("drag")?.firstOrNull()
+        else reaction?.name?.takeIf { mood == PetMood.Tap }
+    val currentTap by rememberUpdatedState<(Boolean) -> Unit>({ right ->
+        val touched = System.currentTimeMillis()
+        tapStreak = if (touched - lastTapAt <= 1100) tapStreak + 1 else 1
+        lastTapAt = touched
+        val side = if (right) "tapRight" else "tapLeft"
+        reaction = when {
+            tapStreak >= 6 -> imported?.reaction("annoyed").also { tapStreak = 0 }
+            tapStreak >= 4 -> imported?.reaction("tickle2") ?: imported?.reaction("tickle")
+            tapStreak >= 3 -> imported?.reaction("tickle")
+            else -> null
+        } ?: imported?.reaction(side)
+        tapBubbleIndex++
+        revision++
+        tapUntilMs = touched + (reaction?.let { imported?.actionDuration(it) } ?: 1800L)
+    })
 
     val bubbleText = if (settings.quietMode) {
         null
@@ -194,20 +213,25 @@ internal fun ChatPetOverlay(
                 petId = settings.selectedId,
                 mood = mood,
                 imported = imported,
+                animationName = animationOverride,
+                live = true,
+                roam = !isStreaming && bubbleText == null && !showMenu && !dragging,
+                tier = runtimeTier,
+                playbackRevision = if (mood == PetMood.Tap) revision else runtimeRevision,
                 modifier = Modifier
                     .size(petSize)
                     .pointerInput(settings.selectedId) {
                         detectTapGestures(
                             onLongPress = { showMenu = true },
-                            onTap = {
-                                tapBubbleIndex++
-                                tapUntilMs = System.currentTimeMillis() + 1800L
-                            },
+                            onTap = { currentTap(it.x > size.width / 2f) },
                         )
                     }
                     .pointerInput(rangeX, rangeY) {
                         detectDragGestures(
+                            onDragStart = { dragging = true },
+                            onDragCancel = { dragging = false },
                             onDragEnd = {
+                                dragging = false
                                 PetPrefs.update(context) { current ->
                                     current.copy(
                                         fracX = if (rangeX > 0f) {
@@ -251,5 +275,7 @@ internal fun RuntimeChatPetOverlay(engine: String, conversationId: String) {
         messages = emptyList(), isStreaming = matches && runtime.running,
         runtimeMood = if (matches) runtime.mood else PetMood.Idle,
         runtimeBubble = runtime.bubble.takeIf { matches },
+        runtimeTier = if (matches) runtime.subagentCount else 0,
+        runtimeRevision = if (matches) runtime.updatedAt else 0L,
     )
 }
