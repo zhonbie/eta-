@@ -990,25 +990,9 @@ private fun AgentMessageBlock(
                 bottom = 6.dp,
             ),
     ) {
-        // AI 正文液态玻璃气泡：glassSurface 默认采样根层背景专用 backdrop
-        // 做真实模糊（背景层不含前景，不自引用、不激活场景录制）；
-        // 圆角 22 与用户气泡一致；玻璃开关关闭时自动回退实色卡片。
-        // 悬浮助手 overlay 保持原无容器排版，保证小窗可读性。
-        // 代码块/表格的横向滚动在气泡内边距之内进行，不受容器裁剪影响。
-        Box(
-            modifier = if (assistantOverlay || (message.content.isBlank() && !message.isStreaming)) {
-                // overlay 或空正文（非流式）不画气泡，避免留一个空玻璃框。
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .glassSurface(
-                        cornerRadius = 22.dp,
-                        containerColor = MiuixTheme.colorScheme.surfaceContainer,
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            },
-        ) {
+        // AI 正文不套气泡壳：正文/代码直接排版，只有思考/工具过程卡保留玻璃气泡；
+        // 代码卡本身（Markdown 代码块卡片）不受影响。
+        Box(modifier = Modifier.fillMaxWidth()) {
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalCodeQuickAsk provides onSuggestionClick,
             ) {

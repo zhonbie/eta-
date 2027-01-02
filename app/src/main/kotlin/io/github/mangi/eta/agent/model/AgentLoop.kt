@@ -187,12 +187,17 @@ internal class AgentLoop(
         var lastToolBatchSignature: String? = null
         var consecutiveIdenticalBatches = 0
         var fileDeliveredSinceUserMessage = false
+        // 本轮写过但尚未 present_file 的成品（key=environment|cwd|path，value=present_file 参数）。
+        val pendingDeliverableFiles = linkedMapOf<String, JSONObject>()
 
         while (true) {
             runController.throwIfCancelled()
             if (purpose.allowsTools && forcedWrapUpReason == null) {
                 appendBackgroundResults(round, waitForAll = false)
-                if (appendPendingSteeringMessage()) fileDeliveredSinceUserMessage = false
+                if (appendPendingSteeringMessage()) {
+                    fileDeliveredSinceUserMessage = false
+                    pendingDeliverableFiles.clear()
+                }
             }
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
@@ -342,7 +347,11 @@ internal class AgentLoop(
                         ).also { response ->
                             rejectContentFilter(response.response)
                             if (purpose == ProviderRequestPurpose.CHAT) {
-                                validateChatResponse(response.response, fileDeliveredSinceUserMessage || forcedWrapUpReason != null)
+                                validateChatResponse(
+                                    response.response,
+                                    fileDeliveredSinceUserMessage || forcedWrapUpReason != null ||
+                                        (pendingDeliverableFiles.isNotEmpty() && userExplicitlyWantsFile()),
+                                )
                             }
                         }
                     } catch (failure: AgentModelFailure) {
@@ -526,6 +535,25 @@ internal class AgentLoop(
                         traceFormatter.isSuccessResult(outcome.result) &&
                         PresentedFilePayload.decode(outcome.result.command) != null
                 }
+                outcomes.forEach { outcome ->
+                    if (!traceFormatter.isSuccessResult(outcome.result)) return@forEach
+                    val args = runCatching { JSONObject(outcome.call.argumentsJson) }.getOrNull()
+                        ?: return@forEach
+                    val path = args.optString("path").takeIf(String::isNotBlank) ?: return@forEach
+                    val key = listOf(args.optString("environment"), args.optString("cwd"), path)
+                        .joinToString("|")
+                    when (outcome.call.name) {
+                        "write_file", "edit_file" -> pendingDeliverableFiles[key] = JSONObject()
+                            .put("path", path)
+                            .also { presentArgs ->
+                                listOf("environment", "cwd", "identity").forEach { field ->
+                                    args.optString(field).takeIf(String::isNotBlank)
+                                        ?.let { presentArgs.put(field, it) }
+                                }
+                            }
+                        AgentFileToolCatalog.PRESENT_FILE -> pendingDeliverableFiles.remove(key)
+                    }
+                }
                 val allToolsFailed = outcomes.all { outcome ->
                     val json = runCatching { JSONObject(outcome.result.content) }.getOrNull()
                     json?.let { !it.optBoolean("ok", true) || it.optInt("exit_code", 0) != 0 } ?: false
@@ -608,12 +636,59 @@ internal class AgentLoop(
                 // assistant 已自然结束时再检查 steering，保留刚完成的回答。
                 if (appendPendingSteeringOrSeal()) {
                     fileDeliveredSinceUserMessage = false
+                    pendingDeliverableFiles.clear()
                     round += 1
                     continue
                 }
             }
 
-            val content = assistantMessage.textContent.trim()
+            // 兜底交付：用户明确要文件、本轮也写了成品，模型却没调 present_file 就收尾时，
+            // 直接合成 present_file 调用执行（同一工具执行器，权限与凭证拒绝逻辑不变），
+            // 保证文件卡必发，不依赖模型自觉。
+            if (
+                purpose == ProviderRequestPurpose.CHAT &&
+                forcedWrapUpReason == null &&
+                pendingDeliverableFiles.isNotEmpty() &&
+                AgentFileToolCatalog.PRESENT_FILE in availableToolNames &&
+                userExplicitlyWantsFile()
+            ) {
+                val toPresent = pendingDeliverableFiles.values.take(5)
+                pendingDeliverableFiles.clear()
+                toPresent.forEachIndexed { index, presentArgs ->
+                    val call = AgentModelClient.ToolCall(
+                        id = "present-file-fallback-$operationId-$round-$index",
+                        name = AgentFileToolCatalog.PRESENT_FILE,
+                        argumentsJson = presentArgs.toString(),
+                        round = round,
+                    )
+                    appendMessage(
+                        AgentMessage.assistant(
+                            toolCalls = listOf(call),
+                            messageId = "assistant-$operationId-$round-present-$index",
+                        ),
+                    )
+                    val outcome = executeTool(round, call)
+                        .copy(messageId = "tool-$operationId-$round-present-$index")
+                    appendMessage(
+                        AgentMessage.toolResult(outcome.call, outcome.result, messageId = outcome.messageId),
+                    )
+                    if (
+                        traceFormatter.isSuccessResult(outcome.result) &&
+                        PresentedFilePayload.decode(outcome.result.command) != null
+                    ) {
+                        fileDeliveredSinceUserMessage = true
+                    }
+                }
+                publishTranscript()
+            }
+
+            val content = assistantMessage.textContent.trim().ifBlank {
+                if (fileDeliveredSinceUserMessage) {
+                    AppStrings.get(R.string.loop_file_delivered, "文件已发送，可在文件卡片里打开或保存。")
+                } else {
+                    ""
+                }
+            }
             if (content.isBlank() || content == "null") {
                 val finishReason = assistantMessage.rawStopReason
                 val message = if (finishReason.isNotBlank()) {
@@ -672,6 +747,36 @@ internal class AgentLoop(
                 )
             },
         )
+    }
+
+    /** 最近一条真实用户指令（及插话补充）是否明确要求把成品文件发到聊天里。 */
+    private fun userExplicitlyWantsFile(): Boolean {
+        val texts = mutableListOf<String>()
+        for (message in messages.asReversed()) {
+            if (message !is AgentMessage.User) continue
+            when (message.origin) {
+                AgentUserTurnOrigin.PROMPT -> {
+                    texts += message.plainText()
+                    break
+                }
+                AgentUserTurnOrigin.STEERING -> message.plainText()
+                    .removePrefix("用户在本轮执行中插话补充：")
+                    .takeIf { !it.startsWith("系统提醒") && !it.startsWith("后台子智能体") }
+                    ?.let(texts::add)
+                else -> Unit
+            }
+        }
+        val text = texts.joinToString("\n")
+        if (text.isBlank()) return false
+        val sendWords = listOf(
+            "发给我", "发我", "发送", "发到", "给我发", "交付", "下载", "文件卡", "present_file",
+        )
+        if (sendWords.any { it in text }) return true
+        val makeWords = listOf("做", "生成", "写", "制作", "导出", "创建")
+        val fileWords = listOf(
+            "html", "HTML", "文件", "报告", "页面", "网页", "文档", "pdf", "PDF", "图片", "压缩包",
+        )
+        return makeWords.any { it in text } && fileWords.any { it in text }
     }
 
     private fun isEmptyNaturalReply(response: ProviderResponse): Boolean =

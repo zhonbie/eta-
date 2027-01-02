@@ -62,6 +62,55 @@ class AgentModelClientLoopTest {
     }
 
     @Test
+    fun writtenFileIsPresentedWhenModelForgetsToDeliverIt() {
+        val provider = ScriptedProvider(
+            assistant(
+                finishReason = "tool_calls",
+                toolCalls = listOf(
+                    toolCall(
+                        "write-1",
+                        "write_file",
+                        """{"path":"demo.html","content":"<html></html>","environment":"linux","cwd":"/workspace"}""",
+                    ),
+                ),
+            ),
+            // 模型写完文件后直接收尾、没调 present_file 且无正文：loop 必须兜底补发文件卡。
+            assistant(finishReason = "stop", reasoning = "Done."),
+        )
+        val payload = PresentedFilePayload(filePath = "/managed/demo.html", displayName = "demo.html")
+        val executed = mutableListOf<AgentModelClient.ToolCall>()
+        val events = mutableListOf<AgentEvent>()
+        val result = AgentModelClient.complete(
+            config = modelConfig().copy(terminalTools = true),
+            prompt = "直接发我HTML文件",
+            toolExecutor = AgentModelClient.ToolExecutor { call ->
+                executed += call
+                if (call.name == "present_file") {
+                    AgentModelClient.ToolResult("""{"ok":true}""", command = payload.encode())
+                } else {
+                    AgentModelClient.ToolResult("""{"ok":true}""")
+                }
+            },
+            provider = provider,
+            onEvent = events::add,
+        )
+        assertEquals(listOf("write_file", "present_file"), executed.map { it.name })
+        val presentArgs = JSONObject(executed.last().argumentsJson)
+        assertEquals("demo.html", presentArgs.optString("path"))
+        assertEquals("linux", presentArgs.optString("environment"))
+        assertEquals("/workspace", presentArgs.optString("cwd"))
+        assertEquals(
+            payload,
+            PresentedFilePayload.decode(
+                events.filterIsInstance<AgentEvent.ToolFinished>()
+                    .single { it.name == "present_file" }.command,
+            ),
+        )
+        assertTrue(result.content.isNotBlank())
+        assertEquals(2, provider.requests.size)
+    }
+
+    @Test
     fun failedPublicationDoesNotBecomeAConfirmation() {
         val provider = ScriptedProvider(
             assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("file-call", "present_file", "{}"))),
