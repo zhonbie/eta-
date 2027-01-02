@@ -429,39 +429,51 @@ internal class UserTerminalStore(
     private suspend fun openSessionInternal(environment: TerminalEnvironment): String? {
         _uiState.update { it.copy(failMessage = null) }
         val target = projectTarget
-        val opened = withContext(Dispatchers.IO) {
-            val projectCwd = target?.cwdFor(environment)
-            val inProject = projectCwd?.let { openLeasedSession(environment, it) }
-            // 项目目录尚未创建或当前身份无权进入时，退回环境默认目录，不让终端无法打开。
-            inProject?.takeIf { it is UserTerminalController.OpenResult.Ready } ?: openLeasedSession(environment)
+        val opened = openSessionForTarget(environment, target)
+        return applyOpenSessionResult(opened, target)
+    }
+
+    /** 在 IO 线程尝试项目目录，并在不可用时回退到环境默认目录。 */
+    private suspend fun openSessionForTarget(
+        environment: TerminalEnvironment,
+        target: TerminalProjectTarget?,
+    ): UserTerminalController.OpenResult = withContext(Dispatchers.IO) {
+        val projectCwd = target?.cwdFor(environment)
+        val inProject = projectCwd?.let { openLeasedSession(environment, it) }
+        // 项目目录尚未创建或当前身份无权进入时，退回环境默认目录，不让终端无法打开。
+        inProject?.takeIf { it is UserTerminalController.OpenResult.Ready } ?: openLeasedSession(environment)
+    }
+
+    /** 把会话打开结果投影到 UI 状态。 */
+    private fun applyOpenSessionResult(
+        opened: UserTerminalController.OpenResult,
+        target: TerminalProjectTarget?,
+    ): String? = when (opened) {
+        is UserTerminalController.OpenResult.Failed -> {
+            val activeId = _uiState.value.activeSessionId
+            if (activeId != null) appendSystemBlock(activeId, opened.message)
+            else _uiState.update { it.copy(failMessage = opened.message) }
+            null
         }
-        return when (opened) {
-            is UserTerminalController.OpenResult.Failed -> {
-                val activeId = _uiState.value.activeSessionId
-                if (activeId != null) appendSystemBlock(activeId, opened.message)
-                else _uiState.update { it.copy(failMessage = opened.message) }
-                null
-            }
-            is UserTerminalController.OpenResult.Ready -> {
-                val session = TerminalSessionUi(
-                    id = opened.sessionId,
+        is UserTerminalController.OpenResult.Ready -> {
+            val session = TerminalSessionUi(
+                id = opened.sessionId,
+                environment = opened.environment,
+                cwd = opened.cwd,
+                projectId = target?.projectId,
+            )
+            sessionBlocks[opened.sessionId] = emptyList()
+            _uiState.update { state ->
+                state.copy(
+                    sessions = state.sessions + session,
+                    activeSessionId = opened.sessionId,
+                    blocks = emptyList(),
                     environment = opened.environment,
                     cwd = opened.cwd,
-                    projectId = target?.projectId,
+                    running = false,
                 )
-                sessionBlocks[opened.sessionId] = emptyList()
-                _uiState.update { state ->
-                    state.copy(
-                        sessions = state.sessions + session,
-                        activeSessionId = opened.sessionId,
-                        blocks = emptyList(),
-                        environment = opened.environment,
-                        cwd = opened.cwd,
-                        running = false,
-                    )
-                }
-                opened.sessionId
             }
+            opened.sessionId
         }
     }
 

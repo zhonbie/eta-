@@ -100,6 +100,7 @@ class AgentContextRecoveryTest {
             baseUrl = config.baseUrl,
             apiKey = config.apiKey,
             model = config.model,
+            systemPrompt = config.systemPrompt,
             contextWindow = config.contextWindow,
         )
         var summaries = 0
