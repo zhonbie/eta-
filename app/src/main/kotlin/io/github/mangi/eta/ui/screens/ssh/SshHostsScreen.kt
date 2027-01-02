@@ -49,6 +49,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -78,6 +80,9 @@ internal fun SshHostsScreen(
     var deletingId by remember { mutableStateOf<String?>(null) }
     var panelHost by remember { mutableStateOf<SshHost?>(null) }
     var panelKind by remember { mutableStateOf("") }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedHostIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { SshConnectionManager.initialize(context) }
     val selectedHostId by SshConnectionManager.selectedHostId.collectAsState()
@@ -261,7 +266,70 @@ internal fun SshHostsScreen(
             }
         }
         item(key = "ssh_list_title") {
-            SmallTitle(stringResource(R.string.ssh_cloud_hosts))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                SmallTitle(stringResource(R.string.ssh_cloud_hosts))
+                if (hosts.isNotEmpty()) {
+                    ChoiceChip("多选", selectionMode, {
+                        selectionMode = !selectionMode
+                        selectedHostIds = emptySet()
+                        confirmBatchDelete = false
+                    })
+                }
+            }
+        }
+        if (selectionMode && hosts.isNotEmpty()) {
+            item(key = "ssh_selection_bar") {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(
+                        text = if (selectedHostIds.size == hosts.size) "取消全选" else "全选",
+                        onClick = {
+                            selectedHostIds = if (selectedHostIds.size == hosts.size) {
+                                emptySet()
+                            } else {
+                                hosts.map { it.id }.toSet()
+                            }
+                            confirmBatchDelete = false
+                        },
+                    )
+                    TextButton(
+                        text = if (confirmBatchDelete) {
+                            "确认删除（${selectedHostIds.size}）"
+                        } else {
+                            "删除（${selectedHostIds.size}）"
+                        },
+                        enabled = selectedHostIds.isNotEmpty(),
+                        onClick = {
+                            if (!confirmBatchDelete) {
+                                confirmBatchDelete = true
+                            } else {
+                                val targets = selectedHostIds
+                                var failed = false
+                                targets.forEach { hostId ->
+                                    runCatching { store.delete(hostId) }
+                                        .onFailure { failed = true }
+                                        .onSuccess { SshConnectionManager.onHostDeleted(hostId) }
+                                }
+                                loadFailed = failed
+                                selectedHostIds = emptySet()
+                                selectionMode = false
+                                confirmBatchDelete = false
+                                refresh()
+                            }
+                        },
+                    )
+                    TextButton(text = "退出", onClick = {
+                        selectionMode = false
+                        selectedHostIds = emptySet()
+                        confirmBatchDelete = false
+                    })
+                }
+            }
         }
         if (hosts.isEmpty() && !adding) {
             item(key = "ssh_empty") {
@@ -288,7 +356,16 @@ internal fun SshHostsScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                      Row(modifier = Modifier.fillMaxWidth()) {
+                        if (selectionMode) {
+                            Checkbox(
+                                checked = host.id in selectedHostIds,
+                                onCheckedChange = null,
+                                modifier = Modifier.padding(start = 12.dp, top = 12.dp),
+                            )
+                        }
                         BasicComponent(
+                            modifier = Modifier.weight(1f),
                             title = host.name + if (isCurrent) {
                                 " · " + stringResource(R.string.ssh_selected_current)
                             } else {
@@ -303,10 +380,20 @@ internal fun SshHostsScreen(
                                     ""
                                 }),
                             onClick = {
-                                SshConnectionManager.selectHost(host.id, connect = false)
-                                onOpenTerminal(host.id)
+                                if (selectionMode) {
+                                    selectedHostIds = if (host.id in selectedHostIds) {
+                                        selectedHostIds - host.id
+                                    } else {
+                                        selectedHostIds + host.id
+                                    }
+                                    confirmBatchDelete = false
+                                } else {
+                                    SshConnectionManager.selectHost(host.id, connect = false)
+                                    onOpenTerminal(host.id)
+                                }
                             },
                         )
+                      }
                         if (!host.knownHostFingerprint.isNullOrBlank()) {
                             Text(
                                 text = stringResource(

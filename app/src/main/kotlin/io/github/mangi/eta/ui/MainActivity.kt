@@ -9,7 +9,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,6 +30,7 @@ import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppRoot
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import io.github.mangi.eta.ui.app.PredictiveBackController
+import io.github.mangi.eta.ui.app.StartupAnimationOverlay
 import io.github.mangi.eta.ui.app.installStartupSplash
 import io.github.mangi.eta.ui.screens.mcp.McpHostTouchGuard
 import io.github.mangi.eta.ui.screens.onboarding.resolveInitialOnboardingRequired
@@ -81,11 +86,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // 启动动画只在冷启动播一次（配置变更重建不重播），播完/跳过后卸载。
+                var showStartupAnimation by remember {
+                    mutableStateOf(
+                        savedInstanceState == null && initialAppearance.startupAnimationEnabled,
+                    )
+                }
                 AgentAppTheme(
                     appearance = appearance,
                     provideGlassHost = true,
                     onResolvedDarkModeChange = ::updateSystemBars,
                 ) {
+                  Box(modifier = Modifier.fillMaxSize()) {
                     AgentAppRoot(
                         initialShowOnboarding = initialShowOnboarding,
                         petRequest = petRequest,
@@ -137,6 +149,13 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                     )
+                    if (showStartupAnimation) {
+                        StartupAnimationOverlay(
+                            customPath = initialAppearance.startupAnimationCustomPath,
+                            onFinished = { showStartupAnimation = false },
+                        )
+                    }
+                  }
                 }
             }
             contentReady = true

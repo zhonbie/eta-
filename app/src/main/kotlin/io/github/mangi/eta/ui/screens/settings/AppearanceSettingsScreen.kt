@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.ui.components.GlassCard
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceBackgroundMode
 import io.github.mangi.eta.data.model.AppearanceLauncherIconStyle
 import io.github.mangi.eta.data.model.SimpleModeModule
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
@@ -84,6 +85,8 @@ import io.github.mangi.eta.ui.components.clearChatBackgroundImage
 import io.github.mangi.eta.ui.components.extractWallpaperAccentSeedArgb
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.components.importChatBackgroundImage
+import io.github.mangi.eta.ui.app.clearStartupAnimation
+import io.github.mangi.eta.ui.app.importStartupAnimation
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -230,6 +233,7 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         current.copy(
                             chatBackgroundImagePath = path,
                             wallpaperAccentSeedArgb = seed,
+                            backgroundMode = AppearanceBackgroundMode.CUSTOM,
                         )
                     }
                 } else {
@@ -247,7 +251,38 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         coroutineScope.launch {
             clearChatBackgroundImage(context)
             AppearanceSettingsRepository.update { current ->
-                current.copy(chatBackgroundImagePath = null, wallpaperAccentSeedArgb = null)
+                // 删除自定义背景图后回渐变背景（原默认），不自动切回默认图。
+                current.copy(
+                    chatBackgroundImagePath = null,
+                    wallpaperAccentSeedArgb = null,
+                    backgroundMode = AppearanceBackgroundMode.GRADIENT,
+                )
+            }
+        }
+    }
+
+    var showBackgroundModeDialog by remember { mutableStateOf(false) }
+    var showStartupAnimationDialog by remember { mutableStateOf(false) }
+    val startupAnimationPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val path = importStartupAnimation(context, uri)
+                if (path != null) {
+                    AppearanceSettingsRepository.update { current ->
+                        current.copy(
+                            startupAnimationCustomPath = path,
+                            startupAnimationEnabled = true,
+                        )
+                    }
+                } else {
+                    Toast.makeText(
+                        context,
+                        "启动动画导入失败，请换一个视频（80MB 以内）",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             }
         }
     }
@@ -282,6 +317,100 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
         title = stringResource(R.string.appearance_title),
         onBack = onBack,
         overlay = {
+            if (showBackgroundModeDialog) {
+                GlassDialog(
+                    show = true,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    title = "全局背景",
+                    onDismissRequest = { showBackgroundModeDialog = false },
+                ) {
+                    ArrowPreference(
+                        title = "使用默认背景图",
+                        summary = "内置图片",
+                        onClick = {
+                            update { current ->
+                                current.copy(backgroundMode = AppearanceBackgroundMode.DEFAULT_IMAGE)
+                            }
+                            showBackgroundModeDialog = false
+                        },
+                    )
+                    ArrowPreference(
+                        title = "使用渐变背景",
+                        summary = "浅蓝紫渐变",
+                        onClick = {
+                            update { current ->
+                                current.copy(backgroundMode = AppearanceBackgroundMode.GRADIENT)
+                            }
+                            showBackgroundModeDialog = false
+                        },
+                    )
+                    ArrowPreference(
+                        title = "更换自定义图片",
+                        onClick = {
+                            showBackgroundModeDialog = false
+                            chatBackgroundPicker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        },
+                    )
+                    if (!appearance.chatBackgroundImagePath.isNullOrBlank()) {
+                        ArrowPreference(
+                            title = "删除自定义图片",
+                            summary = "删除后使用渐变背景",
+                            onClick = {
+                                showBackgroundModeDialog = false
+                                clearChatBackground()
+                            },
+                        )
+                    }
+                }
+            }
+            if (showStartupAnimationDialog) {
+                GlassDialog(
+                    show = true,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    title = "启动动画视频",
+                    onDismissRequest = { showStartupAnimationDialog = false },
+                ) {
+                    ArrowPreference(
+                        title = "更换自定义动画",
+                        summary = "从相册/文件选一个视频，80MB 以内",
+                        onClick = {
+                            showStartupAnimationDialog = false
+                            startupAnimationPicker.launch(arrayOf("video/*"))
+                        },
+                    )
+                    ArrowPreference(
+                        title = "恢复默认动画",
+                        onClick = {
+                            coroutineScope.launch {
+                                clearStartupAnimation(context)
+                                AppearanceSettingsRepository.update { current ->
+                                    current.copy(startupAnimationCustomPath = null)
+                                }
+                            }
+                            showStartupAnimationDialog = false
+                        },
+                    )
+                    if (!appearance.startupAnimationCustomPath.isNullOrBlank()) {
+                        ArrowPreference(
+                            title = "删除自定义动画",
+                            summary = "删除后恢复默认动画",
+                            onClick = {
+                                coroutineScope.launch {
+                                    clearStartupAnimation(context)
+                                    AppearanceSettingsRepository.update { current ->
+                                        current.copy(startupAnimationCustomPath = null)
+                                    }
+                                }
+                                showStartupAnimationDialog = false
+                            },
+                        )
+                    }
+                }
+            }
             PercentInputDialog(
                 show = showDensityScaleDialog,
                 title = stringResource(R.string.appearance_density_scale),
@@ -464,32 +593,33 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 )
                 ArrowPreference(
                     title = stringResource(R.string.appearance_chat_background),
-                    summary = stringResource(
-                        if (!appearance.chatBackgroundImagePath.isNullOrBlank()) {
-                            R.string.appearance_chat_background_set
-                        } else {
-                            R.string.appearance_chat_background_not_set
-                        },
-                    ),
-                    endActions = {
-                        if (!appearance.chatBackgroundImagePath.isNullOrBlank()) {
-                            Text(
-                                text = stringResource(R.string.appearance_chat_background_clear),
-                                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                color = MiuixTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clickable { clearChatBackground() }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                            )
-                        }
+                    summary = when (appearance.effectiveBackgroundMode) {
+                        AppearanceBackgroundMode.DEFAULT_IMAGE -> "默认背景图"
+                        AppearanceBackgroundMode.GRADIENT -> "渐变背景"
+                        AppearanceBackgroundMode.CUSTOM -> "自定义图片"
                     },
-                    onClick = {
-                        chatBackgroundPicker.launch(
-                            PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                            ),
-                        )
+                    onClick = { showBackgroundModeDialog = true },
+                )
+                SwitchPreference(
+                    title = "启动动画",
+                    summary = if (appearance.startupAnimationCustomPath.isNullOrBlank()) {
+                        "打开应用时播放默认动画，点任意处可跳过"
+                    } else {
+                        "打开应用时播放自定义动画，点任意处可跳过"
                     },
+                    checked = appearance.startupAnimationEnabled,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(startupAnimationEnabled = enabled) }
+                    },
+                )
+                ArrowPreference(
+                    title = "启动动画视频",
+                    summary = if (appearance.startupAnimationCustomPath.isNullOrBlank()) {
+                        "默认动画"
+                    } else {
+                        "自定义动画"
+                    },
+                    onClick = { showStartupAnimationDialog = true },
                 )
                 ArrowPreference(
                     title = stringResource(R.string.appearance_card_alpha),

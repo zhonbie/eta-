@@ -88,6 +88,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -114,6 +115,10 @@ internal fun CodexWorkspaceScreen(
     var revision by remember { mutableStateOf(0) }
     var browsing by remember { mutableStateOf(false) }
     var archived by rememberSaveable { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    val runningThreadId = run?.takeIf { it.running }?.thread?.id
     val terminal = remember(revision) { TerminalExecutionContext.capture(context) }
 
     suspend fun load(from: String?) {
@@ -132,6 +137,10 @@ internal fun CodexWorkspaceScreen(
         }
     }
 
+    LaunchedEffect(archived) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
     LaunchedEffect(revision, run?.running, archived) { load(null) }
     ScaffoldPage(title = "Codex", onBack = onBack, actions = {
         TextButton(text = "设置", onClick = onSettings)
@@ -157,6 +166,43 @@ internal fun CodexWorkspaceScreen(
             Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChoiceChip("Codex 历史", !archived, { archived = false }, enabled = !busy)
                 ChoiceChip("已归档", archived, { archived = true }, enabled = !busy)
+                ChoiceChip("多选", selectionMode, {
+                    selectionMode = !selectionMode
+                    if (!selectionMode) selectedIds = emptySet()
+                }, enabled = !busy && threads.isNotEmpty())
+            }
+        }
+        if (selectionMode) item {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val selectable = threads.map { it.id }.filter { it != runningThreadId }
+                TextButton(
+                    text = if (selectedIds.containsAll(selectable) && selectable.isNotEmpty()) {
+                        "取消全选"
+                    } else {
+                        "全选"
+                    },
+                    enabled = !busy && selectable.isNotEmpty(),
+                    onClick = {
+                        selectedIds = if (selectedIds.containsAll(selectable)) {
+                            emptySet()
+                        } else {
+                            selectable.toSet()
+                        }
+                    },
+                )
+                TextButton(
+                    text = "删除（${selectedIds.size}）",
+                    enabled = !busy && selectedIds.isNotEmpty(),
+                    onClick = { confirmBatchDelete = true },
+                )
+                TextButton(text = "退出多选", enabled = !busy, onClick = {
+                    selectionMode = false
+                    selectedIds = emptySet()
+                })
             }
         }
         if (busy && threads.isEmpty()) item { CodexNote("正在读取 Codex 历史…") }
@@ -165,13 +211,67 @@ internal fun CodexWorkspaceScreen(
             CodexNote("暂无${if (archived) "已归档的" else ""} Codex 会话。")
         }
         items(threads, key = { it.id }) { thread ->
+            val isRunningThread = thread.id == runningThreadId
             CodingCard {
-                ArrowPreference(title = thread.title, summary = thread.cwd, onClick = { onOpen(thread, archived) },
-                    startAction = { CodingAgentIcon() })
+                ArrowPreference(
+                    title = thread.title,
+                    summary = if (isRunningThread) "运行中，不能删除" else thread.cwd,
+                    onClick = {
+                        if (selectionMode) {
+                            if (!isRunningThread) {
+                                selectedIds = if (thread.id in selectedIds) {
+                                    selectedIds - thread.id
+                                } else {
+                                    selectedIds + thread.id
+                                }
+                            }
+                        } else {
+                            onOpen(thread, archived)
+                        }
+                    },
+                    startAction = {
+                        if (selectionMode) {
+                            Checkbox(
+                                checked = thread.id in selectedIds,
+                                onCheckedChange = null,
+                            )
+                        } else {
+                            CodingAgentIcon()
+                        }
+                    },
+                )
             }
         }
         if (cursor != null) item {
             TextButton(text = "加载更多", enabled = !busy, onClick = { val from = cursor; scope.launch { load(from) } })
+        }
+    }
+    if (confirmBatchDelete) {
+        GlassDialog(
+            show = true,
+            backdrop = currentGlassOverlayBackdrop(),
+            title = "删除 ${selectedIds.size} 条 Codex 会话？",
+            summary = "删除后不可恢复。旧版 Codex 不支持真删除时会改为归档。",
+            onDismissRequest = { confirmBatchDelete = false },
+        ) {
+            ArrowPreference(title = "确认删除", enabled = !busy, onClick = {
+                confirmBatchDelete = false
+                val targets = selectedIds
+                scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { CodexSessions.delete(context, targets) }
+                        threads = threads.filterNot { it.id in targets }
+                        selectedIds = emptySet()
+                        selectionMode = false
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "删除 Codex 会话失败。"
+                    } finally {
+                        busy = false
+                    }
+                }
+            })
+            ArrowPreference(title = "取消", onClick = { confirmBatchDelete = false })
         }
     }
     DirectoryBrowserDialog(
@@ -207,6 +307,9 @@ internal fun rememberCodexHistory(
     var cursor by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
 
     suspend fun load(from: String?, archivedPage: Boolean) {
         busy = true
@@ -232,6 +335,11 @@ internal fun rememberCodexHistory(
         }
     }
 
+    LaunchedEffect(archived) {
+        selectionMode = false
+        selectedIds = emptySet()
+        confirmBatchDelete = false
+    }
     LaunchedEffect(installed, archived, revision, refresh, running?.first) {
         if (installed) load(null, archived)
         else {
@@ -249,6 +357,75 @@ internal fun rememberCodexHistory(
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ChoiceChip("历史会话", !archived, { archived = false }, enabled = !busy)
                     ChoiceChip("已归档", archived, { archived = true }, enabled = !busy)
+                    ChoiceChip("多选", selectionMode, {
+                        selectionMode = !selectionMode
+                        selectedIds = emptySet()
+                        confirmBatchDelete = false
+                    }, enabled = !busy && threads.isNotEmpty())
+                }
+            }
+            if (selectionMode) {
+                item(key = "codex_selection_bar") {
+                    val runningId = running?.second?.id
+                    val selectable = threads.map { it.id }.filter { it != runningId }
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            text = if (selectedIds.containsAll(selectable) && selectable.isNotEmpty()) {
+                                "取消全选"
+                            } else {
+                                "全选"
+                            },
+                            enabled = !busy && selectable.isNotEmpty(),
+                            onClick = {
+                                selectedIds = if (selectedIds.containsAll(selectable)) {
+                                    emptySet()
+                                } else {
+                                    selectable.toSet()
+                                }
+                                confirmBatchDelete = false
+                            },
+                        )
+                        TextButton(
+                            text = if (confirmBatchDelete) {
+                                "确认删除（${selectedIds.size}）"
+                            } else {
+                                "删除（${selectedIds.size}）"
+                            },
+                            enabled = !busy && selectedIds.isNotEmpty(),
+                            onClick = {
+                                if (!confirmBatchDelete) {
+                                    confirmBatchDelete = true
+                                } else {
+                                    val targets = selectedIds
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            runInterruptible(Dispatchers.IO) {
+                                                CodexSessions.delete(context, targets)
+                                            }
+                                            threads = threads.filterNot { it.id in targets }
+                                            selectedIds = emptySet()
+                                            selectionMode = false
+                                        } catch (failure: Exception) {
+                                            error = failure.message ?: "删除 Codex 会话失败。"
+                                        } finally {
+                                            busy = false
+                                            confirmBatchDelete = false
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                        TextButton(text = "退出", enabled = !busy, onClick = {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                            confirmBatchDelete = false
+                        })
+                    }
                 }
             }
             running?.takeUnless { archived }?.let { (draftId, thread) ->
@@ -263,8 +440,34 @@ internal fun rememberCodexHistory(
             val term = query.trim()
             val matching = threads.filter { it.title.contains(term, true) || it.cwd.contains(term, true) }
             items(matching, key = { "codex:${it.id}" }) { thread ->
+                val isRunningThread = thread.id == running?.second?.id
                 val content: @Composable () -> Unit = {
-                    ArrowPreference(title = thread.title, summary = thread.cwd, onClick = { onOpen(thread, archived) })
+                    ArrowPreference(
+                        title = thread.title,
+                        summary = if (isRunningThread) "运行中，不能删除" else thread.cwd,
+                        onClick = {
+                            if (selectionMode) {
+                                if (!isRunningThread) {
+                                    selectedIds = if (thread.id in selectedIds) {
+                                        selectedIds - thread.id
+                                    } else {
+                                        selectedIds + thread.id
+                                    }
+                                    confirmBatchDelete = false
+                                }
+                            } else {
+                                onOpen(thread, archived)
+                            }
+                        },
+                        startAction = {
+                            if (selectionMode) {
+                                Checkbox(
+                                    checked = thread.id in selectedIds,
+                                    onCheckedChange = null,
+                                )
+                            }
+                        },
+                    )
                 }
                 if (thread.id == selectedId) CodingCard(content) else content()
             }

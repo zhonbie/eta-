@@ -34,6 +34,30 @@ class AppearanceSettingsTest {
     }
 
     @Test
+    fun backgroundModeDefaultsToDefaultImageAndStartupAnimationOn() {
+        val settings = AppearanceSettings()
+        assertEquals(null, settings.backgroundMode)
+        assertEquals(AppearanceBackgroundMode.DEFAULT_IMAGE, settings.effectiveBackgroundMode)
+        assertTrue(settings.startupAnimationEnabled)
+        assertEquals(null, settings.startupAnimationCustomPath)
+        // 旧数据有自定义图时保持自定义，不被新默认图覆盖。
+        assertEquals(
+            AppearanceBackgroundMode.CUSTOM,
+            AppearanceSettings(chatBackgroundImagePath = "/tmp/bg.jpg").effectiveBackgroundMode,
+        )
+        assertEquals(
+            AppearanceBackgroundMode.GRADIENT,
+            AppearanceSettings(backgroundMode = AppearanceBackgroundMode.GRADIENT)
+                .effectiveBackgroundMode,
+        )
+        assertEquals(
+            AppearanceBackgroundMode.DEFAULT_IMAGE,
+            AppearanceBackgroundMode.fromPersistedValue("default_image"),
+        )
+        assertEquals(null, AppearanceBackgroundMode.fromPersistedValue("unknown"))
+    }
+
+    @Test
     fun simpleModeHidesOnlyCheckedModules() {
         val settings = AppearanceSettings(
             simpleModeEnabled = true,

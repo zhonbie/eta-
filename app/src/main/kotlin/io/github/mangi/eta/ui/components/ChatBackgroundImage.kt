@@ -269,3 +269,33 @@ internal fun ChatBackgroundLayer(
         )
     }
 }
+
+/** 内置默认背景图层：全屏 Crop + 同款薄遮罩，玻璃采样与自定义图一致。 */
+@Composable
+internal fun DefaultBackgroundImageLayer(
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    scrimAlpha: Float = 0.08f,
+) {
+    Box(modifier = modifier) {
+        Image(
+            painter = androidx.compose.ui.res.painterResource(
+                io.github.mangi.eta.R.drawable.default_background,
+            ),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    if (isDark) {
+                        Color.Black.copy(alpha = scrimAlpha.coerceIn(0f, 0.5f))
+                    } else {
+                        Color.White.copy(alpha = scrimAlpha.coerceIn(0f, 0.5f))
+                    },
+                ),
+        )
+    }
+}

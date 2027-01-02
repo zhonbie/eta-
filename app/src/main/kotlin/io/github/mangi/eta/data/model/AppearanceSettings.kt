@@ -68,7 +68,22 @@ data class AppearanceSettings(
     // 精简历史：对话里思考/工具的工作过程默认只显示一行摘要（进行中也不自动展开），
     // 点开仍能看完整工具详情。旧数据无此字段时默认关。
     val compactHistoryEnabled: Boolean = false,
+    // 全局背景模式：null 为旧数据（有自定义图按 CUSTOM、无图按新默认图 DEFAULT_IMAGE）。
+    // DEFAULT_IMAGE=内置默认背景图，GRADIENT=浅蓝紫渐变（原默认），CUSTOM=用户自选图。
+    val backgroundMode: AppearanceBackgroundMode? = null,
+    // 启动动画：默认开，播内置视频；可关，也可换成用户自选视频。
+    val startupAnimationEnabled: Boolean = true,
+    // 用户自选启动动画视频在应用私有目录的绝对路径，null 表示用内置默认动画。
+    val startupAnimationCustomPath: String? = null,
 ) {
+    /** 实际生效的背景模式，兼容旧数据无 backgroundMode 字段。 */
+    val effectiveBackgroundMode: AppearanceBackgroundMode
+        get() = backgroundMode ?: if (chatBackgroundImagePath.isNullOrBlank()) {
+            AppearanceBackgroundMode.DEFAULT_IMAGE
+        } else {
+            AppearanceBackgroundMode.CUSTOM
+        }
+
     /** 是否有可用的自选强调色种子（非系统强调色，或已提取到背景图主色）。 */
     val hasCustomAccentSeed: Boolean
         get() = accentColor != AppearanceAccentColor.SYSTEM ||
@@ -177,5 +192,18 @@ enum class AppearanceAccentColor(val persistedValue: String) {
     companion object {
         fun fromPersistedValue(value: String?): AppearanceAccentColor =
             entries.firstOrNull { it.persistedValue == value } ?: SYSTEM
+    }
+}
+
+/** 全局背景模式。persistedValue 落盘，新增只能往后加、不要改已有值。 */
+@Serializable
+enum class AppearanceBackgroundMode(val persistedValue: String) {
+    DEFAULT_IMAGE("default_image"),
+    GRADIENT("gradient"),
+    CUSTOM("custom");
+
+    companion object {
+        fun fromPersistedValue(value: String?): AppearanceBackgroundMode? =
+            entries.firstOrNull { it.persistedValue == value }
     }
 }

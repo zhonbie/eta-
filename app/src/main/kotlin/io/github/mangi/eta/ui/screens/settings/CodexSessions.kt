@@ -77,6 +77,37 @@ internal object CodexSessions {
             CodexPage(items, page.string("nextCursor").ifBlank { null })
         }
 
+    /**
+     * 批量删除 Codex 历史会话：优先 thread/delete 真删除；旧版 Codex 不支持时
+     * 退回 thread/archive 归档（至少从历史列表消失）。返回成功条数，
+     * 全部失败时抛错由调用方提示。运行中的会话由调用方排除。
+     */
+    fun delete(context: Context, ids: Collection<String>): Int {
+        val targets = ids.distinct().filter { it.isNotBlank() }
+        if (targets.isEmpty()) return 0
+        var deleted = 0
+        var lastFailure: Exception? = null
+        CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
+            for (id in targets) {
+                val done = runCatching {
+                    server.call("thread/delete", JSONObject().put("threadId", id))
+                }.recoverCatching {
+                    server.call("thread/archive", JSONObject().put("threadId", id))
+                }
+                done.onSuccess {
+                    deleted++
+                    runCatching {
+                        replyPreferences(context, id).edit().clear().apply()
+                    }
+                }.onFailure { failure ->
+                    lastFailure = failure as? Exception ?: Exception(failure.message)
+                }
+            }
+        }
+        if (deleted == 0 && lastFailure != null) throw lastFailure!!
+        return deleted
+    }
+
     fun archive(context: Context, id: String, archived: Boolean) {
         CodexAppServer(TerminalExecutionContext.capture(context)).use { server ->
             server.call(if (archived) "thread/archive" else "thread/unarchive", JSONObject().put("threadId", id))

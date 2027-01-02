@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceBackgroundMode
 import io.github.mangi.eta.data.model.AppearancePaletteStyle
 import io.github.mangi.eta.data.model.AppearanceSettings
 import io.github.mangi.eta.data.model.AppearanceThemeMode
@@ -28,6 +29,7 @@ import io.github.mangi.eta.data.model.DEFAULT_APPEARANCE_DENSITY_SCALE
 import io.github.mangi.eta.data.model.normalizeAppearanceDensityScale
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.components.ChatBackgroundLayer
+import io.github.mangi.eta.ui.components.DefaultBackgroundImageLayer
 import io.github.mangi.eta.ui.components.DefaultGradientBackground
 import io.github.mangi.eta.ui.components.defaultBackgroundFallbackColor
 import io.github.mangi.eta.ui.components.DemandSceneBackdrop
@@ -141,9 +143,18 @@ fun AgentAppTheme(
                     // 并单独录制成背景专用 backdrop，供气泡/卡片/胶囊采样做真实模糊；
                     // 背景层不含前景，采样不会自引用。无图时只录制主题底色，
                     // 玻璃件采样到的即纯色底，效果退化为半透明色调 + 高光描边。
-                    val hasBackgroundImage = !appearance.chatBackgroundImagePath.isNullOrBlank()
-                    // 无背景图时默认深紫蓝渐变作全局背景，让玻璃卡片采样得到
-                    // 渐变、轮廓可见；纯黑模式是用户显式选择，不叠渐变。
+                    // 背景模式：默认图（新默认）/ 渐变（原默认）/ 自定义图。
+                    // 自定义模式但路径为空时回退默认图，不留空白底。
+                    val backgroundMode = appearance.effectiveBackgroundMode
+                    val hasCustomBackgroundImage =
+                        backgroundMode == AppearanceBackgroundMode.CUSTOM &&
+                            !appearance.chatBackgroundImagePath.isNullOrBlank()
+                    val hasDefaultBackgroundImage =
+                        backgroundMode == AppearanceBackgroundMode.DEFAULT_IMAGE ||
+                            (backgroundMode == AppearanceBackgroundMode.CUSTOM &&
+                                appearance.chatBackgroundImagePath.isNullOrBlank())
+                    val hasBackgroundImage = hasCustomBackgroundImage || hasDefaultBackgroundImage
+                    // 渐变模式用浅蓝紫渐变作全局背景；纯黑模式是用户显式选择，不叠渐变。
                     val useDefaultGradient = !hasBackgroundImage &&
                         !(appearance.pureBlackEnabled && isDark)
                     // 有背景图时 backdrop 填充/fallback 全透明：垫实色会在发送消息等
@@ -217,9 +228,15 @@ fun AgentAppTheme(
                                             .background(backdropColor)
                                             .captureGlassBackdrop(backgroundBackdrop),
                                     ) {
-                                        if (hasBackgroundImage) {
+                                        if (hasCustomBackgroundImage) {
                                             ChatBackgroundLayer(
                                                 path = appearance.chatBackgroundImagePath,
+                                                isDark = isDark,
+                                                modifier = Modifier.fillMaxSize(),
+                                                scrimAlpha = appearance.backgroundScrimAlpha,
+                                            )
+                                        } else if (hasDefaultBackgroundImage) {
+                                            DefaultBackgroundImageLayer(
                                                 isDark = isDark,
                                                 modifier = Modifier.fillMaxSize(),
                                                 scrimAlpha = appearance.backgroundScrimAlpha,

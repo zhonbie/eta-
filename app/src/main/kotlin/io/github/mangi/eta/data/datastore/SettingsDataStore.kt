@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.mind.MindSettings
 import io.github.mangi.eta.data.model.AppearanceAccentColor
+import io.github.mangi.eta.data.model.AppearanceBackgroundMode
 import io.github.mangi.eta.data.model.AppearanceLauncherIconStyle
 import io.github.mangi.eta.data.model.DEFAULT_SIMPLE_MODE_HIDDEN_MODULES
 import io.github.mangi.eta.data.model.SimpleModeModule
@@ -300,6 +301,12 @@ internal object SettingsDataStore {
         stringPreferencesKey("appearance_launcher_icon_style")
     private val APPEARANCE_COMPACT_HISTORY_ENABLED =
         booleanPreferencesKey("appearance_compact_history_enabled")
+    private val APPEARANCE_BACKGROUND_MODE =
+        stringPreferencesKey("appearance_background_mode")
+    private val APPEARANCE_STARTUP_ANIMATION_ENABLED =
+        booleanPreferencesKey("appearance_startup_animation_enabled")
+    private val APPEARANCE_STARTUP_ANIMATION_CUSTOM_PATH =
+        stringPreferencesKey("appearance_startup_animation_custom_path")
     private const val SELECTED_MODEL_BY_PROVIDER_PREFIX = "selected_model_id_by_provider."
 
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = STORE_NAME)
@@ -546,6 +553,12 @@ internal object SettingsDataStore {
                 this[APPEARANCE_LAUNCHER_ICON_STYLE],
             ),
             compactHistoryEnabled = this[APPEARANCE_COMPACT_HISTORY_ENABLED] ?: false,
+            backgroundMode = AppearanceBackgroundMode.fromPersistedValue(
+                this[APPEARANCE_BACKGROUND_MODE],
+            ),
+            startupAnimationEnabled = this[APPEARANCE_STARTUP_ANIMATION_ENABLED] ?: true,
+            startupAnimationCustomPath = this[APPEARANCE_STARTUP_ANIMATION_CUSTOM_PATH]
+                ?.takeIf { it.isNotBlank() },
         ),
     )
 
@@ -576,5 +589,11 @@ internal object SettingsDataStore {
         }
         this[APPEARANCE_LAUNCHER_ICON_STYLE] = settings.launcherIconStyle.persistedValue
         this[APPEARANCE_COMPACT_HISTORY_ENABLED] = settings.compactHistoryEnabled
+        putOrRemove(APPEARANCE_BACKGROUND_MODE, settings.backgroundMode?.persistedValue)
+        this[APPEARANCE_STARTUP_ANIMATION_ENABLED] = settings.startupAnimationEnabled
+        putOrRemove(
+            APPEARANCE_STARTUP_ANIMATION_CUSTOM_PATH,
+            settings.startupAnimationCustomPath,
+        )
     }
 }
