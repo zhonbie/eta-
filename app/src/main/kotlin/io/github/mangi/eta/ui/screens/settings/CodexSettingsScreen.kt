@@ -673,8 +673,7 @@ internal fun CodexChannelEditorScreen(id: String?, onBack: () -> Unit) {
                     title = "认证方式",
                     items = authModes.map { it.second },
                     selectedIndex = authModes.indexOfFirst { it.first == authMode }.coerceAtLeast(0),
-                    onSelectedIndexChange = { index -> authMode = authModes[index].first },
-                    enabled = !busy,
+                    onSelectedIndexChange = { index -> if (!busy) authMode = authModes[index].first },
                     backdrop = currentGlassOverlayBackdrop(),
                 )
                 if (authMode == io.github.mangi.eta.agent.terminal.CodexChannelAuthModes.API_KEY_HEADER) {

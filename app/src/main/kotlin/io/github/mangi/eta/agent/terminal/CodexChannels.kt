@@ -57,11 +57,15 @@ internal data class CodexChannel(
         }
 
         fun validateCatalogUrl(raw: String, baseUrl: String): String {
-            val catalog = runCatching { URI(raw.trim()) }.getOrNull()
-            val base = runCatching { URI(baseUrl.trim()) }.getOrNull()
-            require(catalog?.scheme.equals("https", true) && catalog.host != null &&
+            val catalog = requireNotNull(runCatching { URI(raw.trim()) }.getOrNull()) {
+                "模型目录必须与 Responses 地址使用相同 HTTPS 主机和端口，避免向其他服务转发凭据。"
+            }
+            val base = requireNotNull(runCatching { URI(baseUrl.trim()) }.getOrNull()) {
+                "模型目录必须与 Responses 地址使用相同 HTTPS 主机和端口，避免向其他服务转发凭据。"
+            }
+            require(catalog.scheme.equals("https", true) && catalog.host != null &&
                 catalog.rawUserInfo == null && catalog.rawQuery == null && catalog.fragment == null &&
-                base?.scheme.equals("https", true) && base.host != null &&
+                base.scheme.equals("https", true) && base.host != null &&
                 catalog.host.equals(base.host, true) && catalog.port == base.port) {
                 "模型目录必须与 Responses 地址使用相同 HTTPS 主机和端口，避免向其他服务转发凭据。"
             }
@@ -191,7 +195,7 @@ internal class CodexChannels(context: Context) {
                 require(previousKeyId == credentialId && previousCredential?.accessToken?.isNotBlank() == true) {
                     "新增渠道或更改接口地址时，请输入该渠道的 API Key。"
                 }
-                previousCredential.accessToken
+                requireNotNull(previousCredential).accessToken
         } else validateKey(key)
         // 先记下旧凭据：渠道配置落盘失败时把 Key 一并回滚，
         // 避免「Key 已换、渠道还是旧地址」的半成功状态。

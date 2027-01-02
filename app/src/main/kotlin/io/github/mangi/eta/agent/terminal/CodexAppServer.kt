@@ -58,7 +58,7 @@ internal class CodexAppServer(
                 input.newLine()
             }
             customHeaders.toSortedMap(String.CASE_INSENSITIVE_ORDER).values.forEach { value ->
-                check(value.all { it == '\\t' || it in ' '..'~' })
+                check(value.all { it == '\t' || it in ' '..'~' })
                 input.write(value)
                 input.newLine()
             }
@@ -270,7 +270,7 @@ internal class CodexAppServer(
                 }
                 customHeaders.forEach { (name, value) ->
                     require(name.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")))
-                    require(value.all { it == '\\t' || it in ' '..'~' })
+                    require(value.all { it == '\t' || it in ' '..'~' })
                 }
                 val headerBindings = orderedHeaders.keys.mapIndexed { index, name ->
                     "${tomlString(name)}=${tomlString(headerEnvironmentName(index))}"
