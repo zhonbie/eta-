@@ -10,7 +10,7 @@ class RemoteCodexEventsTest {
     @Test fun stepsUseStableToolsDistinctTextBlocksAndRedactedCommands() {
         val events = mutableListOf<AgentEvent>()
         val projector = RemoteCodexEvents(events::add) { it.replace("secret", "hidden") }
-        val command = CodexItem("c", "终端命令", "secret output", toolName = "terminal_exec",
+        val command = CodexItem("c", "终端命令", "secret output", toolName = "terminal",
             command = "echo secret", state = CodexItemState.Running)
         projector.accept(command)
         projector.accept(command)

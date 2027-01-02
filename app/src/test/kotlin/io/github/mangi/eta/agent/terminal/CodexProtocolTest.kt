@@ -14,7 +14,7 @@ class CodexProtocolTest {
         assertEquals(CodexThread("session-1", "Fix it", "/workspace/site", "fixture", "openai"), CodexThread.parse(row))
         val item = JSONObject("""{"type":"commandExecution","id":"item-1","command":"git status","aggregatedOutput":"clean","exitCode":0}""")
         assertEquals(CodexItem("turn-1:item-1", "终端命令 · 退出码 0", "git status\n\nclean",
-            toolName = "terminal_exec", command = "git status", state = CodexItemState.Completed), CodexItem.parse(item, "turn-1"))
+            toolName = "terminal", command = "git status", state = CodexItemState.Completed), CodexItem.parse(item, "turn-1"))
     }
 
     @Test fun textHistoryAndApprovalEventsUseTheNativeSchema() {

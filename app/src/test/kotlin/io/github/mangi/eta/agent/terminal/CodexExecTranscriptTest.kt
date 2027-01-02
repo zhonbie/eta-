@@ -23,7 +23,7 @@ class CodexExecTranscriptTest {
         assertEquals(CodexTokenUsage(20, 8, 4, 0, 0), transcript.usage)
         assertEquals(CodexItemState.Running, items[0].state)
         assertEquals(CodexItemState.Failed, items[1].state)
-        assertEquals("terminal_exec", items[1].toolName)
+        assertEquals("terminal", items[1].toolName)
         assertEquals("git status", items[1].command)
         assertTrue(items[2].isThinking)
         assertEquals(listOf("progress", "done"), items.filter { it.isReply }.map { it.text })

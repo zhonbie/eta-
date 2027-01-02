@@ -2063,4 +2063,5 @@
   <string name="onboarding_action_skip_linux">Skip for now &amp; enter</string>
   <string name="onboarding_toast_linux_started">Preparing %1$s in the background</string>
   <string name="settings_run_onboarding_title">Setup guide</string>
+  <string name="tool_present_file">Send file</string>
 </resources>

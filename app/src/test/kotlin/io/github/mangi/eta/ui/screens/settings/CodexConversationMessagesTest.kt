@@ -18,7 +18,7 @@ class CodexConversationMessagesTest {
         val rows = listOf(
             CodexItem("u", "你", "look", true, images = listOf("data:image/png;base64,a")),
             CodexItem("r", "思考", "checking", isThinking = true, state = CodexItemState.Running),
-            CodexItem("c", "终端命令", "denied", toolName = "terminal_exec", state = CodexItemState.Failed, command = "pwd"),
+            CodexItem("c", "终端命令", "denied", toolName = "terminal", state = CodexItemState.Failed, command = "pwd"),
             CodexItem("f", "文件", "", filePayload = "payload"),
             CodexItem("a", "Codex", "done", true, reply = CodexReplyStats("recorded-model", usage)),
         ).toConversationMessages(running = true)

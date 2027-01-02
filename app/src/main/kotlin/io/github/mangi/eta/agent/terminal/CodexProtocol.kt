@@ -47,7 +47,7 @@ internal data class CodexItem(
                 "commandExecution" -> CodexItem(id, "终端命令" + item.exitCode(),
                     listOf(item.string("command"), item.string("aggregatedOutput").takeLast(12000))
                         .filter { it.isNotBlank() }.joinToString("\n\n"),
-                    toolName = "terminal_exec", command = item.string("command").takeIf(String::isNotBlank))
+                    toolName = "terminal", command = item.string("command").takeIf(String::isNotBlank))
                 "fileChange" -> CodexItem(id, "文件改动", item.optJSONArray("changes").codexObjects()
                     .joinToString("\n\n") { change ->
                         val path = change.string("path")

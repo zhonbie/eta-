@@ -97,6 +97,7 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "stat_file" -> R.string.tool_stat_file
     "glob_files" -> R.string.tool_glob_files
     "grep_files" -> R.string.tool_grep_files
+    "present_file" -> R.string.tool_present_file
     "read_file" -> R.string.tool_read_file
     "write_file" -> R.string.tool_write_file
     "list_directory" -> R.string.tool_list_directory

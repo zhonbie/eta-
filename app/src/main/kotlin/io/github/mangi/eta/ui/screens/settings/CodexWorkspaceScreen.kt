@@ -704,9 +704,11 @@ internal fun CodexChat(
                     }
                     if (loading && history.isEmpty()) CodexNote("正在读取历史…")
                     (error ?: active?.error)?.let { message ->
-                        CodexNote(message)
-                        if (error != null) TextButton("重试读取", onClick = { revision++ })
-                        if (active?.error != null) TextButton("恢复输入", onClick = { fillInput(active.prompt) })
+                        Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                            CodexNote(message)
+                            if (error != null) TextButton("重试读取", onClick = { revision++ })
+                            if (active?.error != null) TextButton("恢复输入", onClick = { fillInput(active.prompt) })
+                        }
                     }
                 }
             }
