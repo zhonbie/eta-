@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.R
 
-/** 首页品牌徽标：白泽书法（黑底白字）。 */
+/** 首页品牌徽标：白泽书法（透明底白字）。 */
 @Composable
 internal fun EtaMascotLogo(
     compact: Boolean = false,

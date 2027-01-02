@@ -304,9 +304,9 @@ private fun PaneBrandHeader(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(R.drawable.baize_logo),
-            contentDescription = "白泽",
-            modifier = Modifier.size(width = 36.dp, height = 36.dp),
+            painter = painterResource(R.drawable.nanan_logo),
+            contentDescription = "难安",
+            modifier = Modifier.size(width = 72.dp, height = 28.dp),
             contentScale = ContentScale.Crop,
         )
         Spacer(Modifier.width(8.dp))
