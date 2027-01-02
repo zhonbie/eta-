@@ -90,6 +90,7 @@ import io.github.mangi.eta.ui.components.chat.MessageSourcesPill
 import io.github.mangi.eta.ui.components.chat.PresentedFileCard
 import io.github.mangi.eta.ui.components.chat.rememberModelRetryStatusText
 import io.github.mangi.eta.ui.components.chat.toTimelineEntries
+import io.github.mangi.eta.ui.components.chat.trailingWorkProcessKey
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
 import io.github.mangi.eta.ui.markdown.MarkdownContent
 import io.github.mangi.eta.ui.markdown.MarkdownTone
@@ -507,15 +508,7 @@ internal fun AssistantReplyCard(
     val viewportState = remember { SmoothStreamingViewportState() }
     val workStreamingStates = remember { mutableStateMapOf<String, StreamingMarkdownState>() }
     val timelineEntries = remember(messages) { messages.toTimelineEntries() }
-    val activeWorkProcessKey = if (isStreaming) {
-        timelineEntries
-            .dropLastWhile { it is AgentTimelineEntry.ToolMedia }
-            .lastOrNull()
-            .let { it as? AgentTimelineEntry.WorkProcess }
-            ?.key
-    } else {
-        null
-    }
+    val activeWorkProcessKey = if (isStreaming) timelineEntries.trailingWorkProcessKey() else null
     val activeMessageIds = remember(messages) { messages.mapTo(HashSet()) { it.id } }
     SideEffect {
         val stale = workStreamingStates.keys.filterNot { it in activeMessageIds }

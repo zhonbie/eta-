@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.media.ToolImageActivityPayload
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
@@ -14,6 +15,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentChatTimelineEntriesTest {
+
+    @Test
+    fun attachedFilesKeepTheirWorkProcessActiveWhileStreaming() {
+        val attachment = ToolActivityMessageUi(
+            id = "present-1",
+            toolName = "present_file",
+            status = ToolActivityStatusUi.Success,
+            argumentsSummary = "report.html",
+            command = PresentedFilePayload(filePath = "/managed/report.html").encode(),
+        )
+        val messages = listOf(UserMessageUi("user", "发送报告"), attachment)
+        val entries = messages.toTimelineEntries()
+        assertTrue(entries.last() is AgentTimelineEntry.ToolFile)
+        assertEquals("work-present-1", entries.trailingWorkProcessKey())
+        assertEquals(null, (messages + AgentMessageUi("answer", "已发送")).toTimelineEntries().trailingWorkProcessKey())
+    }
 
     @Test
     fun unchangedWorkProcessReusesPreviousEntry() {

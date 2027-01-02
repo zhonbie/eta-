@@ -694,6 +694,9 @@
     <string name="loop_err_content_filter_detail">模型供應商攔截了本次回覆，未完成的內容已捨棄。供應商說明：%1$s請修改或刪除觸發攔截的請求後重試，或改用其他模型。</string>
     <string name="loop_err_output_limit">模型輸出額度已耗盡但未產生正文，請檢查輸出上限或降低思考強度。</string>
     <string name="loop_err_empty_model_response">模型未回傳正文或工具呼叫，請檢查供應商狀態。</string>
+    <string name="loop_file_delivered">檔案已傳送，可在檔案卡片中開啟或儲存。</string>
+    <string name="loop_err_repeated_tools">已停止重複呼叫工具。請查看上方錯誤，修正條件後再試。</string>
+    <string name="loop_err_context_overflow_compaction_off">模型上下文已超出上限。自動壓縮已關閉，可手動壓縮或開啟新對話。</string>
 
     <!-- AgentModelClient & AgentModelFailure errors -->
     <string name="model_err_base_url_required">請先設定 API 位址</string>

@@ -77,6 +77,7 @@ internal class AgentContextSession(
     }
 
     fun compact(force: Boolean = false, final: Boolean = false, retainRecentTail: Boolean = true) {
+        if (!force && !config.autoCompactionEnabled && !compacted) return
         val before = inputTokens
         if (SignedToolContext.hasPendingResponse(messages)) {
             if (force) {
@@ -92,7 +93,7 @@ internal class AgentContextSession(
             ?.let { window -> minOf((window * TRIGGER_RATIO).toInt(), TRIGGER_MAX_TOKENS) }
             ?.coerceAtLeast(TRIGGER_MIN_TOKENS)
             ?: TRIGGER_MAX_TOKENS
-        val historyTokens = estimatedHistoryTokens()
+        val historyTokens = if (!force && config.autoCompactionEnabled) estimatedHistoryTokens() else 0
         val historyCount = messages.size - systemCount
         val failedAt = lastFailedHistoryTokens
         val suppressedAfterFailure = failedAt != null &&
@@ -108,6 +109,7 @@ internal class AgentContextSession(
                 runController.throwIfCancelled()
                 if (!final) throw failure
                 committedSnapshot = createSnapshot(messages)
+                if (!config.autoCompactionEnabled) return
                 onEvent(
                     AgentEvent.ContextCompaction(
                         operationId = operationId,

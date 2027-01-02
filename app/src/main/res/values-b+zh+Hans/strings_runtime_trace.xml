@@ -694,6 +694,9 @@
     <string name="loop_err_content_filter_detail">模型服务商拦截了本次回复，未完成的内容已丢弃。服务商说明：%1$s请修改或删除触发拦截的请求后重试，或换用其他模型。</string>
     <string name="loop_err_output_limit">模型输出额度已耗尽但未生成正文，请检查输出上限或降低思考强度。</string>
     <string name="loop_err_empty_model_response">模型未返回正文或工具调用，请检查服务商状态。</string>
+    <string name="loop_file_delivered">文件已发送，可在文件卡片里打开或保存。</string>
+    <string name="loop_err_repeated_tools">已停止重复的工具调用。请查看上方错误，修正条件后再试。</string>
+    <string name="loop_err_context_overflow_compaction_off">模型上下文已超限。自动压缩已关闭，可手动压缩或开启新会话。</string>
 
     <!-- AgentModelClient & AgentModelFailure errors -->
     <string name="model_err_base_url_required">请先配置 API 地址</string>

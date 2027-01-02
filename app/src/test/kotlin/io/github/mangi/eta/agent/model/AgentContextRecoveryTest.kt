@@ -33,6 +33,7 @@ class AgentContextRecoveryTest {
         model = "fixture",
         systemPrompt = "固定约束",
         contextWindow = 900_000,
+        autoCompactionEnabled = true,
     )
 
     @Test
@@ -95,7 +96,12 @@ class AgentContextRecoveryTest {
 
     @Test
     fun disabledAutomaticCompactionStillAllowsManualCompaction() {
-        val disabled = config.copy(autoCompactionEnabled = false)
+        val disabled = AgentModelClient.ModelConfig(
+            baseUrl = config.baseUrl,
+            apiKey = config.apiKey,
+            model = config.model,
+            contextWindow = config.contextWindow,
+        )
         var summaries = 0
         val events = mutableListOf<AgentEvent>()
         val provider = provider { request, emit ->
@@ -111,7 +117,7 @@ class AgentContextRecoveryTest {
             disabled,
             "继续",
             AgentModelClient.ToolExecutor { error("不应执行工具") },
-            history = history(),
+            history = history() + history(),
             provider = provider,
             onEvent = events::add,
         )

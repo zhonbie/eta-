@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -54,7 +55,10 @@ import androidx.core.content.FileProvider
 import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.tool.chat.AgentPresentFileTools
 import io.github.mangi.eta.ui.components.glassCard
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,6 +88,7 @@ internal fun PresentedFileCard(
         }
     }
     var expanded by rememberSaveable(messageId) { mutableStateOf(false) }
+    var saving by remember(messageId) { mutableStateOf(false) }
     val previewable = file != null && payload.kind in setOf(
         PresentedFilePayload.KIND_IMAGE,
         PresentedFilePayload.KIND_HTML,
@@ -150,16 +155,21 @@ internal fun PresentedFileCard(
                 }
                 FileCardAction("打开") { openPresentedFile(context, file, payload) }
                 FileCardAction("分享") { sharePresentedFile(context, file, payload) }
-                FileCardAction("保存到下载") {
+                FileCardAction(if (saving) "保存中…" else "保存到下载", enabled = !saving) {
+                    saving = true
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            savePresentedFileToDownloads(context, file, payload)
+                        try {
+                            val ok = withContext(Dispatchers.IO) {
+                                savePresentedFileToDownloads(context, file, payload)
+                            }
+                            Toast.makeText(
+                                context,
+                                if (ok) "已保存到下载" else "保存失败",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } finally {
+                            saving = false
                         }
-                        Toast.makeText(
-                            context,
-                            if (ok) "已保存到下载" else "保存失败",
-                            Toast.LENGTH_SHORT,
-                        ).show()
                     }
                 }
             }
@@ -168,12 +178,12 @@ internal fun PresentedFileCard(
 }
 
 @Composable
-private fun FileCardAction(label: String, onClick: () -> Unit) {
+private fun FileCardAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(
@@ -183,6 +193,8 @@ private fun FileCardAction(label: String, onClick: () -> Unit) {
         )
     }
 }
+
+private const val HTML_PREVIEW_URL = "https://file-preview.invalid/document.html"
 
 @Composable
 private fun PresentedFilePreview(file: File, payload: PresentedFilePayload) {
@@ -209,20 +221,33 @@ private fun PresentedFilePreview(file: File, payload: PresentedFilePayload) {
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = false
                         settings.allowContentAccess = false
-                        settings.allowFileAccess = true
+                        settings.allowFileAccess = false
                         webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                if (request.url.scheme == "data") return null
+                                if (request.isForMainFrame && request.url.toString() == HTML_PREVIEW_URL) {
+                                    try {
+                                        return WebResourceResponse("text/html", "UTF-8", file.inputStream())
+                                    } catch (_: IOException) {
+                                        // The copy may have been removed since the card was created.
+                                    }
+                                }
+                                return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(byteArrayOf()))
+                            }
+
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
                                 request: WebResourceRequest,
                             ): Boolean = true
                         }
-                        loadUrl(file.toURI().toString())
+                        loadUrl(HTML_PREVIEW_URL)
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(340.dp)
                     .clip(RoundedCornerShape(14.dp)),
+                onRelease = { it.destroy() },
             )
         }
         PresentedFilePayload.KIND_PDF -> {
@@ -346,18 +371,25 @@ private fun savePresentedFileToDownloads(
         put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         put(MediaStore.Downloads.IS_PENDING, 1)
     }
-    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+    var pendingUri: android.net.Uri? = null
     return try {
-        resolver.openOutputStream(uri)?.use { output ->
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+        pendingUri = uri
+        val copied = resolver.openOutputStream(uri)?.use { output ->
             file.inputStream().use { input -> input.copyTo(output) }
         } ?: return false
+        if (copied != payload.bytes) return false
         values.clear()
         values.put(MediaStore.Downloads.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
+        if (resolver.update(uri, values, null, null) != 1) return false
+        pendingUri = null
         true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
-        runCatching { resolver.delete(uri, null, null) }
         false
+    } finally {
+        pendingUri?.let { runCatching { resolver.delete(it, null, null) } }
     }
 }
 

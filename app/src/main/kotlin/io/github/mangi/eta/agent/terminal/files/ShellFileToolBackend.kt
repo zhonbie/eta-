@@ -17,7 +17,11 @@ internal class ShellFileToolBackend(
 ) : FileToolBackend {
     override fun checkActive() = ensureActive()
 
-    override fun resolve(path: String): String {
+    override fun resolve(path: String): String = resolvePath(path, requireExisting = false)
+
+    override fun resolveExisting(path: String): String = resolvePath(path, requireExisting = true)
+
+    private fun resolvePath(path: String, requireExisting: Boolean): String {
         checkActive()
         if ('\u0000' in path || path.length > 4096) fail("INVALID_PATH", "文件路径无效或过长")
         val raw = path.ifEmpty { cwd }
@@ -32,6 +36,8 @@ internal class ShellFileToolBackend(
         return if (result.exitCode == 0) {
             decode(result.output).removeSuffix("\n").takeIf { it.startsWith('/') }
                 ?: fail("FILE_METADATA_INVALID", "系统返回的规范路径无效")
+        } else if (requireExisting) {
+            fail("FILE_NOT_FOUND", "文件不存在或当前身份无法解析路径")
         } else absolute
     }
 

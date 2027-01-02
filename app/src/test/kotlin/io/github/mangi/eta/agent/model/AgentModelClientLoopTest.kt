@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.device.RootAccessState
 import io.github.mangi.eta.agent.device.RootAccessStatus
+import io.github.mangi.eta.agent.media.PresentedFilePayload
 import io.github.mangi.eta.agent.model.catalog.AgentToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentToolSchema
 import io.github.mangi.eta.agent.model.format.AgentTraceFormatter
@@ -35,6 +36,69 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentModelClientLoopTest {
+    @Test
+    fun deliveredFileWithNoModelTextGetsARecordedConfirmation() {
+        val tool = toolCall("file-call", "present_file", """{"path":"demo.html"}""")
+        val provider = ScriptedProvider(
+            assistant(finishReason = "tool_calls", toolCalls = listOf(tool)),
+            assistant(finishReason = "stop", reasoning = "The file was delivered."),
+        )
+        val payload = PresentedFilePayload(filePath = "/managed/demo.html", displayName = "demo.html")
+        val events = mutableListOf<AgentEvent>()
+        val result = AgentModelClient.complete(
+            config = modelConfig().copy(terminalTools = true),
+            prompt = "发送 HTML 文件",
+            toolExecutor = AgentModelClient.ToolExecutor {
+                assertEquals(tool.name, it.name)
+                AgentModelClient.ToolResult("""{"ok":true}""", command = payload.encode())
+            },
+            provider = provider,
+            onEvent = events::add,
+        )
+        assertTrue(result.content.isNotBlank())
+        assertEquals(result.content, result.transcript.last().content)
+        assertEquals(payload, PresentedFilePayload.decode(events.filterIsInstance<AgentEvent.ToolFinished>().single().command))
+        assertEquals(2, provider.requests.size)
+    }
+
+    @Test
+    fun failedPublicationDoesNotBecomeAConfirmation() {
+        val provider = ScriptedProvider(
+            assistant(finishReason = "tool_calls", toolCalls = listOf(toolCall("file-call", "present_file", "{}"))),
+            assistant(finishReason = "stop"),
+        )
+        val failure = assertThrows(AgentModelExecutionException::class.java) {
+            AgentModelClient.complete(
+                config = modelConfig().copy(terminalTools = true),
+                prompt = "发送 HTML 文件",
+                toolExecutor = AgentModelClient.ToolExecutor { AgentModelClient.ToolResult("""{"ok":false}""") },
+                provider = provider,
+            )
+        }
+        assertEquals("MODEL_EMPTY_RESPONSE", (failure.cause as AgentModelFailure).code)
+    }
+
+    @Test
+    fun consecutiveFailedTerminalBatchesStopWithoutExecutingMoreTools() {
+        val loops = (1..7).map { index ->
+            assistant(finishReason = "tool_calls", toolCalls = listOf(
+                toolCall("terminal-$index", "terminal", """{"command":"false"}"""),
+            ))
+        }
+        var executions = 0
+        val result = AgentModelClient.complete(
+            config = modelConfig().copy(terminalTools = true),
+            prompt = "执行终端命令",
+            toolExecutor = AgentModelClient.ToolExecutor {
+                executions++
+                AgentModelClient.ToolResult("""{"ok":true,"exit_code":1}""")
+            },
+            provider = ScriptedProvider(*loops.toTypedArray()),
+        )
+        assertEquals(6, executions)
+        assertTrue(result.content.isNotBlank())
+    }
+
     @Test
     fun localWebToolsAttachDeduplicatedSourcesToFinalAnswer() {
         val events = mutableListOf<AgentEvent>()

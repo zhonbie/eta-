@@ -33,6 +33,7 @@ internal interface FileToolBackend {
     val identity: String
     fun checkActive() = Unit
     fun resolve(path: String): String
+    fun resolveExisting(path: String): String = resolve(path)
     fun stat(path: String): FileToolStat
     fun readBytes(path: String, offset: Long, limit: Int): ByteArray
 

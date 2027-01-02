@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.model
 
+import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
+import io.github.mangi.eta.agent.model.catalog.AgentTerminalToolCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,12 +44,8 @@ internal object AgentToolScene {
         "open_uri", "open_system_panel",
     )
 
-    private val TERMINAL_AND_FILES = setOf(
-        "terminal", "terminal_job", "terminal_daemon",
-        "read_file", "write_file", "edit_file", "stat_file",
-        "list_directory", "glob_files", "grep_files",
-        "read_image", "show_image",
-    )
+    private val TERMINAL_AND_FILES =
+        AgentTerminalToolCatalog.names + AgentFileToolCatalog.names + setOf("read_image", "show_image")
 
     private val SUBAGENT = setOf(
         "subagent", "list_agents", "send_message", "wait_agent",
@@ -122,7 +120,7 @@ internal object AgentToolScene {
         "推送", "拉取", "克隆", "搜索", "查找", "查询", "查一下", "搜一下",
         "看一下", "看看我", "检查", "检测", "截图", "拍照", "录音", "发送",
         "发给", "回复他", "打电话", "订", "买", "付款", "登录", "注册",
-        "文件", "文件夹", "目录", "代码", "脚本", "终端", "命令", "仓库",
+        "文件", "文件夹", "附件", "目录", "代码", "脚本", "终端", "命令", "仓库",
         "服务器", "远程", "主机", "手机", "屏幕", "应用", "软件", "设置里",
         "闹钟", "日历", "日程", "短信", "微信", "qq", "邮件", "通知", "相册",
         "照片", "图片", "视频", "网页", "网站", "链接", "浏览器", "技能",

@@ -125,7 +125,7 @@ class AgentContextCompactionTest {
             }
         }
         val result = AgentModelClient.complete(
-            config.copy(contextWindow = 50_000),
+            config.copy(contextWindow = 50_000, autoCompactionEnabled = true),
             "最新请求必须保留",
             AgentModelClient.ToolExecutor { error("不应执行工具") },
             history = history,
@@ -440,7 +440,7 @@ class AgentContextCompactionTest {
         val events = mutableListOf<AgentEvent>()
         val finalText = "完整结果".repeat(17_000)
         val result = AgentModelClient.complete(
-            config.copy(contextWindow = 80_000),
+            config.copy(contextWindow = 80_000, autoCompactionEnabled = true),
             "继续",
             AgentModelClient.ToolExecutor { error("不应执行工具") },
             history = history(),
@@ -512,7 +512,7 @@ class AgentContextCompactionTest {
             }
         }
         val result = AgentModelClient.complete(
-            config = config.copy(contextWindow = 50_000),
+            config = config.copy(contextWindow = 50_000, autoCompactionEnabled = true),
             prompt = "当前问题",
             toolExecutor = AgentModelClient.ToolExecutor {
                 AgentModelClient.ToolResult(

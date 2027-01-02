@@ -1,6 +1,8 @@
 package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.media.PresentedFilePayload
+import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
@@ -184,12 +186,13 @@ internal class AgentLoop(
         var forcedWrapUpReason: String? = null
         var lastToolBatchSignature: String? = null
         var consecutiveIdenticalBatches = 0
+        var fileDeliveredSinceUserMessage = false
 
         while (true) {
             runController.throwIfCancelled()
             if (purpose.allowsTools && forcedWrapUpReason == null) {
                 appendBackgroundResults(round, waitForAll = false)
-                appendPendingSteeringMessage()
+                if (appendPendingSteeringMessage()) fileDeliveredSinceUserMessage = false
             }
 
             // 带签名的工具链沿用发出调用时的请求前缀，工具链完成后再刷新目录。
@@ -338,7 +341,9 @@ internal class AgentLoop(
                             discardAttemptReasoning = { accumulatedReasoning.setLength(reasoningLengthBeforeRound) },
                         ).also { response ->
                             rejectContentFilter(response.response)
-                            if (purpose == ProviderRequestPurpose.CHAT) validateChatResponse(response.response)
+                            if (purpose == ProviderRequestPurpose.CHAT) {
+                                validateChatResponse(response.response, fileDeliveredSinceUserMessage || forcedWrapUpReason != null)
+                            }
                         }
                     } catch (failure: AgentModelFailure) {
                         val canRecoverOverflow = failure.code == "CONTEXT_OVERFLOW" &&
@@ -367,6 +372,17 @@ internal class AgentLoop(
                                 attemptDeltaChars = 0
                                 attemptDeltaCjkChars = 0
                             }
+                            if (failure.code == "CONTEXT_OVERFLOW" && purpose.allowsTools && !config.autoCompactionEnabled) {
+                                throw AgentModelFailure(
+                                    failure.code,
+                                    false,
+                                    AppStrings.get(
+                                        R.string.loop_err_context_overflow_compaction_off,
+                                        "模型上下文已超限。自动压缩已关闭，可手动压缩或开启新会话。",
+                                    ),
+                                    failure,
+                                )
+                            }
                             throw failure
                         }
                         overflowRecoveredThisRound = true
@@ -394,7 +410,22 @@ internal class AgentLoop(
             val providerResponse = completedRound.response
 
             runController.throwIfCancelled()
-            val assistantMessage = providerResponse.assistantMessage.withNormalizedToolCalls()
+            val assistantMessage = providerResponse.assistantMessage.withNormalizedToolCalls().let { message ->
+                if (message.toolCalls.isEmpty() && isEmptyNaturalReply(providerResponse)) {
+                    val notice = when {
+                        fileDeliveredSinceUserMessage ->
+                            AppStrings.get(R.string.loop_file_delivered, "文件已发送，可在文件卡片里打开或保存。")
+                        forcedWrapUpReason != null -> wrapUpFallback(forcedWrapUpReason)
+                        else -> return@let message
+                    }
+                    message.withoutReplayState().let { clean ->
+                        clean.copy(blocks = clean.blocks.filterNot { it is AgentAssistantBlock.Text } +
+                            AgentAssistantBlock.Text(notice))
+                    }
+                } else {
+                    message
+                }
+            }
             val toolCalls = assistantMessage.toolCalls
             if (!purpose.allowsTools && toolCalls.isNotEmpty()) {
                 throw AgentModelFailure(
@@ -468,7 +499,7 @@ internal class AgentLoop(
                     }
                     publishTranscript()
                     val fallbackText = assistantMessage.textContent.trim().takeIf { it.isNotBlank() && it != "null" }
-                        ?: "已达到单次执行预算（$forcedWrapUpReason），请结合已完成的工具步骤或通过 resume 继续推进。"
+                        ?: wrapUpFallback(forcedWrapUpReason)
                     val mergedSources = CitationFormatter.merge(retainedTurnSources + fetchedWebSources, searchedWebSources)
                     onEvent(AgentEvent.RunFinished(round = round, contentChars = fallbackText.length))
                     return Result(
@@ -490,7 +521,16 @@ internal class AgentLoop(
                 publishTranscript()
                 appendToolImages(round, outcomes)
 
-                if (repeatToolBreakerEnabled) {
+                fileDeliveredSinceUserMessage = fileDeliveredSinceUserMessage || outcomes.any { outcome ->
+                    outcome.call.name == AgentFileToolCatalog.PRESENT_FILE &&
+                        traceFormatter.isSuccessResult(outcome.result) &&
+                        PresentedFilePayload.decode(outcome.result.command) != null
+                }
+                val allToolsFailed = outcomes.all { outcome ->
+                    val json = runCatching { JSONObject(outcome.result.content) }.getOrNull()
+                    json?.let { !it.optBoolean("ok", true) || it.optInt("exit_code", 0) != 0 } ?: false
+                }
+                if (repeatToolBreakerEnabled || (purpose == ProviderRequestPurpose.CHAT && allToolsFailed)) {
                     val signature = toolBatchSignature(toolCalls)
                     if (signature == lastToolBatchSignature) {
                         consecutiveIdenticalBatches += 1
@@ -504,7 +544,7 @@ internal class AgentLoop(
                             wrapUpReminderMessage(
                                 round = round,
                                 text = "系统提醒：检测到连续 $consecutiveIdenticalBatches 轮发起完全相同的工具调用仍未推进任务，已触发防空转熔断。" +
-                                    "下一轮严禁再调用任何工具，请立即用纯文本总结目前已确认的事实、阻塞原因与需要主 Agent 补充的条件。",
+                                    "下一轮不再执行工具，请用纯文本总结已完成的部分、具体错误和仍缺少的条件。",
                             ),
                         )
                     } else if (consecutiveIdenticalBatches == REPEAT_BREAKER_WARN_AT) {
@@ -515,6 +555,9 @@ internal class AgentLoop(
                             ),
                         )
                     }
+                } else {
+                    lastToolBatchSignature = null
+                    consecutiveIdenticalBatches = 0
                 }
 
                 val effectiveCap = maxRounds?.takeIf { it > 0 }
@@ -564,6 +607,7 @@ internal class AgentLoop(
                 }
                 // assistant 已自然结束时再检查 steering，保留刚完成的回答。
                 if (appendPendingSteeringOrSeal()) {
+                    fileDeliveredSinceUserMessage = false
                     round += 1
                     continue
                 }
@@ -630,11 +674,22 @@ internal class AgentLoop(
         )
     }
 
-    private fun validateChatResponse(response: ProviderResponse) {
+    private fun isEmptyNaturalReply(response: ProviderResponse): Boolean =
+        response.stopReason in setOf(AssistantStopReason.END_TURN, AssistantStopReason.UNKNOWN) &&
+            response.assistantMessage.textContent.trim().let { it.isEmpty() || it == "null" }
+
+    private fun wrapUpFallback(reason: String): String =
+        if (reason == SubagentActivitySnapshot.STOP_REPEAT_BREAKER) {
+            AppStrings.get(R.string.loop_err_repeated_tools, "已停止重复的工具调用。请查看上方错误，修正条件后再试。")
+        } else {
+            "已达到单次执行预算（$reason），请结合已完成的工具步骤或通过 resume 继续推进。"
+        }
+
+    private fun validateChatResponse(response: ProviderResponse, allowEmpty: Boolean) {
         val message = response.assistantMessage
         if (message.toolCalls.isNotEmpty()) return
         val content = message.textContent.trim()
-        if (content.isNotBlank() && content != "null") return
+        if ((content.isNotBlank() && content != "null") || (allowEmpty && isEmptyNaturalReply(response))) return
         throw when (response.stopReason) {
             AssistantStopReason.OUTPUT_LIMIT ->
                 AgentModelFailure(

@@ -864,15 +864,7 @@ internal fun AgentConversationMessages(
         visibleMessages.toTimelineEntries(previous = timelineCache.entries)
     }
     SideEffect { timelineCache.entries = timelineEntries }
-    val activeWorkProcessKey = if (isStreaming) {
-        timelineEntries
-            .dropLastWhile { it is AgentTimelineEntry.ToolMedia }
-            .lastOrNull()
-            .let { it as? AgentTimelineEntry.WorkProcess }
-            ?.key
-    } else {
-        null
-    }
+    val activeWorkProcessKey = if (isStreaming) timelineEntries.trailingWorkProcessKey() else null
     // 复制按钮只出现在每轮对话的最终结果上，中间步骤的过渡文本不提供复制入口。
     // 流式进行中当前这一轮尚未收尾，此时的“最后一条正文”只是中间步骤，不标记。
     val finalResultMessageIds = remember(visibleMessages, isStreaming) {
@@ -1567,6 +1559,10 @@ internal fun List<AgentChatMessageUi>.toTimelineEntries(
     }
     flushWorkProcess()
 }
+
+internal fun List<AgentTimelineEntry>.trailingWorkProcessKey(): String? =
+    (lastOrNull { it !is AgentTimelineEntry.ToolMedia && it !is AgentTimelineEntry.ToolFile }
+        as? AgentTimelineEntry.WorkProcess)?.key
 
 private fun AgentTimelineEntry.contentType(): Any = when (this) {
     is AgentTimelineEntry.WorkProcess -> AgentTimelineEntry.WorkProcess::class

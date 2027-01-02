@@ -38,11 +38,7 @@ internal object ProotCommandBuilder {
         bind(workspace, "/workspace")
         bind(tempDirectory.absolutePath, "/dev/shm")
         if (publicStorageGranted && File("/storage/emulated/0").canRead()) bind("/storage/emulated/0")
-        sharedMounts.filter {
-            SharedFolderMounts.validateName(it.name, emptyList()) == null &&
-                permittedSharedSource(it.sourcePath, publicStorageGranted) &&
-                File(it.sourcePath).isDirectory && File(it.sourcePath).canRead()
-        }.forEach {
+        accessibleMounts(sharedMounts, publicStorageGranted).forEach {
             bind(it.sourcePath, "${SharedFolderMounts.LINUX_MOUNTS_ROOT}/${it.name}")
         }
         args += listOf("/usr/bin/env", "-i", "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=$shell", "TERM=$effectiveTermType",
@@ -78,6 +74,13 @@ internal object ProotCommandBuilder {
         }?.let { return it.second }
         return "/bin/sh"
     }
+
+    internal fun accessibleMounts(mounts: List<SharedFolderMount>, publicStorageGranted: Boolean): List<SharedFolderMount> =
+        mounts.filter {
+            SharedFolderMounts.validateName(it.name, emptyList()) == null &&
+                permittedSharedSource(it.sourcePath, publicStorageGranted) &&
+                File(it.sourcePath).isDirectory && File(it.sourcePath).canRead()
+        }
 
     internal fun permittedSharedSource(path: String, publicStorageGranted: Boolean): Boolean {
         val canonical = File(path).canonicalPath

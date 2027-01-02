@@ -9,12 +9,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.mangi.eta.agent.media.PresentedFilePolicy
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.terminal.files.FileToolBackend
+import io.github.mangi.eta.agent.terminal.files.FileToolKind
+import io.github.mangi.eta.agent.tool.chat.AgentPresentFileTools
 import io.github.mangi.eta.agent.terminal.files.FileToolDispatcher
 import io.github.mangi.eta.agent.terminal.files.FileToolException
 import io.github.mangi.eta.agent.terminal.files.LocalFileToolBackend
 import io.github.mangi.eta.agent.terminal.files.ShellFileToolBackend
 import io.github.mangi.eta.agent.terminal.linux.LinuxEnvironmentPaths
+import io.github.mangi.eta.agent.terminal.linux.ProotCommandBuilder
 import io.github.mangi.eta.agent.terminal.linux.SharedFolderMount
 
 internal class RootShellTerminalController(
@@ -628,9 +633,65 @@ internal class RootShellTerminalController(
     fun fileTool(name: String, args: JSONObject): String =
         fileToolResult(name, args).content
 
-    fun fileToolResult(name: String, args: JSONObject): AgentModelClient.ToolResult {
-        return try {
-            val environment = normalizeEnvironment(args.optString("environment", "android"))
+    fun fileToolResult(name: String, args: JSONObject): AgentModelClient.ToolResult =
+        withFileBackend(args) { backend, _ ->
+            val detailed = FileToolDispatcher.executeDetailed(backend, name, args)
+            AgentModelClient.ToolResult(
+                content = detailed.content,
+                command = detailed.activityPayload?.encodeForWire(),
+            )
+        }
+
+    fun presentFile(args: JSONObject, publisher: AgentPresentFileTools): AgentModelClient.ToolResult =
+        withFileBackend(args) { backend, mounts ->
+            val path = args.optString("path").removePrefix("file://")
+            if (path.isBlank() || path.length > 4096 || path.any(Char::isISOControl) || "://" in path) {
+                throw FileToolException("INVALID_PATH", "请传入文件在对应环境中的绝对路径或相对 cwd 的路径")
+            }
+            // Linux 的路径及符号链接必须先在 Linux 内解析，之后才能换算为挂载源路径。
+            publisher.checkSourcePath(path)
+            val resolved = backend.resolveExisting(path)
+            publisher.checkSourcePath(resolved)
+            if (!path.startsWith('/')) {
+                val directory = backend.resolveExisting(".").trimEnd('/')
+                if (!resolved.startsWith("$directory/")) {
+                    throw FileToolException("FILE_PATH_DENIED", "相对路径需位于当前工作目录；请核对 cwd")
+                }
+            }
+            val file = backend.stat(resolved)
+            if (file.kind != FileToolKind.FILE) {
+                throw FileToolException("NOT_REGULAR_FILE", "只能发送普通文件")
+            }
+            if (file.sizeBytes > PresentedFilePolicy.MAX_BYTES) {
+                throw FileToolException("FILE_TOO_LARGE", "文件超过 50 MiB 上限，无法在对话中发送")
+            }
+            val hostPath = if (backend.environment == "linux") {
+                val mappingContext = if (executionContext.linuxBackend == LinuxExecutionBackend.PROOT) {
+                    val granted = executionContext.sharedStorageVisible
+                    executionContext.copy(
+                        sharedMounts = ProotCommandBuilder.accessibleMounts(mounts, granted),
+                        publicStorageGranted = granted && File(USER_STORAGE).canRead(),
+                    )
+                } else {
+                    executionContext.copy(sharedMounts = mounts)
+                }
+                resolved.takeIf { it == it.trim() && !it.any(Char::isISOControl) }
+                    ?.let(mappingContext::androidPathOf)
+                    ?: throw FileToolException("FILE_PATH_DENIED", "该 Linux 路径无法映射到白泽可读取的位置，请将成品放到 /workspace")
+            } else {
+                resolved
+            }
+            backend.checkActive()
+            publisher.publish(File(hostPath), file.name, args.optString("title"), backend.identity == "root")
+        }
+
+    private fun withFileBackend(
+        args: JSONObject,
+        block: (FileToolBackend, List<SharedFolderMount>) -> AgentModelClient.ToolResult,
+    ): AgentModelClient.ToolResult {
+        var environment = TerminalEnvironment.ANDROID
+        val result = try {
+            environment = normalizeEnvironment(args.optString("environment", "android"))
             val rootfsPath = rootfsPathFor(environment)
             val identity = args.optString("identity").ifBlank {
                 defaultIdentity(environment)
@@ -645,6 +706,7 @@ internal class RootShellTerminalController(
                 if (System.nanoTime() >= deadline) throw FileToolException("FILE_TIMEOUT", "文件操作达到时间预算，请缩小范围")
             }
             val cwd = normalizeCwd(args.optString("cwd").takeIf(String::isNotEmpty), environment, identity)
+            val mounts = sharedMountsFor(environment)
             val backend = if (environment == TerminalEnvironment.ANDROID && identity == "user") {
                 LocalFileToolBackend(
                     workspace = File(cwd),
@@ -652,7 +714,6 @@ internal class RootShellTerminalController(
                     isCancelled = { checkActive(); false },
                 )
             } else {
-                val mounts = sharedMountsFor(environment)
                 ShellFileToolBackend(
                     environment = if (environment.isLinux) "linux" else "android",
                     identity = identity,
@@ -674,17 +735,7 @@ internal class RootShellTerminalController(
                     )
                 }
             }
-            val detailed = FileToolDispatcher.executeDetailed(backend, name, args)
-            val content = attachLinuxPathHintIfNeeded(
-                rawResult = detailed.content,
-                environment = environment,
-                args = args,
-                linuxReady = executionContext.linuxReady,
-            )
-            AgentModelClient.ToolResult(
-                content = content,
-                command = detailed.activityPayload?.encodeForWire(),
-            )
+            block(backend, mounts)
         } catch (failure: FileToolException) {
             AgentModelClient.ToolResult(errorJson(failure.code, failure.message ?: "文件操作失败"))
         } catch (_: IllegalArgumentException) {
@@ -694,9 +745,17 @@ internal class RootShellTerminalController(
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             AgentModelClient.ToolResult(errorJson("CANCELLED", "文件操作已取消"))
+        } catch (_: java.io.InterruptedIOException) {
+            Thread.currentThread().interrupt()
+            AgentModelClient.ToolResult(errorJson("CANCELLED", "文件操作已取消"))
+        } catch (_: SecurityException) {
+            AgentModelClient.ToolResult(errorJson("FILE_ACCESS_DENIED", "当前身份无法读取该文件"))
         } catch (_: java.io.IOException) {
             AgentModelClient.ToolResult(errorJson("FILE_IO_ERROR", "文件环境不可访问"))
         }
+        return result.copy(
+            content = attachLinuxPathHintIfNeeded(result.content, environment, args, executionContext.linuxReady),
+        )
     }
 
     private fun normalizeIdentity(identity: String): String {

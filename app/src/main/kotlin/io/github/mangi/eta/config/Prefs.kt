@@ -50,7 +50,8 @@ internal object Prefs {
         const val AGENT_DEVICE_SENSITIVE_READ_TOOLS = "agent_device_sensitive_read_tools"
         const val AGENT_DEVICE_SENSITIVE_ACTION_TOOLS = "agent_device_sensitive_action_tools"
         const val AGENT_DEFAULT_REASONING_EFFORT = "agent_default_reasoning_effort"
-        const val AGENT_AUTO_COMPACTION_ENABLED = "agent_auto_compaction_enabled"
+        // 从本版本起默认关闭；旧版保存的开关不影响新版的默认选择。
+        const val AGENT_AUTO_COMPACTION_ENABLED = "agent_auto_compaction_opt_in"
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
         const val AGENT_COMMANDER_ENABLED = "agent_commander_enabled"
         const val AGENT_TEACHING_ENABLED = "agent_teaching_enabled"
@@ -82,7 +83,7 @@ internal object Prefs {
             AGENT_DEVICE_DIRECT_TOOLS to true,
             AGENT_DEVICE_SENSITIVE_READ_TOOLS to true,
             AGENT_DEVICE_SENSITIVE_ACTION_TOOLS to true,
-            AGENT_AUTO_COMPACTION_ENABLED to true,
+            AGENT_AUTO_COMPACTION_ENABLED to false,
             AGENT_SUBAGENT_ENABLED to true,
             // 指挥官模式默认关（多子智能体并行更耗 token，由用户主动开启）；
             // 教学模式默认开（一半做一半教），两开关独立、互不排斥，可同时开启。

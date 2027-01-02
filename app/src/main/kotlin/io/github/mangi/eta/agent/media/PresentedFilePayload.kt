@@ -1,7 +1,6 @@
 package io.github.mangi.eta.agent.media
 
 import androidx.compose.runtime.Immutable
-import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -78,7 +77,7 @@ internal object PresentedFilePolicy {
         if (segments.any { it.lowercase() in deniedSegments }) return "FILE_SENSITIVE_PATH"
         if (deniedNamePrefixes.any { name.startsWith(it) }) return "FILE_SENSITIVE_PATH"
         if (name.substringAfterLast('.', "") in deniedExtensions) return "FILE_SENSITIVE_PATH"
-        if (path.startsWith("/proc/") || path.startsWith("/sys/") || path.startsWith("/dev/")) {
+        if (listOf("/proc", "/sys", "/dev").any { path == it || path.startsWith("$it/") }) {
             return "FILE_SENSITIVE_PATH"
         }
         if (path.startsWith("/data/")) {
@@ -92,22 +91,30 @@ internal object PresentedFilePolicy {
         return null
     }
 
-    /** 相对路径解析到工作区内；穿越出工作区返回 null。 */
-    fun resolveInWorkspace(workspace: File, relativePath: String): File? {
-        val root = workspace.canonicalFile
-        val target = File(root, relativePath).canonicalFile
-        return target.takeIf {
-            it.path == root.path || it.path.startsWith(root.path + File.separator)
+    /** 保留成品原扩展名，避免展示名改变打开方式；路径片段和 UTF-8 长度都受限。 */
+    fun deliveryName(sourceName: String, title: String): String {
+        val extension = sourceName.substringAfterLast('.', "")
+            .takeIf { '.' in sourceName && it.matches(Regex("[A-Za-z0-9]{1,16}")) }
+            ?.let { ".$it" }.orEmpty()
+        val cleaned = title.substringAfterLast('/').substringAfterLast('\\')
+            .filterNot(Char::isISOControl).trim().takeIf { it.isNotBlank() && it != "." && it != ".." }
+            ?: sourceName.filterNot(Char::isISOControl).trim().takeIf { it.isNotBlank() && it != "." && it != ".." }
+            ?: "file"
+        val stem = if (extension.isNotEmpty() && cleaned.endsWith(extension, ignoreCase = true)) {
+            cleaned.dropLast(extension.length)
+        } else {
+            cleaned
         }
-    }
-
-    /** 展示名清洗：去掉路径与控制字符，限长，空则回退。 */
-    fun sanitizeDisplayName(raw: String, fallback: String): String {
-        val cleaned = raw.substringAfterLast('/').substringAfterLast('\\')
-            .filter { !it.isISOControl() }
-            .trim()
-            .take(120)
-        return cleaned.ifBlank { fallback }
+        return buildString {
+            var bytes = 0
+            for (point in stem.ifBlank { "file" }.codePoints().toArray()) {
+                val character = String(Character.toChars(point))
+                bytes += character.toByteArray(Charsets.UTF_8).size
+                if (bytes > 200 - extension.length) break
+                append(character)
+            }
+            append(extension)
+        }
     }
 
     fun kindFor(displayName: String, mimeType: String): String {

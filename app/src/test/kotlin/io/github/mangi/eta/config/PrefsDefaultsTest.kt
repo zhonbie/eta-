@@ -22,7 +22,7 @@ class PrefsDefaultsTest {
                 Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS to true,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS to true,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS to true,
-                Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED to true,
+                Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED to false,
                 Prefs.Keys.AGENT_SUBAGENT_ENABLED to true,
                 Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED to true,
                 Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED to true,

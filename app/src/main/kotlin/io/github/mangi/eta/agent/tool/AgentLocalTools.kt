@@ -147,7 +147,7 @@ internal class AgentLocalTools(
         foregroundAction = ::executeForegroundIntent,
     )
     private val imageTools = AgentImageTools(context, rootCommandExecutor, rootAvailable, imageBudgetProvider)
-    private val presentFileTools = AgentPresentFileTools(context, rootCommandExecutor, rootAvailable)
+    private val presentFileTools = AgentPresentFileTools(context, rootCommandExecutor)
     private val webTools = AgentWebTools(
         transport = WebHttpTransport(AgentHttpClient.client),
         localNetworkAccess = { LocalNetworkPermission.accessState(context).name.lowercase(Locale.ROOT) },
@@ -369,7 +369,7 @@ internal class AgentLocalTools(
                         ?: textResult(errorResult("UNKNOWN_TOOL", "未知设备工具"))
                 "read_image" -> fileVisionTool { imageTools.readImage(args) }
                 "show_image" -> fileVisionTool { imageTools.showImage(args) }
-                "present_file" -> fileVisionTool { presentFileTools.presentFile(args) }
+                AgentFileToolCatalog.PRESENT_FILE -> terminalToolResult { terminalController.presentFile(args, presentFileTools) }
                 in AgentTerminalToolCatalog.names -> textResult(
                     terminalTool {
                         if (effectiveName == "terminal" && args.optString("action").equals("check_root", ignoreCase = true)) {

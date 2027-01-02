@@ -58,6 +58,7 @@ class AgentToolSceneTest {
             .put(tool("memory_get"))
             .put(tool("observe_screen"))
             .put(tool("terminal"))
+            .put(tool("present_file"))
             .put(tool("web_search"))
             .put(tool("ssh_codex"))
             .put(tool("some_mcp_tool"))
@@ -77,6 +78,10 @@ class AgentToolSceneTest {
         assertTrue("ssh_codex" in withWeb)
         assertFalse("terminal" in withWeb)
         assertFalse("observe_screen" in withWeb)
+
+        val files = names(AgentToolScene.filterCatalog(catalog, setOf("terminal")))
+        assertTrue("present_file" in files)
+        assertFalse("present_file" in names(AgentToolScene.filterCatalog(catalog, setOf("other"))))
 
         val all = names(AgentToolScene.filterCatalog(catalog, setOf("all")))
         assertTrue("some_mcp_tool" in all)

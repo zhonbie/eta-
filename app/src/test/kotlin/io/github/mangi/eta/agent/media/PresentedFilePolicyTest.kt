@@ -1,9 +1,9 @@
 package io.github.mangi.eta.agent.media
 
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PresentedFilePolicyTest {
@@ -20,11 +20,14 @@ class PresentedFilePolicyTest {
     }
 
     @Test
-    fun relativePathCannotEscapeWorkspace() {
-        val workspace = File("/tmp/baize-workspace")
-        assertNotNull(PresentedFilePolicy.resolveInWorkspace(workspace, "out/report.html"))
-        assertNull(PresentedFilePolicy.resolveInWorkspace(workspace, "../secret.txt"))
-        assertNull(PresentedFilePolicy.resolveInWorkspace(workspace, "a/../../secret.txt"))
+    fun deliveryNamePreservesFormatAndFitsAndroidFileNameLimits() {
+        assertEquals("报告.html", PresentedFilePolicy.deliveryName("report.html", "/x/y/报告"))
+        assertEquals("报告.html", PresentedFilePolicy.deliveryName("report.html", "报告.HTML"))
+        assertEquals("report.html", PresentedFilePolicy.deliveryName("report.html", ".."))
+        assertEquals("preview.pdf.html", PresentedFilePolicy.deliveryName("report.html", "preview.pdf"))
+        val longName = PresentedFilePolicy.deliveryName("report.html", "白泽🌟".repeat(120))
+        assertTrue(longName.toByteArray(Charsets.UTF_8).size <= 200)
+        assertTrue(longName.endsWith(".html"))
     }
 
     @Test
@@ -32,7 +35,6 @@ class PresentedFilePolicyTest {
         assertEquals(PresentedFilePayload.KIND_HTML, PresentedFilePolicy.kindFor("a.html", "text/html"))
         assertEquals("text/html", PresentedFilePolicy.mimeFor("a.html"))
         assertEquals(PresentedFilePayload.KIND_PDF, PresentedFilePolicy.kindFor("a.pdf", "application/pdf"))
-        assertEquals("报告.html", PresentedFilePolicy.sanitizeDisplayName("/x/y/报告.html", "file"))
     }
 
     @Test

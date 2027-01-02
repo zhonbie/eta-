@@ -93,7 +93,7 @@ class AgentRuntimeWireTest {
             val bundle = AgentRuntimeWire.toLegacyBundle(request)
             assertEquals(request, AgentRuntimeWire.runRequestFromBundle(bundle))
             bundle.remove("auto_compaction_enabled")
-            assertTrue(AgentRuntimeWire.runRequestFromBundle(bundle).config.autoCompactionEnabled)
+            assertFalse(AgentRuntimeWire.runRequestFromBundle(bundle).config.autoCompactionEnabled)
         }
     }
 
