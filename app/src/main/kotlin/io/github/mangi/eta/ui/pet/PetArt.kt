@@ -483,11 +483,90 @@ private fun DrawScope.drawWhiteDragon(
     drawCircle(Color.White, u * 0.016f, Offset(headCx + headR * 0.78f, headCy - headR * 0.72f))
 
     // 眼睛 / 腮红 / 嘴（复用 mood 规则：眨眼、笑眼、><、思考抬眼）
-    val palette = PetPalette(
-        body = hair, belly = dress, accent = accent,
-        earInner = hairShade, eye = eye, blush = blush,
+    drawBailongFace(
+        eye = eye,
+        blush = blush,
+        cx = headCx,
+        faceY = headCy + headR * 0.28f,
+        u = u,
+        mood = mood,
+        blink = blink,
     )
-    drawFace(palette = palette, cx = headCx, faceY = headCy + headR * 0.28f, u = u, mood = mood, blink = blink)
+}
+
+private fun DrawScope.drawBailongFace(
+    eye: Color,
+    blush: Color,
+    cx: Float,
+    faceY: Float,
+    u: Float,
+    mood: PetMood,
+    blink: Boolean,
+) {
+    val eyeDx = u * 0.13f
+    val lookUp = if (mood == PetMood.Thinking) -u * 0.02f else 0f
+    val lookSide = if (mood == PetMood.Thinking) u * 0.02f else 0f
+    listOf(-1f, 1f).forEach { side ->
+        val ex = cx + side * eyeDx + lookSide
+        val ey = faceY + lookUp
+        when {
+            mood == PetMood.Failed -> {
+                // >< 闭眼
+                drawLine(eye, Offset(ex - u * 0.035f, ey - u * 0.03f),
+                    Offset(ex + u * 0.035f, ey + u * 0.03f), u * 0.022f, StrokeCap.Round)
+                drawLine(eye, Offset(ex - u * 0.035f, ey + u * 0.03f),
+                    Offset(ex + u * 0.035f, ey - u * 0.03f), u * 0.022f, StrokeCap.Round)
+            }
+            blink || mood == PetMood.Done || mood == PetMood.Tap -> {
+                // 眯眯眼（完成/被摸时是弯弯的笑眼）
+                drawArc(
+                    color = eye,
+                    startAngle = 15f, sweepAngle = 150f, useCenter = false,
+                    topLeft = Offset(ex - u * 0.045f, ey - u * 0.045f),
+                    size = Size(u * 0.09f, u * 0.09f),
+                    style = Stroke(width = u * 0.024f, cap = StrokeCap.Round),
+                )
+            }
+            else -> {
+                drawOval(
+                    color = eye,
+                    topLeft = Offset(ex - u * 0.032f, ey - u * 0.045f),
+                    size = Size(u * 0.064f, u * 0.09f),
+                )
+                drawCircle(Color.White, u * 0.016f, Offset(ex + u * 0.012f, ey - u * 0.018f))
+            }
+        }
+        // 腮红
+        drawOval(
+            color = blush.copy(alpha = 0.75f),
+            topLeft = Offset(cx + side * u * 0.21f - u * 0.045f, faceY + u * 0.045f),
+            size = Size(u * 0.09f, u * 0.05f),
+        )
+    }
+    // 嘴
+    when (mood.basicMood) {
+        PetMood.Done, PetMood.Tap -> drawArc(
+            color = eye, startAngle = 20f, sweepAngle = 140f, useCenter = false,
+            topLeft = Offset(cx - u * 0.05f, faceY + u * 0.015f),
+            size = Size(u * 0.10f, u * 0.09f),
+            style = Stroke(width = u * 0.022f, cap = StrokeCap.Round),
+        )
+        PetMood.Failed -> drawArc(
+            color = eye, startAngle = 200f, sweepAngle = 140f, useCenter = false,
+            topLeft = Offset(cx - u * 0.045f, faceY + u * 0.055f),
+            size = Size(u * 0.09f, u * 0.08f),
+            style = Stroke(width = u * 0.022f, cap = StrokeCap.Round),
+        )
+        PetMood.Thinking, PetMood.Tool -> drawCircle(
+            eye, u * 0.022f, Offset(cx, faceY + u * 0.075f),
+        )
+        else -> drawArc(
+            color = eye, startAngle = 30f, sweepAngle = 120f, useCenter = false,
+            topLeft = Offset(cx - u * 0.04f, faceY + u * 0.02f),
+            size = Size(u * 0.08f, u * 0.07f),
+            style = Stroke(width = u * 0.02f, cap = StrokeCap.Round),
+        )
+    }
 }
 
 /** 头顶状态标记：思考省略号、工具火花、完成星星、失败汗滴。 */
