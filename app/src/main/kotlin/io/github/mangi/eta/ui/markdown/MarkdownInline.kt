@@ -30,7 +30,7 @@ import org.intellij.markdown.parser.LinkMap
 @Immutable
 internal data class MarkdownInlineStyle(
     val linkColor: Color,
-    val linkBrush: Brush = Brush.solidColor(linkColor),
+    val linkBrush: Brush = Brush.horizontalGradient(listOf(linkColor, linkColor)),
     val codeBackground: Color,
     val strongColor: Color = Color.Unspecified,
     val codeColor: Color = Color.Unspecified,
