@@ -142,6 +142,7 @@ internal fun SshTerminalScreen(
 
             override fun onComposingChange(text: String) {
                 composing = text
+                if (text.isNotEmpty()) followTrigger += 1
             }
         }
     }

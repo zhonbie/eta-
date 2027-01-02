@@ -510,6 +510,7 @@ internal class SshTerminalController(
 
     /** 连接建立前/断线瞬间敲的输入先排队，连上后按序真发送，不静默丢弃。 */
     private val pendingInput = ArrayDeque<String>()
+    private val writeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "ssh-write").apply { isDaemon = true } }
 
     private var lastCols = DEFAULT_COLS
     private var lastRows = DEFAULT_ROWS
@@ -547,7 +548,14 @@ internal class SshTerminalController(
         // 已有会话对象就复用：isConnected 瞬时为 false 时新建会话会让两条 shell
         // 同时往同一画面输出（欢迎信息重复）且输入写进旧会话。真断线由
         // onSessionClosed 清掉 session 后再走自动/手动重连。
-        if (connecting || session != null) return
+        if (connecting) return
+        val existing = session
+        if (existing != null) {
+            if (existing.isConnected) return
+            // 死会话（通道已断但对象还在）必须清掉重连，否则输入永远排队不发送、画面不回显。
+            existing.close()
+            session = null
+        }
         closedByUser = false
         reconnectPolicy.reset()
         connect(autoReconnect = false)
@@ -609,7 +617,8 @@ internal class SshTerminalController(
         if (encoded.isEmpty()) return
         val current = session
         if (current != null && current.isConnected) {
-            current.write(encoded)
+            // 网络写不能在主线程做：会卡界面甚至被系统丢弃，输入就不回显。
+            writeExecutor.execute { current.write(encoded) }
             return
         }
         synchronized(pendingInput) {
@@ -811,6 +820,7 @@ internal class SshTerminalController(
                 cursorVisible = buffer.cursorVisible,
             )
         }
+        lastFlushMs = System.currentTimeMillis()
         scope.launch(Dispatchers.Main) { frame = next }
     }
 
@@ -820,12 +830,13 @@ internal class SshTerminalController(
             if (closedByUser) return@launch
             // 旧会话（已被手动断开/重连取代）的迟到回调不能触发重连。
             if (generation != connectGeneration || session !== closedSession) return@launch
+            session = null
             if (status != SshConnectionStatus.CONNECTED &&
                 status != SshConnectionStatus.CONNECTING
             ) {
+                setStatus(SshConnectionStatus.DISCONNECTED, null)
                 return@launch
             }
-            session = null
             // 意外断线（含连上立刻退出）：窗口内最多自动重连 3 次，
             // 计数不因连接成功清零；到上限后停在断开状态，由用户手动重连。
             if (reconnectPolicy.onSessionClosed(System.currentTimeMillis())) {
