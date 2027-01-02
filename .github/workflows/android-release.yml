@@ -45,7 +45,8 @@ jobs:
 
       - name: Lint 与单元测试
         run: >-
-          ./gradlew --no-configuration-cache --continue
+          ./gradlew --no-configuration-cache --max-workers=1 --continue
+          "-Pkotlin.daemon.jvmargs=-Xmx6g"
           :app:lintDebug :app:testDebugUnitTest
 
       - name: 上传检查报告
@@ -103,8 +104,12 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
-          ./gradlew --no-configuration-cache "${metadata_arg[@]}" \
-            :app:assembleDebug :app:assembleRelease
+          # 两个变体顺序执行，避免 Kotlin 守护进程同时保留两份编译上下文。
+          for variant in Debug Release; do
+            ./gradlew --no-configuration-cache --max-workers=1 \
+              "-Pkotlin.daemon.jvmargs=-Xmx6g" "${metadata_arg[@]}" \
+              ":app:assemble${variant}"
+          done
 
       - name: 验证并整理 APK
         id: apk

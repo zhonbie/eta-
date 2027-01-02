@@ -35,7 +35,8 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: >-
-          ./gradlew --no-configuration-cache --continue
+          ./gradlew --no-configuration-cache --max-workers=1 --continue
+          "-Pkotlin.daemon.jvmargs=-Xmx6g"
           "-Peta.buildMetadata=${HEAD_SHA::7}"
           :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 
